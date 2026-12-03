@@ -31,6 +31,7 @@ import (
 	"apifactory/factory/constraints"
 	"apifactory/factory/core"
 	"apifactory/factory/exits"
+	"apifactory/factory/i18n"
 	"apifactory/factory/ir"
 	"apifactory/factory/kinds"
 	"apifactory/factory/protoload"
@@ -414,16 +415,16 @@ func runDiff(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API
 		}
 		ok, text := total.verdict(env)
 		if len(env.userParams()) == 0 {
-			text += " / 没有输入: 6 份数据累计"
+			text += " / " + i18n.T("没有输入: 6 份数据累计")
 		} else {
-			text += fmt.Sprintf(" / 输入只有请求固定的列: %d 份数据累计", rounds)
+			text += " / " + fmt.Sprintf(i18n.T("输入只有请求固定的列: %d 份数据累计"), rounds)
 		}
 		return append(results, diffResult(Result{Spec: api.ID, Suite: "diff", Case: "覆盖条件", Passed: ok, Detail: text}))
 	}
 	results, cov := env.measure(url, reqs, inserted, rejected, "")
 	ok, text := cov.verdict(env)
 	if attempts > 1 {
-		text += fmt.Sprintf(" / 数据生成 %d 次(覆盖条件不满足时换种子、数据加倍重来;最后 %d 倍)", attempts, env.scale)
+		text += " / " + fmt.Sprintf(i18n.T("数据生成 %d 次(覆盖条件不满足时换种子、数据加倍重来;最后 %d 倍)"), attempts, env.scale)
 	}
 	return append(results, diffResult(Result{Spec: api.ID, Suite: "diff", Case: "覆盖条件", Passed: ok, Detail: text}))
 }
@@ -652,7 +653,7 @@ func (env *diffEnv) measure(url string, reqs []core.Params, inserted, rejected i
 // verdict: 覆盖条件。找到 / 找不到都出现;出口要求多行时(分页 / 多条)还要出现多行 …
 func (c coverage) verdict(env *diffEnv) (bool, string) {
 	hits := c.hits
-	text := fmt.Sprintf("数据 %d 行(拒绝 %d,来源 %d 行)/ 结果 0 行 %d 次、1 行 %d 次、多行 %d 次、不合法 %d 次", c.inserted, c.rejected, c.anchors, hits["0"], hits["1"], hits["n"], hits["invalid"])
+	text := fmt.Sprintf(i18n.T("数据 %d 行(拒绝 %d,来源 %d 行)/ 结果 0 行 %d 次、1 行 %d 次、多行 %d 次、不合法 %d 次"), c.inserted, c.rejected, c.anchors, hits["0"], hits["1"], hits["n"], hits["invalid"])
 	ok := hits["0"] > 0 && hits["1"]+hits["n"] > 0
 	if len(env.userParams()) == 0 { // 没有输入: "0 行"不要求
 		ok = hits["1"]+hits["n"] > 0
@@ -665,16 +666,16 @@ func (c coverage) verdict(env *diffEnv) (bool, string) {
 	}
 	// 多版本的来源(每键取一条): 多版本的键 / 被删除的键 都要 ≥ 3,否则版本的机制没有被测到
 	if c.hasVersions {
-		text += fmt.Sprintf(" / 来源: 多出来的旧版本 %d 行、最新是删除或逻辑删除的键 %d 个", c.versions, c.removed)
+		text += " / " + fmt.Sprintf(i18n.T("来源: 多出来的旧版本 %d 行、最新是删除或逻辑删除的键 %d 个"), c.versions, c.removed)
 		ok = ok && c.versions >= 3 && c.removed >= 3
 	}
 	// 每组取一条(API 部分): 组里有 ≥2 个候选、真的淘汰掉了行的请求要 ≥ 3
 	if c.hasPick {
-		text += fmt.Sprintf(" / 每组取一条淘汰了候选的请求 %d 个", c.pick)
+		text += " / " + fmt.Sprintf(i18n.T("每组取一条淘汰了候选的请求 %d 个"), c.pick)
 		ok = ok && c.pick >= 3
 	}
 	if c.hasRows { // 出口要的数据(分页: ≥5 行;前N条: 超过 N 行的请求 ≥3)
-		text += fmt.Sprintf(" / 结果 ≥%d 行的请求 %d 个(出口要 %d 个)", c.rowsMin, c.rowsGot, c.rowsNeed)
+		text += " / " + fmt.Sprintf(i18n.T("结果 ≥%d 行的请求 %d 个(出口要 %d 个)"), c.rowsMin, c.rowsGot, c.rowsNeed)
 		ok = ok && c.rowsGot >= c.rowsNeed
 	}
 	if len(c.sensDesc) > 0 {
@@ -682,12 +683,12 @@ func (c coverage) verdict(env *diffEnv) (bool, string) {
 		var weak []string
 		for i, d := range c.sensDesc {
 			if c.sensN[i] < need {
-				weak = append(weak, fmt.Sprintf("%s(%d 个请求)", d, c.sensN[i]))
+				weak = append(weak, fmt.Sprintf(i18n.T("%s(%d 个请求)"), d, c.sensN[i]))
 			}
 		}
-		text += fmt.Sprintf(" / 起作用的条件 %d/%d", len(c.sensDesc)-len(weak), len(c.sensDesc))
+		text += " / " + fmt.Sprintf(i18n.T("起作用的条件 %d/%d"), len(c.sensDesc)-len(weak), len(c.sensDesc))
 		if len(weak) > 0 {
-			text += fmt.Sprintf("(不足 3 个请求: %s)", strings.Join(weak, "、"))
+			text += fmt.Sprintf(i18n.T("(不足 3 个请求: %s)"), strings.Join(weak, i18n.T("、")))
 			ok = false
 		}
 	}
@@ -2244,7 +2245,7 @@ func (e *diffEnv) sensTargets() []sensTarget {
 				continue
 			}
 			i, j := i, j
-			out = append(out, sensTarget{desc: fmt.Sprintf("排序的第 %d 列(%s)的方向", j+1, st.Order[j].Col), mutate: func(p *core.Pipeline) *core.Pipeline {
+			out = append(out, sensTarget{desc: fmt.Sprintf(i18n.T("排序的第 %d 列(%s)的方向"), j+1, st.Order[j].Col), mutate: func(p *core.Pipeline) *core.Pipeline {
 				mut := *p
 				mut.Steps = append([]core.Step(nil), p.Steps...)
 				order := append([]core.SortKey(nil), p.Steps[i].Order...)

@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"apifactory/factory/core"
+	"apifactory/factory/i18n"
 	"apifactory/factory/ir"
 	"apifactory/factory/kinds"
 )
@@ -859,7 +860,7 @@ func (e *diffEnv) nestTargets() []sensTarget {
 			)
 			for j := range st.Order {
 				j := j
-				out = append(out, sensTarget{desc: fmt.Sprintf("%s 的顺序第 %d 列(%s)的方向", name, j+1, st.Order[j].Col), mutate: with(i, func(s *core.Step) { s.Order[j].Desc = !s.Order[j].Desc })})
+				out = append(out, sensTarget{desc: fmt.Sprintf(i18n.T("%s 的顺序第 %d 列(%s)的方向"), name, j+1, st.Order[j].Col), mutate: with(i, func(s *core.Step) { s.Order[j].Desc = !s.Order[j].Desc })})
 			}
 			if len(st.Order) > 1 {
 				out = append(out, sensTarget{desc: name + " 的顺序少最后一列", mutate: with(i, func(s *core.Step) { s.Order = s.Order[:len(s.Order)-1] })})

@@ -19,6 +19,8 @@ import sys
 import tempfile
 import time
 
+from i18n import T
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 os.chdir(ROOT)
 
@@ -251,7 +253,7 @@ def main():
                 print(f"  ✓ 抓到 {name} ({sec:.0f}s)")
                 caught += 1
     shutil.rmtree(work, ignore_errors=True)
-    print(f"变异: 抓到 {caught} / {len(muts)}({time.time() - t0:.0f}s,{args.workers} 并行)")
+    print(T("变异: 抓到 {} / {}({:.0f}s,{} 并行)").format(caught, len(muts), time.time() - t0, args.workers))
     for n in missed:
         print(f"  - 没抓到: {n}")
     for n in broken:

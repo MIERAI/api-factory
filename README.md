@@ -104,6 +104,9 @@ spec-review     generate                verify               deploy
   - `GCP_PROJECT` / `GCP_REGION` / `SERVICE` / `AR_REPO` / `RUN_SA` / `GCP_WIF_PROVIDER` / `GCP_DEPLOY_SA`(Workload Identity Federation,仓库里不放密钥);
     连接信息在 Secret Manager(`<SERVICE>-database-url` 等)。第一次部署(服务还不存在)不能用 `--no-traffic`,先普通部署一次
 - 真实环境的部署后检查只做只读的(健康检查 / 认证);对新版本跑验收会清空并灌测试数据,只用于模拟
+- 语言: 机器人的评论(式样书检查、生成物 PR 的说明、AI 的用量)和 CI 日志里工厂自己的话跟着 `FACTORY_LANG`(`zh` 默认 / `ja`;
+  GitHub 上是仓库变量 `FACTORY_LANG`,本地 `FACTORY_LANG=ja scripts/ci/sim.sh`)。目录 `factory/i18n/<语言>.tsv`(键 = 中文原文,
+  没有的回到中文;Go / shell / Python 共用一份)。设计书、式样书和它们的关键字不翻译
 
 ## 其他项目(给另一个仓库 / 另一个数据库生成服务)
 

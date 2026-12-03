@@ -5,6 +5,7 @@
 #   REVIEW=skip(默认): 不调用 AI 审查;REVIEW=on: 调用(要 claude)
 set -euo pipefail
 ROOT=$(git rev-parse --show-toplevel)
+source "$ROOT/scripts/ci/i18n.sh"
 NEW=${1:-$ROOT/scripts/ci/sim/GetDailySales.yaml}
 DEST=${DEST:-design/sales/$(basename "$NEW")}
 SIM=${SIM_DIR:-$ROOT/.factory/sim}
@@ -17,13 +18,13 @@ git clone -q "$SIM/origin.git" "$SIM/work"
 cd "$SIM/work"
 git config user.name sim; git config user.email sim@localhost
 T0=$(date +%s)
-lap() { echo; echo "■ $1 (累计 $(( $(date +%s) - T0 ))s)"; echo "| **$1** | 累计 $(( $(date +%s) - T0 ))s |" >> "$CI_SUMMARY"; }
+lap() { local total; total=$(printf "$(t "累计 %ds")" $(( $(date +%s) - T0 ))); echo; echo "■ $1 ($total)"; echo "| **$1** | $total |" >> "$CI_SUMMARY"; }
 
 # 1. 式样书的 PR
 git checkout -q -b spec/$(basename "$NEW" .yaml)
 cp "$NEW" "$DEST"; git add "$DEST"; git commit -q -m "式样书: $(basename "$NEW" .yaml)"
 BASE=main scripts/ci/spec-review.sh
-lap "式样书的 PR: 检查通过"
+lap "$(t "式样书的 PR: 检查通过")"
 
 # 2. 合并(人 review 式样书之后)
 before=$(git rev-parse main)
@@ -35,19 +36,19 @@ BASE=$before scripts/ci/generate.sh
 branch=$(cat .factory/gen-branch)
 git push -q origin "$branch"
 cp .factory/pr-body.md "$SIM/pr-body.md"
-lap "生成物的 PR: $branch"
+lap "$(printf "$(t "生成物的 PR: %s")" "$branch")"
 
 # 4. 验证(CI)
 scripts/ci/verify.sh
-lap "生成物的 PR: 验证通过"
+lap "$(t "生成物的 PR: 验证通过")"
 
 # 5. 合并(管理者 review 之后)
 git checkout -q main; git merge -q --no-ff -m "Merge $branch" "$branch"; git push -q origin main
 
 # 6. 部署
 TARGET=local scripts/ci/deploy.sh
-lap "部署完成"
+lap "$(t 部署完成)"
 echo
-echo "✓ 式样书合并 → 新版本在服务: $(( $(date +%s) - M0 ))s(不含人 review 的时间)"
-echo "  PR 说明: $SIM/pr-body.md   各阶段: $CI_SUMMARY"
-echo "  服务中: $(cat .factory/sim-current)"
+printf "✓ $(t "式样书合并 → 新版本在服务: %ds(不含人 review 的时间)")\n" $(( $(date +%s) - M0 ))
+printf "  $(t "PR 说明: %s   各阶段: %s")\n" "$SIM/pr-body.md" "$CI_SUMMARY"
+printf "  $(t "服务中: %s")\n" "$(cat .factory/sim-current)"
