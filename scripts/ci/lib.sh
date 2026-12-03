@@ -1,6 +1,7 @@
 # CI 各阶段共用(GitHub Actions 和本地模拟 scripts/ci/sim.sh 跑的是同一套脚本)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+source scripts/ci/i18n.sh   # t "<中文>": FACTORY_LANG 的语言
 export PATH="$PATH:$(go env GOPATH)/bin"
 # 结果的 Markdown: 总是写文件(后面的步骤贴到 PR 上;GitHub 的 $GITHUB_STEP_SUMMARY 是每个步骤各自的文件,别的步骤读不到),
 # 在 GitHub 上同时写步骤的摘要

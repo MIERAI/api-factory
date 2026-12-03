@@ -2,6 +2,8 @@
 import re
 import sys
 
+from i18n import T
+
 seed, mn, expected = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 rows, skipped = [], []
 for line in sys.stdin:
@@ -13,11 +15,11 @@ for line in sys.stdin:
 counted = [r for r in rows if "[单元测试负责]" not in r[2]]
 weak = [r for r in counted if r[0] < mn or r[1] == "漏掉"]
 lo = min(counted, default=(0, "", "-"))
-label = seed or "(默认)"
-msg = f"seed={label}: 变异 {len(rows)} 个,差分最少 {lo[0]}({lo[2]})"
+label = seed or T("(默认)")
+msg = f"seed={label}: " + T("变异 {} 个,差分最少 {}({})").format(len(rows), lo[0], lo[2])
 if weak:
-    msg += f"  ✗ 不足 {mn}: {[(r[0], r[2]) for r in weak]}"
+    msg += "  ✗ " + T("不足 {}: {}").format(mn, [(r[0], r[2]) for r in weak])
 if len(rows) != expected:
-    msg += f"  ✗ 执行了 {len(rows)} 个,定义了 {expected} 个: {skipped}"
+    msg += "  ✗ " + T("执行了 {} 个,定义了 {} 个: {}").format(len(rows), expected, skipped)
 print(msg)
 sys.exit(1 if weak or not rows or len(rows) != expected else 0)

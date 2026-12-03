@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 import parlib  # noqa: E402
+from i18n import T  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--server", default="bin/server")
@@ -65,8 +66,8 @@ for s in args.seeds:
     f, n, h, a, d = tot
     if f or broken:
         fail = 1
-        print(f"✗ acceptance failed{label}: {f}/{n} case(s) (人写 {h} / 自动 {a} / 差分 {d})")
+        print(f"✗ acceptance failed{label}: {f}/{n} case(s) (" + T("人写 {} / 自动 {} / 差分 {}").format(h, a, d) + ")")
     else:
-        print(f"✓ acceptance passed{label} ({n} case(s): 人写 {h} / 自动 {a} / 差分 {d})")
-print(f"⏱ {time.time() - t0:.1f}s({len(groups)} 个 API × {len(args.seeds)} 个种子,worker {min(args.workers, len(jobs))})")
+        print(f"✓ acceptance passed{label} ({n} case(s): " + T("人写 {} / 自动 {} / 差分 {}").format(h, a, d) + ")")
+print(f"⏱ {time.time() - t0:.1f}s" + T("({} 个 API × {} 个种子,worker {})").format(len(groups), len(args.seeds), min(args.workers, len(jobs))))
 sys.exit(fail)

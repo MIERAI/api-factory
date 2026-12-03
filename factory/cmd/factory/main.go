@@ -44,6 +44,7 @@ import (
 	"apifactory/factory/exits"
 	"apifactory/factory/export"
 	"apifactory/factory/guard"
+	"apifactory/factory/i18n"
 	"apifactory/factory/ir"
 	"apifactory/factory/perf"
 	"apifactory/factory/proj"
@@ -440,7 +441,7 @@ func cmdAccept(args []string) error {
 		label := r.Spec
 		switch {
 		case r.Suite == "diff":
-			label += " 差分"
+			label += " " + i18n.T("差分")
 			diff++
 		case r.Suite != "":
 			label += " " + r.Suite
@@ -448,15 +449,15 @@ func cmdAccept(args []string) error {
 		default:
 			human++
 		}
-		fmt.Printf("  %s [%s] %s — %s\n", mark, label, r.Case, r.Detail)
+		fmt.Printf("  %s [%s] %s — %s\n", mark, label, i18n.T(r.Case), r.Detail)
 	}
 	if stopped, n := accept.EarlyStopped(); stopped {
-		fmt.Printf("  ⏹ 早停: 失败的差分用例够 %d 个了(FACTORY_ACCEPT_STOP_AFTER),剩下的用例没有执行\n", n)
+		fmt.Printf("  ⏹ "+i18n.T("早停: 失败的差分用例够 %d 个了(FACTORY_ACCEPT_STOP_AFTER),剩下的用例没有执行")+"\n", n)
 	}
 	if failed > 0 {
-		return fmt.Errorf("acceptance failed: %d/%d case(s) (人写 %d / 自动 %d / 差分 %d)", failed, len(results), human, auto, diff)
+		return fmt.Errorf("acceptance failed: %d/%d case(s) ("+i18n.T("人写 %d / 自动 %d / 差分 %d")+")", failed, len(results), human, auto, diff)
 	}
-	fmt.Printf("✓ acceptance passed (%d case(s): 人写 %d / 自动 %d / 差分 %d)\n", len(results), human, auto, diff)
+	fmt.Printf("✓ acceptance passed (%d case(s): "+i18n.T("人写 %d / 自动 %d / 差分 %d")+")\n", len(results), human, auto, diff)
 	return nil
 }
 
@@ -625,6 +626,19 @@ func cmdReviewPrompt(args []string) error {
 	return template.Must(template.New("").Parse(prompts.Review)).Execute(os.Stdout, data)
 }
 
+// displayWidth: 终端里的宽度(全角字符 = 2)。
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		if r >= 0x1100 {
+			w += 2
+		} else {
+			w++
+		}
+	}
+	return w
+}
+
 // cmdStats: 各模式的 API 数和逃生率(用 custom 或 datasource.sql 的比例)。
 func cmdStats(args []string) error {
 	specs, err := spec.LoadAll(specsDir(args))
@@ -645,11 +659,19 @@ func cmdStats(args []string) error {
 		}
 	}
 	fmt.Printf("APIs: %d\n", len(specs))
+	width := 0 // 翻译后的名字: 按显示宽度对齐(全角 = 2)
+	for _, ex := range exits.All() {
+		width = max(width, displayWidth(i18n.T(ex.Name)))
+	}
 	for _, ex := range exits.All() { // 出口的注册表
-		fmt.Printf("  %-12s %-6s %d\n", ex.Kind, ex.Name, byPattern[ex.Kind])
+		if name := i18n.T(ex.Name); name != ex.Name {
+			fmt.Printf("  %-12s %s %d\n", ex.Kind, name+strings.Repeat(" ", width-displayWidth(name)), byPattern[ex.Kind])
+		} else {
+			fmt.Printf("  %-12s %-6s %d\n", ex.Kind, ex.Name, byPattern[ex.Kind])
+		}
 	}
 	if len(specs) > 0 {
-		fmt.Printf("逃生率: handler(custom) %d/%d = %.0f%%  查询(datasource.sql) %d/%d = %.0f%%\n",
+		fmt.Printf(i18n.T("逃生率: handler(custom) %d/%d = %.0f%%  查询(datasource.sql) %d/%d = %.0f%%")+"\n",
 			escHandler, len(specs), 100*float64(escHandler)/float64(len(specs)),
 			escSQL, len(specs), 100*float64(escSQL)/float64(len(specs)))
 	}
@@ -667,14 +689,14 @@ func cmdStats(args []string) error {
 	for _, c := range cats {
 		parts = append(parts, fmt.Sprintf("%s %d", c, ls.Hand[c]))
 	}
-	fmt.Printf("代码行(非空): 生成 %d (工厂 %d, protoc/sqlc %d)  手写 %d", ls.Generated, ls.Generated-ls.Tools, ls.Tools, ls.HandTotal())
+	fmt.Printf(i18n.T("代码行(非空): 生成 %d (工厂 %d, protoc/sqlc %d)  手写 %d"), ls.Generated, ls.Generated-ls.Tools, ls.Tools, ls.HandTotal())
 	if len(parts) > 0 {
 		fmt.Printf(" (%s)", strings.Join(parts, ", "))
 	}
-	fmt.Printf("\n手写占比: %d/%d = %.1f%%  (生成只算工厂的: %.1f%%)\n", ls.HandTotal(), ls.HandTotal()+ls.Generated,
+	fmt.Printf("\n"+i18n.T("手写占比: %d/%d = %.1f%%  (生成只算工厂的: %.1f%%)")+"\n", ls.HandTotal(), ls.HandTotal()+ls.Generated,
 		100*ls.HandRatio(), 100*ls.HandRatioFactoryOnly())
 	for _, f := range ls.HandFiles {
-		fmt.Printf("  手写: %s\n", f)
+		fmt.Printf("  "+i18n.T("手写: %s")+"\n", f)
 	}
 	return nil
 }

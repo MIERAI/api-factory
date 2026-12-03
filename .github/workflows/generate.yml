@@ -8,6 +8,8 @@ on:
   workflow_dispatch:   # 手动重新生成(生成失败、修好工厂之后): base = 式样书合并之前的提交
     inputs:
       base: { description: "比较的基准(式样书合并之前的提交)", required: true }
+# 机器人的评论 / PR 说明 / 日志里工厂自己的话的语言(仓库变量 FACTORY_LANG: zh | ja;没设 = zh。factory/i18n)
+env: { FACTORY_LANG: "${{ vars.FACTORY_LANG }}" }
 concurrency: { group: generate, cancel-in-progress: false }
 permissions:
   contents: write        # 推送生成物的分支
@@ -58,6 +60,9 @@ jobs:
     steps:
       - env: { GH_TOKEN: "${{ github.token }}", RESULT: "${{ needs.verify.result }}" }
         run: |
-          if [ "$RESULT" = success ]; then msg="✓ verify 通过(生成物最新 + 编译 + 单元测试 + 验收 3 种子 + 变异余量)。可以 review 并合并。"
-          else msg="✗ verify: $RESULT。详情: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; fi
+          # 这个 job 不 checkout(没有 factory/i18n 的目录): 两种语言直接写在这里
+          url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "$FACTORY_LANG" = ja ]; then ok="✓ verify 通過(生成物が最新 + ビルド + 単体テスト + 受け入れ シード 3 種 + 変異の余裕)。レビューしてマージできます。"; ng="✗ verify: $RESULT。詳細: $url"
+          else ok="✓ verify 通过(生成物最新 + 编译 + 单元测试 + 验收 3 种子 + 变异余量)。可以 review 并合并。"; ng="✗ verify: $RESULT。详情: $url"; fi
+          if [ "$RESULT" = success ]; then msg=$ok; else msg=$ng; fi
           gh pr comment ${{ needs.generate.outputs.pr }} -R ${{ github.repository }} --body "$msg"

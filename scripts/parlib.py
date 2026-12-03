@@ -90,7 +90,9 @@ def accept(workers, server, seed="", specs=None, stop_after=0, extra_env=None):
     return r.stdout + r.stderr
 
 
-CASES = re.compile(r"(\d+)/(\d+) case\(s\) \(人写 (\d+) / 自动 (\d+) / 差分 (\d+)\)|\((\d+) case\(s\): 人写 (\d+) / 自动 (\d+) / 差分 (\d+)\)")
+# 人写 / 自动 / 差分 的文字随 FACTORY_LANG(factory/i18n): 认所有语言的写法
+_H, _A, _D = "(?:人写|手書き)", "(?:自动|自動)", "差分"
+CASES = re.compile(rf"(\d+)/(\d+) case\(s\) \({_H} (\d+) / {_A} (\d+) / {_D} (\d+)\)|\((\d+) case\(s\): {_H} (\d+) / {_A} (\d+) / {_D} (\d+)\)")
 
 
 def counts(out):

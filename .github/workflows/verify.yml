@@ -10,6 +10,8 @@ on:
       ref: { type: string, default: "", description: "要验证的分支(空 = 触发的提交)" }
 permissions:
   contents: read
+# 机器人的评论 / PR 说明 / 日志里工厂自己的话的语言(仓库变量 FACTORY_LANG: zh | ja;没设 = zh。factory/i18n)
+env: { FACTORY_LANG: "${{ vars.FACTORY_LANG }}" }
 jobs:
   verify:
     runs-on: ubuntu-latest
