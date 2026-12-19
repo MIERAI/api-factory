@@ -541,6 +541,8 @@ func cmdReviewPrompt(args []string) error {
 	var query []byte
 	if s.Pattern.Command != nil { // 命令: 没有查询文件,给审查员看写操作的等价 SQL(运行时 txn 组装的形状)
 		queryPath, query = "(命令: 写操作作为数据,运行时在一个事务里执行)", []byte(commandSQL(s))
+	} else if s.Pattern.Aggregate != nil { // 聚合(R7): 没有查询,给审查员看规则包(纯函数)的源码
+		queryPath, query = "(聚合: 规则包 "+s.Pattern.Aggregate.Package+" 的源码)", []byte(aggregateRules(s.Pattern.Aggregate))
 	} else if query, err = os.ReadFile(queryPath); err != nil {
 		return fmt.Errorf("generated query not found (run factory prepare first): %w", err)
 	}
@@ -609,6 +611,7 @@ func cmdReviewPrompt(args []string) error {
 	data["Answers"] = answers
 	data["Round"], data["Previous"], data["AIWrites"] = len(cycle)+1, prev, s.AIWrites()
 	data["Command"] = s.Pattern.Command != nil
+	data["Aggregate"] = s.Pattern.Aggregate
 	data["SharedQuantity"] = strings.Join(s.SharedQuantities(), ", ") // 负载与热点(docs/design/hotspots.md)
 	data["HotAnswered"] = s.API.Hot != ""
 	data["RelationForms"], data["ConstraintForms"] = constraints.RelationForms(), constraints.Forms()
@@ -1547,5 +1550,29 @@ func commandSQL(s *spec.Spec) string {
 		fmt.Fprintf(&b, "DELETE FROM %s WHERE %s", t, strings.Join(where, " AND "))
 	}
 	b.WriteString(" RETURNING <输出的列>;\n-- 没有碰到行: 同一个事务里按主键再读 → 不存在 = NOT_FOUND(找不到时 的消息),存在 = 版本冲突(ABORTED)")
+	return b.String()
+}
+
+// aggregateRules: 聚合的规则包(项目里的: 源码;项目外的: 只给包路径)给审查员看。
+func aggregateRules(a *spec.Aggregate) string {
+	if a.External {
+		return "// 项目外的规则包 " + a.Package + "(源码不在这个仓库)"
+	}
+	files, _ := filepath.Glob(filepath.Join(a.Package, "*.go"))
+	sort.Strings(files)
+	var b strings.Builder
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "// ---- %s\n%s\n", f, strings.TrimSpace(string(src)))
+	}
+	if b.Len() == 0 {
+		return "// 规则包 " + a.Package + " 还没有源码"
+	}
 	return b.String()
 }
