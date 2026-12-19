@@ -16,11 +16,13 @@ type AggExample struct {
 	Error                     string // 原因码 / STATE_TOO_LARGE / NOT_FOUND
 	After                     string // 完整比较(状态)
 	Unchanged                 bool
+	Refs                      string // 参考的值({名字: 值};没写的参考 = 找不到)
+	Emits                     string // 发出([{type, data}];data 子集比较;"" = 不检查,"[]" = 一条都没有)
 }
 
 // RunAggExample: 直接调用纯函数(aggexec 的 Apply: 和验收的参考模型同一段代码)比较结果。
-// 结果 / 视图 = 子集比较(写出来的键);之后 = 完整比较(JSON 的值相等)。NOT_FOUND 和 STATE_TOO_LARGE 是外壳的事,
-// 这里只确认纯函数没有拒绝(经过服务器的验收检查外壳)。
+// 结果 / 视图 = 子集比较(写出来的键);之后 = 完整比较(JSON 的值相等)。NOT_FOUND 和 STATE_TOO_LARGE 是外壳的事:
+// NOT_FOUND 不执行纯函数,STATE_TOO_LARGE 只确认纯函数没有拒绝(经过服务器的验收检查外壳)。
 func RunAggExample(t *testing.T, a aggexec.Applier, input map[string]any, ex AggExample) {
 	t.Helper()
 	in, err := json.Marshal(input)
@@ -31,16 +33,22 @@ func RunAggExample(t *testing.T, a aggexec.Applier, input map[string]any, ex Agg
 	if err != nil {
 		t.Fatalf("now: %v", err)
 	}
+	if ex.Error == "NOT_FOUND" { // 聚合不存在: 纯函数不执行(外壳的事)
+		return
+	}
 	req := aggexec.ApplyRequest{Input: in, Now: now, Seed: ex.Seed, Actor: ex.Actor}
 	if ex.Before != "" {
 		req.State, req.Schema = json.RawMessage(ex.Before), 0
+	}
+	if ex.Refs != "" {
+		req.Refs = json.RawMessage(ex.Refs)
 	}
 	got := a.Apply(req)
 	if got.Internal != "" {
 		t.Fatalf("the rule failed: %s", got.Internal)
 	}
 	switch ex.Error {
-	case "NOT_FOUND", "STATE_TOO_LARGE":
+	case "STATE_TOO_LARGE":
 		if got.Reject != nil {
 			t.Fatalf("want %s from the shell, the rule rejected: %s", ex.Error, got.Reject.Message)
 		}
@@ -60,6 +68,9 @@ func RunAggExample(t *testing.T, a aggexec.Applier, input map[string]any, ex Agg
 	}
 	if ex.View != "" {
 		matchJSON(t, "view", ex.View, got.View)
+	}
+	if ex.Emits != "" {
+		matchEvents(t, ex.Emits, got.Events)
 	}
 	switch {
 	case ex.After != "":
@@ -104,4 +115,33 @@ func equalJSON(path string, want, got any) string {
 		return "extra: " + msg
 	}
 	return ""
+}
+
+// matchEvents: 发出的消息: 条数和类型一样,data 子集比较(按顺序)。
+func matchEvents(t *testing.T, want string, got json.RawMessage) {
+	t.Helper()
+	type ev struct {
+		Type string `json:"type"`
+		Data any    `json:"data"`
+	}
+	var w, g []ev
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatalf("emits: want: %v", err)
+	}
+	if len(got) > 0 {
+		if err := json.Unmarshal(got, &g); err != nil {
+			t.Fatalf("emits: got %s: %v", got, err)
+		}
+	}
+	if len(w) != len(g) {
+		t.Fatalf("emits: %d messages, want %d (got %s)", len(g), len(w), got)
+	}
+	for i := range w {
+		if w[i].Type != g[i].Type {
+			t.Fatalf("emits[%d]: type %s, want %s", i, g[i].Type, w[i].Type)
+		}
+		if msg := match("emits", w[i].Data, g[i].Data); msg != "" {
+			t.Fatalf("emits[%d] %s: %s (got %s)", i, w[i].Type, msg, got)
+		}
+	}
 }

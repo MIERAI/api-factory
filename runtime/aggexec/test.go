@@ -87,6 +87,9 @@ type ApplyRequest struct {
 	Now    time.Time       `json:"now"`
 	Seed   uint64          `json:"seed,string"`
 	Actor  string          `json:"actor"`
+	Refs   json.RawMessage `json:"refs,omitempty"` // 参考的值({名字: 值 | null};R7-2)
+	// RefView: 不执行纯函数,只算参考 RefView(另一种聚合)的视图: State / Schema = 那份聚合的状态 → ApplyResult.View
+	RefView string `json:"ref_view,omitempty"`
 }
 
 // ApplyResult: 只有纯函数(和初始、迁移、视图)的结果,不碰数据库。
@@ -138,6 +141,20 @@ func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 	if a.Location != nil {
 		env.Now = env.Now.In(a.Location)
 	}
+	if r.RefView != "" {
+		for _, ref := range c.Refs {
+			if ref.Name == r.RefView && ref.view != nil {
+				v, err := ref.view(r.State, r.Schema, env)
+				if err != nil {
+					out.Internal = err.Error()
+				}
+				out.View = v
+				return out
+			}
+		}
+		out.Internal = "no aggregate ref " + r.RefView
+		return out
+	}
 	var s S
 	if r.State == nil {
 		s = a.New(env)
@@ -157,7 +174,16 @@ func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 		out.Internal = "input: " + err.Error()
 		return out
 	}
-	ns, res, events, ferr, p := call(c.Fn, s, in, env)
+	var ns S
+	var res R
+	var events []aggregate.Event
+	var ferr error
+	var p any
+	if missing := c.missingRef(r.Refs); missing != nil {
+		ferr = missing
+	} else {
+		ns, res, events, ferr, p = call(c.fn(r.Refs), s, in, env)
+	}
 	switch {
 	case p != nil:
 		out.Internal = "panic"
@@ -181,8 +207,11 @@ func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 		out.Internal = err.Error()
 		return out
 	}
-	if len(events) > 0 {
-		out.Events, _ = json.Marshal(events)
+	if _, ej, err := c.messages(events); err != nil {
+		out.Internal = "events: " + err.Error()
+		return out
+	} else {
+		out.Events = ej
 	}
 	if c.View != nil {
 		v, p := callView(c.View, ns, env)
@@ -253,3 +282,18 @@ func TestHandler() http.Handler {
 
 // RejectInfo: 业务拒绝(测试入口的结果)。
 type RejectInfo = storedError
+
+// missingRef: 参考的值里,找不到时 = 原因码 的参考是 null → 业务拒绝。
+func (c *Command[S, I, R]) missingRef(refs json.RawMessage) error {
+	if len(c.Refs) == 0 {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(refs, &m)
+	for _, r := range c.Refs {
+		if v, ok := m[r.Name]; r.Missing != "" && (!ok || string(v) == "null") {
+			return aggregate.Reject(r.Missing, "reference "+r.Name+" not found")
+		}
+	}
+	return nil
+}

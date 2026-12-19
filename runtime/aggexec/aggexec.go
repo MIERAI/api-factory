@@ -41,6 +41,7 @@ import (
 	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/aggregate"
 	"github.com/MIERAI/api-factory/runtime/clock"
+	"github.com/MIERAI/api-factory/runtime/outbox"
 	"github.com/MIERAI/api-factory/runtime/txn"
 )
 
@@ -71,6 +72,15 @@ type Command[S, I, R any] struct {
 	Fn        func(s S, in I, env aggregate.Env) (S, R, []aggregate.Event, error)
 	Create    bool                             // 不存在时: 新建(否则 NOT_FOUND)
 	View      func(s S, env aggregate.Env) any // 响应里的「命令之后的视图」(nil = 不带)
+
+	// R7-2
+	// Refs: 参考(§3.4): 锁之后、纯函数之前按键读(不加锁),{名字: 值 | null} 交给 RefsFn 的第 3 个参数并写进操作记录。
+	Refs []Ref
+	// RefsFn: 有参考的纯函数(NewCommandRefs 设置;refs = JSON,严格地解到规则包的参考类型)。设置了就不用 Fn。
+	RefsFn func(s S, in I, refs json.RawMessage, env aggregate.Env) (S, R, []aggregate.Event, error)
+	// Emits: 设计稿的 发出(类型 → 契约)。纯函数返回的事件必须在这里,数据必须满足契约;和写回同一个事务进 outbox。
+	Emits  map[string]Emit
+	Outbox *outbox.Writer
 }
 
 // Outcome: 执行成功的响应(和重复的请求拿到的一样)。Result / View 是 JSON(规则包的类型序列化之后)。
@@ -185,7 +195,7 @@ func (c *Command[S, I, R]) run(ctx context.Context, x Executor, requestID string
 			out, fail, e = c.once(ctx, tx, requestID, key, keyText, in, digest, env)
 			return e
 		})
-		if errors.Is(err, errCreateRace) && attempt < maxCreateRace {
+		if _, shared := x.(txExecutor); errors.Is(err, errCreateRace) && attempt < maxCreateRace && !shared { // 消息处理器的事务: 不能重来(处理器重试)
 			continue
 		}
 		break
@@ -237,8 +247,26 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 	if err := strictUnmarshal(in, &i); err != nil {
 		return nil, nil, internal(c.API, "input does not match the rule's input type", err)
 	}
+	refs, missing, err := loadRefs(ctx, tx, c.Refs, in, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(c.Refs) > 0 {
+		if err := txn.AfterWrite(ctx, a.Name+" (refs)"); err != nil { // 故障注入: 读参考之后
+			return nil, nil, err
+		}
+	}
 	t0 := time.Now()
-	ns, r, events, ferr, p := call(c.Fn, s, i, env)
+	var ns S
+	var r R
+	var events []aggregate.Event
+	var ferr error
+	var p any
+	if missing != nil { // 参考找不到 + 找不到时: 报错 原因码 → 业务拒绝(纯函数不执行)
+		ferr = missing
+	} else {
+		ns, r, events, ferr, p = call(c.fn(refs), s, i, env)
+	}
 	observeFn(c.API, time.Since(t0))
 	if p != nil {
 		return nil, nil, internal(c.API, "the rule panicked", fmt.Errorf("panic: %v", p))
@@ -270,8 +298,9 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 		}
 		return nil, f, nil
 	}
-	if len(events) > 0 { // 事件(outbox)是 R7-2
-		return nil, nil, internal(c.API, "the rule emitted events, but this command declares none", nil)
+	msgs, eventsJSON, err := c.messages(events)
+	if err != nil {
+		return nil, nil, internal(c.API, "events", err)
 	}
 	stateJSON, err := json.Marshal(ns)
 	if err != nil {
@@ -319,7 +348,7 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 	op := opRecord{
 		Aggregate: a.Name, Key: keyText, Version: version, API: c.API, RequestID: requestID, Input: in,
 		Seed: env.Seed, Now: env.Now, Actor: env.Actor, RulesVersion: RulesVersion(a.Rules), Schema: a.Schema,
-		StateDigest: sha(stateJSON), ResponseDigest: sha(respJSON),
+		StateDigest: sha(stateJSON), ResponseDigest: sha(respJSON), Refs: refs, Events: eventsJSON,
 	}
 	if version == 1 || version%SnapshotEvery == 0 {
 		op.Snapshot = stateJSON
@@ -329,6 +358,11 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 	}
 	if err := txn.AfterWrite(ctx, "factory_agg_ops"); err != nil { // 故障注入: 操作记录之后
 		return nil, nil, err
+	}
+	if len(msgs) > 0 { // 事件进 outbox(每一行计入故障注入: outbox 之后失败 → 什么都没有)
+		if _, err := c.Outbox.Write(ctx, tx, msgs...); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := insertRequest(ctx, tx, a.Name, keyText, requestID, c.API, digest, respJSON, env.Now); err != nil {
 		return nil, nil, err
