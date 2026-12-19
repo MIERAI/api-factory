@@ -281,6 +281,9 @@ func envUses(plan *ir.Plan) proj.Uses {
 		if c.IsHandler() || len(c.Emits) > 0 {
 			u.Messaging = true
 		}
+		if c.IsAggregate() {
+			u.Aggregates = true
+		}
 	}
 	return u
 }

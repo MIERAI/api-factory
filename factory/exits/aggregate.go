@@ -13,7 +13,7 @@ package exits
 //	种类: 聚合读取
 //	聚合: counters
 //	键: 输入.counter_id
-//	不存在时: 报错               # 或 初始(用初始状态的视图回答,version = 0)
+//	不存在时: 报错               # 或 初始(用初始状态的视图回答,version = 0);不写 = 报错
 //	函数: counter.View           # 视图函数: func(状态, aggregate.Env) 视图
 
 import (
@@ -51,6 +51,10 @@ func init() {
 				case k.missing:
 					a.Create = true
 				case "报错":
+				case "":
+					if k.kind == "aggregate_command" { // 命令: 必须写(新建还是报错是业务的决定);读取: 不写 = 报错(NOT_FOUND)
+						d.Err("不存在时: 写 新建 或 报错")
+					}
 				default:
 					d.Err("不存在时: 只能是 %s / 报错(现在是 %q)", k.missing, m)
 				}

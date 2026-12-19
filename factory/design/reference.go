@@ -259,7 +259,7 @@ func aggregateReference(w func(string, ...any), code func([]string) string) {
 	w("- 请求 = `request_id`(工厂加的,客户端生成的 UUID,必填 ⚖️ A5)+ 输入;输入按设计稿的名字做成 JSON 解到规则包的输入类型(未知的键 = 错误)。响应 = `version` + `result`(结果的 JSON)+ `view`(有视图时)\n")
 	w("- 同一个请求编号重发 → 返回第一次的响应(业务拒绝 / STATE_TOO_LARGE 也一样),不再执行;同一个编号、不同的请求 → `FAILED_PRECONDITION`(REQUEST_ID_REUSED)\n")
 	w("- 错误: 不存在 + `报错` → `NOT_FOUND`;`aggregate.Reject(原因码)` → `FAILED_PRECONDITION`(原因码必须在 `原因码` 里声明,没声明的 = `INTERNAL`);状态超过大小上限 → `FAILED_PRECONDITION`(STATE_TOO_LARGE);纯函数 panic / 返回别的 error / 状态解不开 / 结构版本比代码新 → `INTERNAL`,什么都不写\n")
-	w("- `种类: 聚合读取`: `函数` = 视图函数(`func(状态, aggregate.Env) 视图`),`不存在时: 初始 / 报错`;响应 = `version` + `view`\n")
+	w("- `种类: 聚合读取`: `函数` = 视图函数(`func(状态, aggregate.Env) 视图`),`不存在时: 初始 / 报错`(不写 = 报错);响应 = `version` + `view`\n")
 	w("- 用例(%s): `之前`(状态的 JSON,或 `不存在`)、`种子`(随机的种子)、`登录者`、`结果` / `视图`(写出来的键)、`错误`(原因码 / STATE_TOO_LARGE / `找不到`)、`之后`(完整的状态,或 `不变`)。", code(AggregateCaseKeys()))
 	w("工厂用用例生成纯函数的单元测试,并经过服务器验收;另外自动跑: 状态差分(参考模型 = 同一个纯函数;键 新 / 已有,请求编号 新 / 重发 / 冲突)、每一步的故障注入、并发(同一个编号 8 次、同一个键 N 个编号、不同的键不互相等)\n")
 	w("- 测试用的环境变量: `FACTORY_TEST_SEED=1` 时请求头 `X-Factory-Seed` 固定随机的种子(生产不认);`FACTORY_ACTOR_HEADER` = 网关写登录者的请求头名(不设置 = 没有登录者)\n")

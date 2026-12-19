@@ -354,7 +354,11 @@ func (c *ctx) aggregateExamples(a *API, d *AggDecl, req *message, p *spec.Aggreg
 		if p.Key == exits.AggActorKey && x.Actor == "" {
 			e.add(n.Line, "%s: 键是 登录者,用例要写 登录者", where)
 		}
-		for key, dst := range map[string]*any{"结果": &x.Result, "视图": &x.View} {
+		for _, kd := range []struct {
+			key string
+			dst *any
+		}{{"结果", &x.Result}, {"视图", &x.View}} {
+			key, dst := kd.key, kd.dst
 			if v := get(n, key); v != nil {
 				if *dst, err = jsonValue(v); err != nil {
 					e.add(v.Line, "%s 的 %s: %v", where, key, err)

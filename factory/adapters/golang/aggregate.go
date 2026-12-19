@@ -202,7 +202,11 @@ func writeAggExamples(g *genCtx) error {
 			return err
 		}
 		fmt.Fprintf(&b, "\t\t{Name: %q, Request: %q, Now: %q, Seed: %d, Actor: %q, Error: %q, Unchanged: %v", e.Name, req, e.Now, e.Seed, e.Actor, e.Error, e.Unchanged)
-		for k, v := range map[string]any{"Before": e.Before, "Result": e.Result, "View": e.View, "After": e.After} {
+		for _, kv := range []struct {
+			k string
+			v any
+		}{{"Before", e.Before}, {"Result", e.Result}, {"View", e.View}, {"After", e.After}} { // 固定的顺序: 生成物逐字节确定
+			k, v := kv.k, kv.v
 			if v == nil {
 				continue
 			}

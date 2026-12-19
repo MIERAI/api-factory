@@ -714,6 +714,12 @@ func (e *aggEnv) diff() []string {
 	if len(inputs) == 0 {
 		return []string{"没有例子的输入"}
 	}
+	var withBefore []ir.AggExample
+	for _, ex := range e.x.Examples {
+		if ex.Before != nil && ex.Error != "NOT_FOUND" {
+			withBefore = append(withBefore, ex)
+		}
+	}
 	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	counts := map[string]int{}
 	var sentList []aggReq
@@ -722,17 +728,26 @@ func (e *aggEnv) diff() []string {
 	for i := 0; i < steps && len(p) == 0; i++ {
 		r := aggReq{rid: e.newRID(), now: t0.Add(time.Duration(i) * time.Minute), seed: e.rnd.Uint64()}
 		existing := sortedRows(e.rows)
-		pick := e.rnd.Intn(100)
-		switch {
-		case pick < 50 && len(existing) > 0: // 已有的键
-			r.key = existing[e.rnd.Intn(len(existing))]
-		case pick < 70: // 新的键(不存在时: 新建 / 找不到)
+		r.req = e.withKey(inputs[e.rnd.Intn(len(inputs))], "")
+		switch pick := e.rnd.Intn(100); {
+		case pick < 15 && len(withBefore) > 0: // 例子的 之前 放在一个新键上 + 例子的输入(到得了拒绝 / 大小上限)
+			ex := withBefore[e.rnd.Intn(len(withBefore))]
 			r.key = e.newKey()
-			keys = append(keys, r.key)
-		default:
+			st := jsonOf(ex.Before)
+			if err := e.put(r.key, st, 1, e.x.Schema); err != nil {
+				return []string{err.Error()}
+			}
+			e.rows[r.key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
+			r.req = ex.Request
+		case pick < 60 && len(existing) > 0: // 已有的键
+			r.key = existing[e.rnd.Intn(len(existing))]
+		case pick < 80 || len(keys) == 0: // 新的键(不存在时: 新建 / 找不到)
+			r.key = e.newKey()
+		default: // 用过的键(包括 找不到 的)
 			r.key = keys[e.rnd.Intn(len(keys))]
 		}
-		r.req = e.withKey(inputs[e.rnd.Intn(len(inputs))], r.key)
+		keys = append(keys, r.key)
+		r.req = e.withKey(r.req, r.key)
 		corrupt := ""
 		switch q := e.rnd.Intn(100); {
 		case q < 15 && len(sentList) > 0: // 重发
@@ -774,6 +789,39 @@ func (e *aggEnv) diff() []string {
 		sentList = append(sentList, r)
 		if q := e.compare(); len(q) > 0 {
 			p = append(p, fmt.Sprintf("#%d 之后: %s", i, strings.Join(q, "; ")))
+		}
+	}
+	// 随机序列没有走到的结果: 每个例子在新键上再执行一次(之前 → 例子的输入),补上
+	for i, ex := range e.x.Examples {
+		if len(p) > 0 {
+			break
+		}
+		r := aggReq{rid: e.newRID(), key: e.newKey(), now: t0.Add(time.Duration(steps+i) * time.Minute), seed: ex.Seed, actor: ex.Actor}
+		if e.x.Key == "$actor" {
+			r.actor = r.key
+		}
+		if ex.Before != nil {
+			st := jsonOf(ex.Before)
+			if err := e.put(r.key, st, 1, e.x.Schema); err != nil {
+				return []string{err.Error()}
+			}
+			e.rows[r.key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
+		}
+		r.req = e.withKey(ex.Request, r.key)
+		o, err := e.predict(r)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		if counts[o.kind] > 0 {
+			continue
+		}
+		if q := e.check(r, o, e.send(r)); len(q) > 0 {
+			p = append(p, fmt.Sprintf("例子 %s(补覆盖): %s", ex.Name, strings.Join(q, "; ")))
+			break
+		}
+		counts[o.kind]++
+		if q := e.compare(); len(q) > 0 {
+			p = append(p, fmt.Sprintf("例子 %s(补覆盖)之后: %s", ex.Name, strings.Join(q, "; ")))
 		}
 	}
 	if len(p) > 0 {

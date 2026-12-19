@@ -7,7 +7,6 @@ API: GetCounter
 种类: 聚合读取
 聚合: counters
 键: 输入.counter_id
-不存在时: 报错
 函数: counter.View
 
 输入:
