@@ -26,6 +26,8 @@ pattern:
         reasons:
             - LIMIT_REACHED
             - BELOW_ZERO
+            - SOURCE_NOT_FOUND
+            - SAME_COUNTER
         time_zone: Asia/Tokyo
         kind: command
         key: $actor

@@ -16,7 +16,7 @@ var aggCounters = &aggexec.Aggregate[counterrules.Counter]{
 	Name: "counters", KeyColumn: "counter_id", Schema: 1, MaxBytes: 1024,
 	New:      func(env aggregate.Env) counterrules.Counter { return counterrules.New(env) },
 	Migrate:  nil,
-	Reasons:  []string{"LIMIT_REACHED", "BELOW_ZERO"},
+	Reasons:  []string{"LIMIT_REACHED", "BELOW_ZERO", "SOURCE_NOT_FOUND", "SAME_COUNTER"},
 	Location: mustLocation("Asia/Tokyo"),
 	Rules:    "apifactory/internal/rules/counter",
 }

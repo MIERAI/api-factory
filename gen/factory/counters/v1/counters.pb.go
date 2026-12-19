@@ -281,6 +281,198 @@ func (x *AddToMyCounterResponse) GetView() string {
 	return ""
 }
 
+// 消息 counter.copied v1 的 data(一个计数器复制了另一个计数器的值(CopyCounter))
+type CounterCopiedV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 计数器
+	CounterId string `protobuf:"bytes,1,opt,name=counter_id,json=counterId,proto3" json:"counter_id,omitempty"`
+	// 复制来源
+	FromId string `protobuf:"bytes,2,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
+	// 复制之后的值
+	Value         int64 `protobuf:"varint,3,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CounterCopiedV1) Reset() {
+	*x = CounterCopiedV1{}
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CounterCopiedV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CounterCopiedV1) ProtoMessage() {}
+
+func (x *CounterCopiedV1) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CounterCopiedV1.ProtoReflect.Descriptor instead.
+func (*CounterCopiedV1) Descriptor() ([]byte, []int) {
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CounterCopiedV1) GetCounterId() string {
+	if x != nil {
+		return x.CounterId
+	}
+	return ""
+}
+
+func (x *CounterCopiedV1) GetFromId() string {
+	if x != nil {
+		return x.FromId
+	}
+	return ""
+}
+
+func (x *CounterCopiedV1) GetValue() int64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+type CopyCounterRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 请求编号(客户端生成的 UUID;同一个请求重发时不变: 处理过的请求返回第一次的响应,不再执行)
+	RequestId string `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// 计数器
+	CounterId string `protobuf:"bytes,2,opt,name=counter_id,json=counterId,proto3" json:"counter_id,omitempty"`
+	// 复制来源的计数器
+	FromId        string `protobuf:"bytes,3,opt,name=from_id,json=fromId,proto3" json:"from_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyCounterRequest) Reset() {
+	*x = CopyCounterRequest{}
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyCounterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyCounterRequest) ProtoMessage() {}
+
+func (x *CopyCounterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyCounterRequest.ProtoReflect.Descriptor instead.
+func (*CopyCounterRequest) Descriptor() ([]byte, []int) {
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CopyCounterRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CopyCounterRequest) GetCounterId() string {
+	if x != nil {
+		return x.CounterId
+	}
+	return ""
+}
+
+func (x *CopyCounterRequest) GetFromId() string {
+	if x != nil {
+		return x.FromId
+	}
+	return ""
+}
+
+// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+type CopyCounterResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
+	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
+	// 视图(JSON;类型 = 规则包的 counter 里的视图类型)
+	View          string `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyCounterResponse) Reset() {
+	*x = CopyCounterResponse{}
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyCounterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyCounterResponse) ProtoMessage() {}
+
+func (x *CopyCounterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyCounterResponse.ProtoReflect.Descriptor instead.
+func (*CopyCounterResponse) Descriptor() ([]byte, []int) {
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CopyCounterResponse) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *CopyCounterResponse) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *CopyCounterResponse) GetView() string {
+	if x != nil {
+		return x.View
+	}
+	return ""
+}
+
 // 读一个计数器(视图)
 type GetCounterRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -292,7 +484,7 @@ type GetCounterRequest struct {
 
 func (x *GetCounterRequest) Reset() {
 	*x = GetCounterRequest{}
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[4]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -304,7 +496,7 @@ func (x *GetCounterRequest) String() string {
 func (*GetCounterRequest) ProtoMessage() {}
 
 func (x *GetCounterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[4]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -317,7 +509,7 @@ func (x *GetCounterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCounterRequest.ProtoReflect.Descriptor instead.
 func (*GetCounterRequest) Descriptor() ([]byte, []int) {
-	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{4}
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetCounterRequest) GetCounterId() string {
@@ -340,7 +532,7 @@ type GetCounterResponse struct {
 
 func (x *GetCounterResponse) Reset() {
 	*x = GetCounterResponse{}
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[5]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +544,7 @@ func (x *GetCounterResponse) String() string {
 func (*GetCounterResponse) ProtoMessage() {}
 
 func (x *GetCounterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[5]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +557,7 @@ func (x *GetCounterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCounterResponse.ProtoReflect.Descriptor instead.
 func (*GetCounterResponse) Descriptor() ([]byte, []int) {
-	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{5}
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetCounterResponse) GetVersion() int64 {
@@ -397,7 +589,7 @@ type RollCounterRequest struct {
 
 func (x *RollCounterRequest) Reset() {
 	*x = RollCounterRequest{}
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[6]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -409,7 +601,7 @@ func (x *RollCounterRequest) String() string {
 func (*RollCounterRequest) ProtoMessage() {}
 
 func (x *RollCounterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[6]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +614,7 @@ func (x *RollCounterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollCounterRequest.ProtoReflect.Descriptor instead.
 func (*RollCounterRequest) Descriptor() ([]byte, []int) {
-	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{6}
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RollCounterRequest) GetRequestId() string {
@@ -461,7 +653,7 @@ type RollCounterResponse struct {
 
 func (x *RollCounterResponse) Reset() {
 	*x = RollCounterResponse{}
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[7]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -473,7 +665,7 @@ func (x *RollCounterResponse) String() string {
 func (*RollCounterResponse) ProtoMessage() {}
 
 func (x *RollCounterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_counters_v1_counters_proto_msgTypes[7]
+	mi := &file_factory_counters_v1_counters_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -486,7 +678,7 @@ func (x *RollCounterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollCounterResponse.ProtoReflect.Descriptor instead.
 func (*RollCounterResponse) Descriptor() ([]byte, []int) {
-	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{7}
+	return file_factory_counters_v1_counters_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RollCounterResponse) GetVersion() int64 {
@@ -534,6 +726,22 @@ const file_factory_counters_v1_counters_proto_rawDesc = "" +
 	"\x16AddToMyCounterResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x12\n" +
+	"\x04view\x18\x03 \x01(\tR\x04view\"\x81\x01\n" +
+	"\x0fCounterCopiedV1\x12(\n" +
+	"\n" +
+	"counter_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\tcounterId\x12\"\n" +
+	"\afrom_id\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x06fromId\x12 \n" +
+	"\x05value\x18\x03 \x01(\x03B\n" +
+	"\xbaH\a\"\x05\x18\xe8\a(\x00R\x05value\"\x8e\x01\n" +
+	"\x12CopyCounterRequest\x12*\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\trequestId\x12(\n" +
+	"\n" +
+	"counter_id\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\tcounterId\x12\"\n" +
+	"\afrom_id\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x06fromId\"[\n" +
+	"\x13CopyCounterResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x16\n" +
+	"\x06result\x18\x02 \x01(\tR\x06result\x12\x12\n" +
 	"\x04view\x18\x03 \x01(\tR\x04view\"=\n" +
 	"\x11GetCounterRequest\x12(\n" +
 	"\n" +
@@ -550,10 +758,11 @@ const file_factory_counters_v1_counters_proto_rawDesc = "" +
 	"\x13RollCounterResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x12\n" +
-	"\x04view\x18\x03 \x01(\tR\x04view2\xa1\x03\n" +
+	"\x04view\x18\x03 \x01(\tR\x04view2\x83\x04\n" +
 	"\x0eCounterService\x12c\n" +
 	"\fAddToCounter\x12(.factory.counters.v1.AddToCounterRequest\x1a).factory.counters.v1.AddToCounterResponse\x12i\n" +
-	"\x0eAddToMyCounter\x12*.factory.counters.v1.AddToMyCounterRequest\x1a+.factory.counters.v1.AddToMyCounterResponse\x12]\n" +
+	"\x0eAddToMyCounter\x12*.factory.counters.v1.AddToMyCounterRequest\x1a+.factory.counters.v1.AddToMyCounterResponse\x12`\n" +
+	"\vCopyCounter\x12'.factory.counters.v1.CopyCounterRequest\x1a(.factory.counters.v1.CopyCounterResponse\x12]\n" +
 	"\n" +
 	"GetCounter\x12&.factory.counters.v1.GetCounterRequest\x1a'.factory.counters.v1.GetCounterResponse\x12`\n" +
 	"\vRollCounter\x12'.factory.counters.v1.RollCounterRequest\x1a(.factory.counters.v1.RollCounterResponseB/Z-apifactory/gen/factory/counters/v1;countersv1b\x06proto3"
@@ -570,31 +779,36 @@ func file_factory_counters_v1_counters_proto_rawDescGZIP() []byte {
 	return file_factory_counters_v1_counters_proto_rawDescData
 }
 
-var file_factory_counters_v1_counters_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_factory_counters_v1_counters_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_factory_counters_v1_counters_proto_goTypes = []any{
 	(*AddToCounterRequest)(nil),    // 0: factory.counters.v1.AddToCounterRequest
 	(*AddToCounterResponse)(nil),   // 1: factory.counters.v1.AddToCounterResponse
 	(*AddToMyCounterRequest)(nil),  // 2: factory.counters.v1.AddToMyCounterRequest
 	(*AddToMyCounterResponse)(nil), // 3: factory.counters.v1.AddToMyCounterResponse
-	(*GetCounterRequest)(nil),      // 4: factory.counters.v1.GetCounterRequest
-	(*GetCounterResponse)(nil),     // 5: factory.counters.v1.GetCounterResponse
-	(*RollCounterRequest)(nil),     // 6: factory.counters.v1.RollCounterRequest
-	(*RollCounterResponse)(nil),    // 7: factory.counters.v1.RollCounterResponse
+	(*CounterCopiedV1)(nil),        // 4: factory.counters.v1.CounterCopiedV1
+	(*CopyCounterRequest)(nil),     // 5: factory.counters.v1.CopyCounterRequest
+	(*CopyCounterResponse)(nil),    // 6: factory.counters.v1.CopyCounterResponse
+	(*GetCounterRequest)(nil),      // 7: factory.counters.v1.GetCounterRequest
+	(*GetCounterResponse)(nil),     // 8: factory.counters.v1.GetCounterResponse
+	(*RollCounterRequest)(nil),     // 9: factory.counters.v1.RollCounterRequest
+	(*RollCounterResponse)(nil),    // 10: factory.counters.v1.RollCounterResponse
 }
 var file_factory_counters_v1_counters_proto_depIdxs = []int32{
-	0, // 0: factory.counters.v1.CounterService.AddToCounter:input_type -> factory.counters.v1.AddToCounterRequest
-	2, // 1: factory.counters.v1.CounterService.AddToMyCounter:input_type -> factory.counters.v1.AddToMyCounterRequest
-	4, // 2: factory.counters.v1.CounterService.GetCounter:input_type -> factory.counters.v1.GetCounterRequest
-	6, // 3: factory.counters.v1.CounterService.RollCounter:input_type -> factory.counters.v1.RollCounterRequest
-	1, // 4: factory.counters.v1.CounterService.AddToCounter:output_type -> factory.counters.v1.AddToCounterResponse
-	3, // 5: factory.counters.v1.CounterService.AddToMyCounter:output_type -> factory.counters.v1.AddToMyCounterResponse
-	5, // 6: factory.counters.v1.CounterService.GetCounter:output_type -> factory.counters.v1.GetCounterResponse
-	7, // 7: factory.counters.v1.CounterService.RollCounter:output_type -> factory.counters.v1.RollCounterResponse
-	4, // [4:8] is the sub-list for method output_type
-	0, // [0:4] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0,  // 0: factory.counters.v1.CounterService.AddToCounter:input_type -> factory.counters.v1.AddToCounterRequest
+	2,  // 1: factory.counters.v1.CounterService.AddToMyCounter:input_type -> factory.counters.v1.AddToMyCounterRequest
+	5,  // 2: factory.counters.v1.CounterService.CopyCounter:input_type -> factory.counters.v1.CopyCounterRequest
+	7,  // 3: factory.counters.v1.CounterService.GetCounter:input_type -> factory.counters.v1.GetCounterRequest
+	9,  // 4: factory.counters.v1.CounterService.RollCounter:input_type -> factory.counters.v1.RollCounterRequest
+	1,  // 5: factory.counters.v1.CounterService.AddToCounter:output_type -> factory.counters.v1.AddToCounterResponse
+	3,  // 6: factory.counters.v1.CounterService.AddToMyCounter:output_type -> factory.counters.v1.AddToMyCounterResponse
+	6,  // 7: factory.counters.v1.CounterService.CopyCounter:output_type -> factory.counters.v1.CopyCounterResponse
+	8,  // 8: factory.counters.v1.CounterService.GetCounter:output_type -> factory.counters.v1.GetCounterResponse
+	10, // 9: factory.counters.v1.CounterService.RollCounter:output_type -> factory.counters.v1.RollCounterResponse
+	5,  // [5:10] is the sub-list for method output_type
+	0,  // [0:5] is the sub-list for method input_type
+	0,  // [0:0] is the sub-list for extension type_name
+	0,  // [0:0] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_factory_counters_v1_counters_proto_init() }
@@ -609,7 +823,7 @@ func file_factory_counters_v1_counters_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_factory_counters_v1_counters_proto_rawDesc), len(file_factory_counters_v1_counters_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

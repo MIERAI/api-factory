@@ -65,8 +65,9 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		out = append(out, server.Service{Path: path, Handler: h})
 	}
 	{
-		path, h := countersv1connect.NewCounterServiceHandler(countershandler.New(q, deps.Pager, deps.Shards, tx), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		h := countershandler.New(q, deps.Pager, deps.Shards, tx, ob)
+		path, hh := countersv1connect.NewCounterServiceHandler(h, opts...)
+		out = append(out, server.Service{Path: path, Handler: hh})
 	}
 	{
 		path, h := jobsv1connect.NewJobServiceHandler(jobshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
