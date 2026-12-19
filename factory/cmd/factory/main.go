@@ -278,7 +278,7 @@ func envUses(plan *ir.Plan) proj.Uses {
 		if c.IsMachine() {
 			u.Messaging, u.Machines = true, true
 		}
-		if c.IsHandler() || len(c.Emits) > 0 {
+		if c.IsHandler() || len(c.Emits) > 0 || c.Receive != nil {
 			u.Messaging = true
 		}
 		if c.IsAggregate() {

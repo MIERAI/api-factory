@@ -19,6 +19,9 @@ import (
 // commandIR: spec 的 command → IR(列的类型来自 schema;响应的字段 = 写之后的行的列)。
 func commandIR(s *spec.Spec, api *ir.API, cat *catalog, md protoreflect.MethodDescriptor) error {
 	if api.Command.Op == "aggregate" { // 聚合(R7): 没有写操作的 IR(运行时 aggexec 执行;表是 aggregate.go 生成的)
+		if s.Pattern.Command != nil { // R7-2: 发出 / 收到 的契约(值由纯函数给,没有表达式)
+			return messagingIR(s, api, cat, md)
+		}
 		return nil
 	}
 	if api.Command.Op == "machine" { // 状态机(R5): machine.go

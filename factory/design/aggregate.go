@@ -27,6 +27,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"apifactory/factory/compiler"
 	"apifactory/factory/exits"
 	"apifactory/factory/spec"
 )
@@ -59,7 +60,7 @@ func AggregateKeys() []string {
 
 // AggregateCaseKeys: 聚合命令 / 聚合读取的用例可以写的键。
 func AggregateCaseKeys() []string {
-	return []string{"说明", "之前", "输入", "种子", "现在", "登录者", "结果", "视图", "错误", "之后"}
+	return []string{"说明", "之前", "输入", "参考", "种子", "现在", "登录者", "结果", "视图", "错误", "之后", "发出"}
 }
 
 var (
@@ -221,6 +222,12 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 		e.add(1, "%s 不写 输出: 响应 = version + 结果 / 视图(规则包里的类型)", a.Exit.Name)
 	}
 
+	if p.Kind == "message" { // 聚合消息处理: 输入 = 收到的契约的字段(和 消息处理 一样;message.go)
+		c.handlerInputs(a, e)
+		if d := p.Dedup; d != "" && !hasInput(a.Inputs, d) {
+			e.add(1, "去重: 消息.%s 不是契约的字段", d)
+		}
+	}
 	req := &message{Name: a.Name + "Request", Desc: a.Desc}
 	if p.Kind == "command" {
 		req.Fields = append(req.Fields, &field{Name: exits.AggRequestID, Type: "string", kind: "string",
@@ -264,18 +271,29 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 		switch {
 		case kin == nil:
 			e.add(1, "键: 输入.%s 不是输入", p.Key)
+		case p.Kind == "message" && d.KeyKind == "文本" && strings.HasPrefix(kin.Type, "整数"): // 消息的整数 → 文本的键(十进制)
 		case kin.Type != d.KeyKind:
 			e.add(kin.Line, "输入 %s: 是聚合 %s 的键,类型要和键一样(%s)", kin.Name, d.Name, d.KeyKind)
 		case !kin.Required:
 			e.add(kin.Line, "输入 %s: 是聚合的键,必填 要写 是", kin.Name)
 		}
 	}
+	c.aggRefs(a, p, d, e)
+	for _, t := range p.Emits {
+		if p.Kind == "view" {
+			e.add(1, "聚合读取 不写 发出")
+			break
+		}
+		c.emitContract(a, t, e)
+	}
 	resp := &message{Name: a.Name + "Response", Desc: a.Desc}
-	resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: "聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)"})
+	if p.Kind != "message" { // 消息处理器: 没有响应(空的 Response)
+		resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: "聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)"})
+	}
 	if p.Kind == "command" {
 		resp.Fields = append(resp.Fields, &field{Name: "result", Type: "string", kind: "string", Desc: "纯函数的结果(JSON;类型 = 规则包的 " + d.Alias + " 里的结果类型)"})
 	}
-	if p.Kind == "view" || p.View != "" {
+	if p.Kind == "view" || (p.Kind == "command" && p.View != "") {
 		resp.Fields = append(resp.Fields, &field{Name: "view", Type: "string", kind: "string", Desc: "视图(JSON;类型 = 规则包的 " + d.Alias + " 里的视图类型)"})
 	}
 	if err := e.err(); err != nil {
@@ -296,6 +314,11 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	}
 	if err := c.aggregateExamples(a, d, req, p); err != nil {
 		return nil, "", err
+	}
+	if p.Kind == "message" {
+		s.API.RPC = c.pkg + "." + c.handlerService() + "/" + a.Name
+		c.handlerRPCs = append(c.handlerRPCs, c.handlerRPC(a, req, resp))
+		return s, "", nil
 	}
 	return s, fmt.Sprintf("  // %s\n  rpc %s(%s) returns (%s);", oneLine(a.Desc), a.Name, req.Name, resp.Name), nil
 }
@@ -350,6 +373,29 @@ func (c *ctx) aggregateExamples(a *API, d *AggDecl, req *message, p *spec.Aggreg
 				e.add(n.Line, "%s 的 种子: 0 以上的整数", where)
 			}
 		}
+		if rn := get(n, "参考"); rn != nil {
+			v, err := jsonValue(rn)
+			m, ok := v.(map[string]any)
+			if err != nil || !ok {
+				e.add(rn.Line, "%s 的 参考: 写成 { 参考名: 值 }(没写的参考 = 找不到)%v", where, errSuffix(err))
+			}
+			for k := range m {
+				if !hasRef(p.Refs, k) {
+					e.add(rn.Line, "%s 的 参考: %s 不是这个命令的参考", where, k)
+				}
+			}
+			x.Refs = m
+		} else if len(p.Refs) > 0 && p.Kind != "view" {
+			x.Refs = map[string]any{}
+		}
+		if en := get(n, "发出"); en != nil {
+			x.EmitsSet = true
+			ems, err := aggEmitted(en, p.Emits)
+			if err != nil {
+				e.add(en.Line, "%s 的 发出: %v", where, err)
+			}
+			x.Emits = ems
+		}
 		x.Actor = str(n, "登录者")
 		if p.Key == exits.AggActorKey && x.Actor == "" {
 			e.add(n.Line, "%s: 键是 登录者,用例要写 登录者", where)
@@ -390,8 +436,11 @@ func (c *ctx) aggregateExamples(a *API, d *AggDecl, req *message, p *spec.Aggreg
 			}
 			x.View, x.Result = x.Result, nil
 		} else {
-			if x.Error == "" && x.Result == nil {
+			if x.Error == "" && x.Result == nil && p.Kind == "command" {
 				e.add(n.Line, "%s: 要写 结果 或 错误", where)
+			}
+			if x.Error != "" && len(x.Emits) > 0 {
+				e.add(n.Line, "%s: 错误 时什么都不发出", where)
 			}
 			switch af := get(n, "之后"); {
 			case af == nil:
@@ -418,6 +467,122 @@ func (c *ctx) aggregateExamples(a *API, d *AggDecl, req *message, p *spec.Aggreg
 		p.Examples = append(p.Examples, x)
 	}
 	return e.err()
+}
+
+func hasInput(ins []*Input, name string) bool {
+	for _, in := range ins {
+		if in.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func hasRef(refs []spec.AggRef, name string) bool {
+	for _, r := range refs {
+		if r.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func errSuffix(err error) string {
+	if err == nil {
+		return ""
+	}
+	return ": " + err.Error()
+}
+
+// aggEmitted: 例子的 发出: [ { 类型: { data } } ](或者 [])。
+func aggEmitted(n *yaml.Node, declared []string) ([]spec.AggEmitted, error) {
+	if n.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("写成列表: [ { 类型: { 字段: 值 } } ](一条都不发 = [])")
+	}
+	out := []spec.AggEmitted{}
+	for _, it := range n.Content {
+		if it.Kind != yaml.MappingNode || len(it.Content) != 2 {
+			return nil, fmt.Errorf("第 %d 行: 每项写成 { 类型: { 字段: 值 } }", it.Line)
+		}
+		typ := it.Content[0].Value
+		found := false
+		for _, t := range declared {
+			found = found || t == typ
+		}
+		if !found {
+			return nil, fmt.Errorf("第 %d 行: %s 不在命令的 发出 里", it.Line, typ)
+		}
+		v, err := jsonValue(it.Content[1])
+		if err != nil {
+			return nil, err
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("第 %d 行: %s 的 data 写成 { 字段: 值 }", it.Line, typ)
+		}
+		out = append(out, spec.AggEmitted{Type: typ, Data: m})
+	}
+	return out, nil
+}
+
+// aggRefs: 参考的检查(§3.4): 最多 4 个;表 = 主键 / 唯一键的全部列;聚合 = 声明过 + 视图函数;找不到时的原因码 = 声明过的。
+func (c *ctx) aggRefs(a *API, p *spec.Aggregate, d *AggDecl, e *errs) {
+	if len(p.Refs) == 0 {
+		return
+	}
+	if p.Kind == "view" {
+		e.add(1, "聚合读取 不写 参考")
+		return
+	}
+	if len(p.Refs) > exits.AggMaxRefs {
+		e.add(1, "参考: 最多 %d 个(现在 %d 个)", exits.AggMaxRefs, len(p.Refs))
+	}
+	inputType := map[string]string{}
+	for _, in := range a.Inputs {
+		inputType[in.Name] = in.Type
+	}
+	uniques, err := compiler.UniqueKeys()
+	if err != nil {
+		e.add(1, "%v", err)
+	}
+	for i := range p.Refs {
+		r := &p.Refs[i]
+		where := "参考 " + r.Name
+		for _, in := range r.Inputs {
+			if _, ok := inputType[in]; !ok {
+				e.add(1, "%s: %s 不是输入", where, in)
+			}
+		}
+		if r.Missing != "" && !contains(d.Reasons, r.Missing) {
+			e.add(1, "%s 的 找不到时: 原因码 %s 没有在聚合 %s 的 原因码 里声明", where, r.Missing, d.Name)
+		}
+		if r.Table != "" {
+			t := c.d.Tables[r.Table]
+			if _, ok := c.cat[r.Table]; !ok || t == nil {
+				e.add(1, "%s: 表 %s 不在 db/schema 里", where, r.Table)
+				continue
+			}
+			if !isUniqueKey(uniques[r.Table], t.PrimaryKey, r.Columns) {
+				e.add(1, "%s 的 键 %v: 必须正好是表 %s 的主键或唯一键(参考只能按键读)", where, r.Columns, r.Table)
+			}
+			continue
+		}
+		rd := c.d.Aggregates[r.Aggregate]
+		if rd == nil {
+			e.add(1, "%s: 聚合 %s 没有在 %s 里声明", where, r.Aggregate, AggregatesFile)
+			continue
+		}
+		if len(r.Inputs) == 1 && inputType[r.Inputs[0]] != "" && inputType[r.Inputs[0]] != rd.KeyKind {
+			e.add(1, "%s 的 键: 输入 %s 的类型要和聚合 %s 的键一样(%s)", where, r.Inputs[0], rd.Name, rd.KeyKind)
+		}
+		if name, err := funcIn(rd.Alias, r.View); err != nil {
+			e.add(1, "%s 的 视图: %v", where, err)
+		} else {
+			r.View = name
+		}
+		r.AggKeyColumn, r.AggPackage, r.AggExternal, r.AggState, r.AggNew, r.AggMigrate = rd.KeyColumn, rd.Package, rd.External, rd.State, rd.New, rd.Migrate
+		r.AggSchema, r.AggMaxBytes = rd.Schema, rd.MaxBytes
+	}
 }
 
 // jsonValue: YAML → JSON 的值(对象的键排序在序列化时做;整数 → int64;浮点 → 错误: 规则里没有浮点)。
