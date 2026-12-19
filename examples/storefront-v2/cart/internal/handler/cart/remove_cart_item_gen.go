@@ -21,8 +21,8 @@ func removeCartItemInput(m *cartv1.RemoveCartItemRequest) map[string]any {
 	return in
 }
 
-// aggRemoveCartItem: 聚合 carts 的命令(纯函数 cart.RemoveItem;不存在时 NOT_FOUND)。
-var aggRemoveCartItem = aggexec.NewCommand("RemoveCartItem", aggCarts, cartrules.RemoveItem, false, aggexec.ViewFunc(cartrules.View))
+// aggRemoveCartItem: 聚合 carts 的命令(纯函数 cart.RemoveItem;不存在时新建)。
+var aggRemoveCartItem = aggexec.NewCommand("RemoveCartItem", aggCarts, cartrules.RemoveItem, true, aggexec.ViewFunc(cartrules.View))
 
 // RemoveCartItem 从购物车里删掉一个 SKU 的行,返回合计
 func (h *Handler) RemoveCartItem(ctx context.Context, req *connect.Request[cartv1.RemoveCartItemRequest]) (*connect.Response[cartv1.RemoveCartItemResponse], error) {

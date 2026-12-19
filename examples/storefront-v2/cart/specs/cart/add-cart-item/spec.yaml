@@ -227,9 +227,15 @@ behavior:
     - when: 已经有这个 SKU
       then: 数量相加(超过 99 → 拒绝 QTY_LIMIT),单价换成现在的价格
     - when: 新的 SKU,已经有 20 行
-      then: 拒绝(TOO_MANY_LINES)
+      then: 拒绝(TOO_MANY_LINES);已经有的 SKU 照样可以加
+    - when: 合计
+      then: 不单独检查——单价最多 100 万日元(价目表),20 行 × 99 件 × 100 万 = 19.8 亿,在结算消息的合计上限(20 亿)以内
+    - when: 购物车的合计最大(20 行 × 99 件 × 1,000,000 日元 = 1,980,000,000 日元)
+      then: 照常加进购物车;价目表的单价上限改成 1,000,000 日元,合计一定在 cart.checked_out 的合计上限(2,000,000,000 日元)以内
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 加了这件之后购物车的合计超过 20 亿日元时(例如单价 1,000 万日元的商品加 99 件,再加 2 行同样的),要不要拒绝?
+      decision: 保持现在的行为(加的时候不检查合计)

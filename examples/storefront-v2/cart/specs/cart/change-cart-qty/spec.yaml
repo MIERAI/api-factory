@@ -34,6 +34,7 @@ pattern:
         time_zone: Asia/Tokyo
         kind: command
         key: $actor
+        create: true
         func: ChangeQty
         view: View
         examples:
@@ -96,14 +97,14 @@ pattern:
               actor: "42"
               error: LINE_NOT_FOUND
               unchanged: true
-            - name: 还没有购物车 → 找不到
+            - name: 还没有购物车 → 拒绝,不建购物车
               request:
                 qty: 1
                 sku: BEAN-001
               now: "2026-12-20T01:00:00Z"
               seed: 0
-              actor: "42"
-              error: NOT_FOUND
+              actor: "43"
+              error: LINE_NOT_FOUND
               unchanged: true
 datasource:
     table: ""
@@ -111,14 +112,22 @@ datasource:
     columns: []
     sql: ""
 behavior:
-    - when: 购物车里没有这个 SKU
+    - when: 购物车里没有这个 SKU(包括还没有购物车;数量 0 也一样)
       then: 拒绝(LINE_NOT_FOUND)
     - when: 数量 0
       then: 删掉这一行
-    - when: 还没有购物车
-      then: 找不到(NOT_FOUND)
+    - when: 价目表里这个 SKU 下架了 / 改了价
+      then: 不看价目表——数量照样改,单价不变(加的时候的价格)
+    - when: 购物车里没有这个 SKU,数量是 0
+      then: 拒绝(LINE_NOT_FOUND),购物车不变
+    - when: 这个 SKU 在价目表里已经不在售
+      then: 照样可以改数量(包括增加),单价还是加进购物车时的价格
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 购物车里没有 MUG-004 时,把 MUG-004 的数量改成 0(删掉),应该拒绝还是当作成功?
+      decision: 保持现在的行为:拒绝
+    - question: 加进购物车之后,这个 SKU 在价目表里改成了“不在售”,顾客还能把它的数量从 1 改成 10 吗?
+      decision: 保持现在的行为:不看在售

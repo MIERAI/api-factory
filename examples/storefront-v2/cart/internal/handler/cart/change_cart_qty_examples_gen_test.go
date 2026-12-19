@@ -18,7 +18,7 @@ func TestChangeCartQtyExamples(t *testing.T) {
 		{Name: "改数量", Request: "{\"qty\":5,\"sku\":\"BEAN-001\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "", Unchanged: false, Before: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200}]}", Result: "{\"qty\":5,\"sku\":\"BEAN-001\",\"total\":6000}", After: "{\"lines\":[{\"qty\":5,\"sku\":\"BEAN-001\",\"unit_price\":1200}]}"},
 		{Name: "0 = 删掉这一行", Request: "{\"qty\":0,\"sku\":\"BEAN-001\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "", Unchanged: false, Before: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200},{\"qty\":1,\"sku\":\"MUG-004\",\"unit_price\":1600}]}", Result: "{\"qty\":0,\"sku\":\"BEAN-001\",\"total\":1600}", After: "{\"lines\":[{\"qty\":1,\"sku\":\"MUG-004\",\"unit_price\":1600}]}"},
 		{Name: "没有这一行 → 拒绝", Request: "{\"qty\":1,\"sku\":\"MUG-004\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "LINE_NOT_FOUND", Unchanged: true, Before: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200}]}"},
-		{Name: "还没有购物车 → 找不到", Request: "{\"qty\":1,\"sku\":\"BEAN-001\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "NOT_FOUND", Unchanged: true},
+		{Name: "还没有购物车 → 拒绝,不建购物车", Request: "{\"qty\":1,\"sku\":\"BEAN-001\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "43", Error: "LINE_NOT_FOUND", Unchanged: true},
 	} {
 		t.Run(ex.Name, func(t *testing.T) {
 			var m cartv1.ChangeCartQtyRequest

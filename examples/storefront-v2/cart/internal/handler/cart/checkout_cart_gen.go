@@ -22,8 +22,8 @@ func checkoutCartInput(m *cartv1.CheckoutCartRequest) map[string]any {
 	return in
 }
 
-// aggCheckoutCart: 聚合 carts 的命令(纯函数 cart.Checkout;不存在时 NOT_FOUND)。
-var aggCheckoutCart = aggexec.NewCommand("CheckoutCart", aggCarts, cartrules.Checkout, false, aggexec.ViewFunc(cartrules.View)).WithEmits(outbox.NewWriter("cart"), map[string]aggexec.Emit{
+// aggCheckoutCart: 聚合 carts 的命令(纯函数 cart.Checkout;不存在时新建)。
+var aggCheckoutCart = aggexec.NewCommand("CheckoutCart", aggCarts, cartrules.Checkout, true, aggexec.ViewFunc(cartrules.View)).WithEmits(outbox.NewWriter("cart"), map[string]aggexec.Emit{
 	"cart.checked_out": {Kind: message.Event, Version: 1, Subject: "customer_id", Fields: []aggexec.Field{
 		{Name: "customer_id", Type: "string", Required: true},
 		{Name: "total", Type: "int64", Required: true},

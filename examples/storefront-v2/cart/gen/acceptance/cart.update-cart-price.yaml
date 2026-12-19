@@ -106,19 +106,19 @@ suites:
             code: '!INVALID_ARGUMENT'
             response: {}
           steps: []
-        - name: price = 10000001(lte 10000000 的边界,违反)
+        - name: price = 1000001(lte 1000000 的边界,违反)
           request:
             active: false
-            price: 10000001
+            price: 1000001
             sku: BEAN-001
           expect:
             code: INVALID_ARGUMENT
             response: {}
           steps: []
-        - name: price = 10000000(lte 10000000 的边界,合法)
+        - name: price = 1000000(lte 1000000 的边界,合法)
           request:
             active: false
-            price: 10000000
+            price: 1000000
             sku: BEAN-001
           expect:
             code: '!INVALID_ARGUMENT'

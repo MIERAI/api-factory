@@ -34,6 +34,7 @@ pattern:
         time_zone: Asia/Tokyo
         kind: command
         key: $actor
+        create: true
         func: RemoveItem
         view: View
         examples:
@@ -73,16 +74,28 @@ pattern:
               actor: "42"
               error: LINE_NOT_FOUND
               unchanged: true
+            - name: 还没有购物车 → 拒绝,不建购物车
+              request:
+                sku: MUG-004
+              now: "2026-12-20T01:00:00Z"
+              seed: 0
+              actor: "43"
+              error: LINE_NOT_FOUND
+              unchanged: true
 datasource:
     table: ""
     filters: {}
     columns: []
     sql: ""
 behavior:
-    - when: 购物车里没有这个 SKU
+    - when: 购物车里没有这个 SKU(包括还没有购物车)
       then: 拒绝(LINE_NOT_FOUND)
+    - when: 顾客还没有购物车
+      then: '当作空的购物车处理: 拒绝(LINE_NOT_FOUND),不建购物车'
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 一个从来没往购物车里加过东西的顾客(还没有购物车)点「删除」MUG-004 时,应该和「购物车里没有这个 SKU」一样拒绝(LINE_NOT_FOUND),还是返回「购物车不存在」的错误?
+      decision: 当作空的购物车(推荐)

@@ -130,8 +130,28 @@ behavior:
       then: 业务结果 rejected:NOTHING_TO_RESTORE,什么都不改
     - when: 有
       then: 放回,最近一次结算清空
+    - when: 收到任何一个订单的取消
+      then: 放回最近一次结算的行(不管它是不是这个订单的),最近一次结算清空
+    - when: 放回时同一个 SKU 加起来超过 99
+      then: 这一行的数量 = 99,超出的部分丢掉,其他行照常放回
+    - when: 放回之后会超过 20 行
+      then: 现有的行全部保留,结算的行按结算时的顺序放回,到 20 行为止,剩下的丢掉(已经有的 SKU 加数量不占新行)
+    - when: 放回一个购物车里没有的 SKU
+      then: 单价用结算时的单价,不看价目表;购物车里已经有的 SKU 保留现有的单价
+    - when: 放回时有行因为超过 20 行被丢掉,或者同一个 SKU 已经是 99 件、一件也没加上
+      then: restored = 实际放回的行数:新加的行和至少加了 1 件的已有 SKU 算,整行丢掉的和一件也没加上的不算;全部丢掉时 restored = 0,照常清空最近一次结算(不报 NOTHING_TO_RESTORE)
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 顾客先结算了订单 A,又结算了订单 B,这时订单 A 被取消:要把"最近一次结算"(其实是订单 B 的行)放回购物车吗?
+      decision: 保持现在的行为
+    - question: 购物车里已经有 BEAN-001 × 98,最近一次结算里有 BEAN-001 × 5,放回之后是多少?
+      decision: 截到 99,多的丢掉
+    - question: 购物车里已经有 19 行(都是别的 SKU),最近一次结算有 3 行新 SKU:丢掉哪几行?
+      decision: 现有的行优先,结算的行按原来的顺序补到 20 行
+    - question: 放回的新行用结算时的单价;如果这期间价目表里这个 SKU 改了价,或者已经不在售了,还按原样放回吗?
+      decision: 保持现在的行为(按结算时的原样放回)
+    - question: 结果 restored 数的是什么?例:购物车已经有 19 行(都是别的 SKU),最近一次结算有 BEAN-001 × 5(购物车里已有 BEAN-001 × 98)和 3 行新 SKU。放回后 BEAN-001 截到 99,新 SKU 只放回 1 行、丢掉 2 行。这时 restored 是 4(结算的行数)、2(实际放回的行数)还是别的?
+      decision: 实际放回的行数

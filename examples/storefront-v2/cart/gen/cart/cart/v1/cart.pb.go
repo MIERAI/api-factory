@@ -614,7 +614,7 @@ type RegisterCartPriceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// SKU
 	Sku string `protobuf:"bytes,1,opt,name=sku,proto3" json:"sku,omitempty"`
-	// 单价(日元)
+	// 单价(日元;最多 100 万——20 行 × 99 件 × 100 万 < 结算消息的合计上限 20 亿)
 	Price int64 `protobuf:"varint,2,opt,name=price,proto3" json:"price,omitempty"`
 	// 在售
 	Active        bool `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
@@ -971,7 +971,7 @@ type UpdateCartPriceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// SKU
 	Sku string `protobuf:"bytes,1,opt,name=sku,proto3" json:"sku,omitempty"`
-	// 单价(日元)
+	// 单价(日元;最多 100 万——20 行 × 99 件 × 100 万 < 结算消息的合计上限 20 亿)
 	Price int64 `protobuf:"varint,2,opt,name=price,proto3" json:"price,omitempty"`
 	// 在售
 	Active        bool `protobuf:"varint,3,opt,name=active,proto3" json:"active,omitempty"`
@@ -1125,12 +1125,12 @@ const file_cart_cart_v1_cart_proto_rawDesc = "" +
 	"\x15ChangeCartQtyResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x12\n" +
-	"\x04view\x18\x03 \x01(\tR\x04view\"\x8b\x01\n" +
+	"\x04view\x18\x03 \x01(\tR\x04view\"\x8a\x01\n" +
 	"\x14CartCheckedOutV1Item\x12)\n" +
 	"\x03sku\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\x03sku\x12\x1b\n" +
-	"\x03qty\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18c(\x01R\x03qty\x12+\n" +
+	"\x03qty\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18c(\x01R\x03qty\x12*\n" +
 	"\n" +
-	"unit_price\x18\x03 \x01(\x03B\f\xbaH\t\"\a\x18\x80\xad\xe2\x04(\x00R\tunitPrice\"\xfb\x01\n" +
+	"unit_price\x18\x03 \x01(\x03B\v\xbaH\b\"\x06\x18\xc0\x84=(\x00R\tunitPrice\"\xfb\x01\n" +
 	"\x10CartCheckedOutV1\x12*\n" +
 	"\vcustomer_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\n" +
 	"customerId\x12#\n" +
@@ -1148,10 +1148,10 @@ const file_cart_cart_v1_cart_proto_rawDesc = "" +
 	"\x0eGetCartRequest\"?\n" +
 	"\x0fGetCartResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x12\n" +
-	"\x04view\x18\x02 \x01(\tR\x04view\"\x81\x01\n" +
+	"\x04view\x18\x02 \x01(\tR\x04view\"\x80\x01\n" +
 	"\x18RegisterCartPriceRequest\x12)\n" +
-	"\x03sku\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\x03sku\x12\"\n" +
-	"\x05price\x18\x02 \x01(\x03B\f\xbaH\t\"\a\x18\x80\xad\xe2\x04(\x00R\x05price\x12\x16\n" +
+	"\x03sku\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\x03sku\x12!\n" +
+	"\x05price\x18\x02 \x01(\x03B\v\xbaH\b\"\x06\x18\xc0\x84=(\x00R\x05price\x12\x16\n" +
 	"\x06active\x18\x03 \x01(\bR\x06active\"\x96\x01\n" +
 	"\x19RegisterCartPriceResponse\x12\x10\n" +
 	"\x03sku\x18\x01 \x01(\tR\x03sku\x12\x14\n" +
@@ -1173,10 +1173,10 @@ const file_cart_cart_v1_cart_proto_rawDesc = "" +
 	"customerId\x12&\n" +
 	"\x06reason\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@H\x00R\x06reason\x88\x01\x01B\t\n" +
 	"\a_reason\"\x1e\n" +
-	"\x1cRestoreCancelledCartResponse\"\x7f\n" +
+	"\x1cRestoreCancelledCartResponse\"~\n" +
 	"\x16UpdateCartPriceRequest\x12)\n" +
-	"\x03sku\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\x03sku\x12\"\n" +
-	"\x05price\x18\x02 \x01(\x03B\f\xbaH\t\"\a\x18\x80\xad\xe2\x04(\x00R\x05price\x12\x16\n" +
+	"\x03sku\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\x03sku\x12!\n" +
+	"\x05price\x18\x02 \x01(\x03B\v\xbaH\b\"\x06\x18\xc0\x84=(\x00R\x05price\x12\x16\n" +
 	"\x06active\x18\x03 \x01(\bR\x06active\"\x94\x01\n" +
 	"\x17UpdateCartPriceResponse\x12\x10\n" +
 	"\x03sku\x18\x01 \x01(\tR\x03sku\x12\x14\n" +

@@ -60,7 +60,7 @@ pattern:
                       type: 整数64
                       required: true
                       rules:
-                        范围: 0~10000000
+                        范围: 0~1000000
                   unique:
                     - sku
               external: true
@@ -84,6 +84,7 @@ pattern:
         time_zone: Asia/Tokyo
         kind: command
         key: $actor
+        create: true
         func: Checkout
         view: View
         emits:
@@ -138,18 +139,42 @@ pattern:
               error: EMPTY_CART
               unchanged: true
               emits_set: true
+            - name: 还没有购物车 → 和空的一样拒绝,不建购物车
+              request: {}
+              now: "2026-12-20T01:00:00Z"
+              seed: 0
+              actor: "43"
+              error: EMPTY_CART
+              unchanged: true
+              emits_set: true
 datasource:
     table: ""
     filters: {}
     columns: []
     sql: ""
 behavior:
-    - when: 购物车是空的
+    - when: 购物车是空的(包括还没有购物车)
       then: 拒绝(EMPTY_CART),不发出
+    - when: 上一次结算的订单还没结束又结算
+      then: 「最近一次结算」换成这一次的行(订单号在结算之后才有,购物车不知道;取消时放回的是最近一次的)
+    - when: 加进购物车之后价目表改了价 / 下架
+      then: 照样按购物车里的单价结算(订单方确认价格和库存)
     - when: 有行
       then: 发出 cart.checked_out(顾客、行、合计),购物车清空,结算的行记为「最近一次结算」
+    - when: 顾客还没有购物车
+      then: 当作空的购物车,拒绝(EMPTY_CART),不发出,什么都不写
+    - when: 加商品 / 改数量之后合计会超过 2000000000 日元
+      then: AddCartItem / ChangeCartQty 拒绝;所以结算时合计一定不超过上限
+    - when: 结算时价目表的单价或在售和购物车里记下的不同
+      then: 照样用购物车里记下的单价结算,不检查在售;价格和在售由接收方(建订单时)确认
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 从来没有加过商品(还没有购物车)的顾客点「去结算」时,应该和空的购物车一样返回 EMPTY_CART,还是返回「找不到购物车」?
+      decision: 当作空的购物车(EMPTY_CART)
+    - question: '购物车的合计超过 20 亿日元时(例: 单价 1000 万日元的商品 3 行,每行 99 件 = 29.7 亿),结算应该怎么办?'
+      decision: 加商品时就挡住
+    - question: 商品加进购物车之后,价目表里的单价变了,或者改成了不在售。结算时用购物车里记下的旧单价、照样结算,还是按价目表重新确认?
+      decision: 用购物车里的单价(订单方确认)

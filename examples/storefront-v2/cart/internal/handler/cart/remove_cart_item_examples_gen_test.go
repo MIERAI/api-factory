@@ -17,6 +17,7 @@ func TestRemoveCartItemExamples(t *testing.T) {
 	for _, ex := range []testkit.AggExample{
 		{Name: "删掉一行", Request: "{\"sku\":\"MUG-004\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "", Unchanged: false, Before: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200},{\"qty\":1,\"sku\":\"MUG-004\",\"unit_price\":1600}]}", Result: "{\"qty\":0,\"sku\":\"MUG-004\",\"total\":2400}", After: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200}]}"},
 		{Name: "没有这一行 → 拒绝", Request: "{\"sku\":\"MUG-004\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "42", Error: "LINE_NOT_FOUND", Unchanged: true, Before: "{\"lines\":[{\"qty\":2,\"sku\":\"BEAN-001\",\"unit_price\":1200}]}"},
+		{Name: "还没有购物车 → 拒绝,不建购物车", Request: "{\"sku\":\"MUG-004\"}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "43", Error: "LINE_NOT_FOUND", Unchanged: true},
 	} {
 		t.Run(ex.Name, func(t *testing.T) {
 			var m cartv1.RemoveCartItemRequest

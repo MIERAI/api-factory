@@ -22,8 +22,8 @@ func changeCartQtyInput(m *cartv1.ChangeCartQtyRequest) map[string]any {
 	return in
 }
 
-// aggChangeCartQty: 聚合 carts 的命令(纯函数 cart.ChangeQty;不存在时 NOT_FOUND)。
-var aggChangeCartQty = aggexec.NewCommand("ChangeCartQty", aggCarts, cartrules.ChangeQty, false, aggexec.ViewFunc(cartrules.View))
+// aggChangeCartQty: 聚合 carts 的命令(纯函数 cart.ChangeQty;不存在时新建)。
+var aggChangeCartQty = aggexec.NewCommand("ChangeCartQty", aggCarts, cartrules.ChangeQty, true, aggexec.ViewFunc(cartrules.View))
 
 // ChangeCartQty 把购物车里一个 SKU 的数量改成指定的数(0 = 删掉这一行),返回这一行和合计
 func (h *Handler) ChangeCartQty(ctx context.Context, req *connect.Request[cartv1.ChangeCartQtyRequest]) (*connect.Response[cartv1.ChangeCartQtyResponse], error) {

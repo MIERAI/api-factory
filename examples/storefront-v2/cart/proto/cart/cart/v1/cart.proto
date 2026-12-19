@@ -84,7 +84,7 @@ message ChangeCartQtyResponse {
 message CartCheckedOutV1Item {
   string sku = 1 [(buf.validate.field).string.pattern = "^[A-Z0-9-]+$", (buf.validate.field).string.min_len = 3, (buf.validate.field).string.max_len = 32];
   int32 qty = 2 [(buf.validate.field).int32.gte = 1, (buf.validate.field).int32.lte = 99];
-  int64 unit_price = 3 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 10000000];
+  int64 unit_price = 3 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000000];
 }
 
 // 消息 cart.checked_out v1 的 data(顾客结算了购物车(购物车清空;订单由接收方建))
@@ -129,8 +129,8 @@ message GetCartResponse {
 message RegisterCartPriceRequest {
   // SKU
   string sku = 1 [(buf.validate.field).string.pattern = "^[A-Z0-9-]+$", (buf.validate.field).string.min_len = 3, (buf.validate.field).string.max_len = 32];
-  // 单价(日元)
-  int64 price = 2 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 10000000];
+  // 单价(日元;最多 100 万——20 行 × 99 件 × 100 万 < 结算消息的合计上限 20 亿)
+  int64 price = 2 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000000];
   // 在售
   bool active = 3;
 }
@@ -183,8 +183,8 @@ message RestoreCancelledCartResponse {
 message UpdateCartPriceRequest {
   // SKU
   string sku = 1 [(buf.validate.field).string.pattern = "^[A-Z0-9-]+$", (buf.validate.field).string.min_len = 3, (buf.validate.field).string.max_len = 32];
-  // 单价(日元)
-  int64 price = 2 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 10000000];
+  // 单价(日元;最多 100 万——20 行 × 99 件 × 100 万 < 结算消息的合计上限 20 亿)
+  int64 price = 2 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000000];
   // 在售
   bool active = 3;
 }
