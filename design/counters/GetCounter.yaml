@@ -1,0 +1,24 @@
+API: GetCounter
+说明: 读一个计数器(视图)
+背景: 聚合读取的中立样例
+负责人: platform-team
+风险: 低
+
+种类: 聚合读取
+聚合: counters
+键: 输入.counter_id
+函数: counter.View
+
+输入:
+  counter_id: { 类型: 文本, 必填: 是, 长度: 1~32, 说明: 计数器 }
+
+例子:
+  用例:
+    - 说明: 值和备注的个数
+      之前: { value: 8, adds: 2, notes: [a, b] }
+      输入: { counter_id: c1 }
+      结果: { value: 8, notes: 2 }
+    - 说明: 不存在 → 找不到
+      之前: 不存在
+      输入: { counter_id: none }
+      错误: 找不到

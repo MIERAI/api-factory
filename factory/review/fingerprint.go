@@ -73,6 +73,16 @@ func DesignInputs(designPath string, read Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 聚合(R7): 聚合.yaml 里这个 API 用到的聚合的声明(没有用到 → 不加这一节: 别的 API 的指纹不变)
+	aggPath := filepath.Join(dir, "聚合.yaml")
+	aggSrc, err := optional(read, aggPath)
+	if err != nil {
+		return nil, err
+	}
+	aggPart, err := aggregateSlice(aggSrc, tokens)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", aggPath, err)
+	}
 	var b bytes.Buffer
 	section := func(name string, body []byte) {
 		fmt.Fprintf(&b, "== %s\n", name)
@@ -85,6 +95,9 @@ func DesignInputs(designPath string, read Reader) ([]byte, error) {
 	section("api-review", apiReview)
 	section("domain "+domainPath, domainPart)
 	section("domain-review", domainReview)
+	if len(aggPart) > 0 {
+		section("aggregates "+aggPath, aggPart)
+	}
 	return b.Bytes(), nil
 }
 
@@ -244,4 +257,27 @@ func sortedPairs(n *yaml.Node) [][2]*yaml.Node {
 	}
 	sort.SliceStable(ps, func(i, j int) bool { return ps[i][0].Value < ps[j][0].Value })
 	return ps
+}
+
+// aggregateSlice: 聚合.yaml 里名字出现在 tokens 里的聚合的声明(规范化)。
+func aggregateSlice(src []byte, tokens map[string]bool) ([]byte, error) {
+	if len(bytes.TrimSpace(src)) == 0 {
+		return nil, nil
+	}
+	var doc struct {
+		Aggregates map[string]yaml.Node `yaml:"聚合"`
+	}
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		return nil, err
+	}
+	used := map[string]yaml.Node{}
+	for name, n := range doc.Aggregates {
+		if tokens[name] {
+			used[name] = n
+		}
+	}
+	if len(used) == 0 {
+		return nil, nil
+	}
+	return yaml.Marshal(used) // map 的键排好序
 }

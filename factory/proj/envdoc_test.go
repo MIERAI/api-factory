@@ -8,7 +8,7 @@ import (
 )
 
 func TestEnvSection(t *testing.T) {
-	msg := EnvSection(Uses{Messaging: true, Machines: true})
+	msg := EnvSection(Uses{Messaging: true, Machines: true, Aggregates: true})
 	plain := EnvSection(Uses{})
 	for _, e := range server.Env { // every variable of the runtime's list appears (none hand-picked)
 		if !strings.Contains(msg, "`"+e.Name+"`") {
@@ -18,6 +18,11 @@ func TestEnvSection(t *testing.T) {
 	if !strings.Contains(msg, "| `AMQP_URL` | **required** (sends / handles messages, state machine timeouts)") ||
 		!strings.Contains(plain, "| `AMQP_URL` | not used (no messages)") {
 		t.Fatalf("AMQP_URL by project:\n%s\n%s", msg, plain)
+	}
+	for name := range aggregateEnv { // 聚合的环境变量: 只在有聚合的项目里列
+		if strings.Contains(plain, "`"+name+"`") {
+			t.Errorf("%s listed for a project without aggregates", name)
+		}
 	}
 	if !strings.Contains(EnvSection(Uses{Shards: true}), "| `FACTORY_SHARDS` | set it (sharded tables)") {
 		t.Fatal("FACTORY_SHARDS for a sharded project")

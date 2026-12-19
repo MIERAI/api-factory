@@ -11,7 +11,7 @@ import (
 )
 
 // cmdStateMigration: factory state-migration [--from db/schema/zz_factory_….sql] <db/migrations/NNNNN_name.sql>
-// 工厂生成的表结构(当前状态表 zz_factory_current.sql〔默认〕/ 分桶 zz_factory_buckets.sql;factory prepare 生成)→ goose 迁移:
+// 工厂生成的表结构(当前状态表 zz_factory_current.sql〔默认〕/ 分桶 zz_factory_buckets.sql / 聚合 zz_factory_aggregates.sql;factory prepare 生成)→ goose 迁移:
 // Up = 这个文件(幂等: 建表 + 触发器 + 回填,一个事务),Down = 删触发器 → 写回(分桶: 合计写回表本身)→ 删函数 / 视图 / 表。
 // 漂移检查(scripts/ci/migrations-check.sh)保证 Up 和 db/schema 一致。
 func cmdStateMigration(args []string) error {
@@ -44,7 +44,7 @@ func cmdStateMigration(args []string) error {
 	for _, m := range regexp.MustCompile(`(?m)^CREATE TABLE IF NOT EXISTS (\S+) \(`).FindAllStringSubmatch(src, -1) {
 		down = append(down, fmt.Sprintf("DROP TABLE IF EXISTS %s;", m[1]))
 	}
-	out := fmt.Sprintf("-- 工厂生成的表结构(当前状态表 docs/design/current-state.md / 分桶 docs/design/hotspots.md): %s 的内容(factory state-migration 生成)。\n"+
+	out := fmt.Sprintf("-- 工厂生成的表结构(当前状态表 docs/design/current-state.md / 分桶 docs/design/hotspots.md / 聚合 docs/design/r7-aggregates.md): %s 的内容(factory state-migration 生成)。\n"+
 		"-- 建表 + 触发器 + 回填在一个事务里: 期间原始表的写入等待(不会漏掉回填和触发器之间的写)。大表在低峰执行。\n\n"+
 		"-- +goose Up\n-- +goose StatementBegin\n%s-- +goose StatementEnd\n\n-- +goose Down\n-- +goose StatementBegin\n%s\n-- +goose StatementEnd\n",
 		from, src, strings.Join(down, "\n"))

@@ -34,7 +34,9 @@ type Guard struct {
 	RawSQLSkipSuffix string   `yaml:"raw_sql_skip_suffix"`
 	Pure             struct {
 		ForbiddenImports []string `yaml:"forbidden_imports"`
-		ForbiddenCalls   string   `yaml:"forbidden_calls"`
+		// AllowedImports: forbidden_imports 的前缀下面仍然允许的导入(例: 运行库里纯的 aggregate 包,R7)
+		AllowedImports []string `yaml:"allowed_imports"`
+		ForbiddenCalls string   `yaml:"forbidden_calls"`
 	} `yaml:"pure"`
 }
 

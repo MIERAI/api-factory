@@ -86,6 +86,47 @@ type Pattern struct {
 	Group           *GroupBy       `yaml:"group,omitempty"`          // 多条 / 前N条 / 一览: 筛选之后分组聚合(之后的列 = 键 + 聚合)
 	Rank            *RankBy        `yaml:"rank,omitempty"`           // 分组之后的名次(RANK(): 并列同名次,下一个名次跳过)
 	Command         *Command       `yaml:"command,omitempty"`        // 命令(写入: insert / update / delete;命令工厂 R3)
+	Aggregate       *Aggregate     `yaml:"aggregate,omitempty"`      // 聚合命令 / 聚合读取(R7)
+}
+
+// Aggregate: 聚合命令 / 聚合读取(R7, docs/design/r7-aggregates.md)。前半 = 聚合的声明(设计稿的 聚合.yaml),
+// 后半 = 这个 API 的写法。纯函数在规则包里(Package;项目里的 internal/rules/<包> 或者项目外的 Go 包)。
+type Aggregate struct {
+	Name      string   `yaml:"name"`       // 聚合名 = 表名
+	KeyColumn string   `yaml:"key_column"` // 键的列
+	KeyType   string   `yaml:"key_type"`   // 键的 SQL 类型: text / bigint
+	Package   string   `yaml:"package"`    // 规则包的导入路径(项目里的: 相对模块的路径 internal/rules/x,生成时加上模块)
+	External  bool     `yaml:"external,omitempty"`
+	State     string   `yaml:"state"` // 状态的类型名(包里)
+	New       string   `yaml:"new"`   // 初始状态的函数
+	Migrate   string   `yaml:"migrate,omitempty"`
+	Schema    int      `yaml:"schema"`
+	MaxBytes  int      `yaml:"max_bytes"`
+	Reasons   []string `yaml:"reasons,omitempty"`
+	TimeZone  string   `yaml:"time_zone"`
+
+	Kind   string `yaml:"kind"`             // command / view
+	Key    string `yaml:"key"`              // 键 = 这个请求字段;"$actor" = 登录者
+	Create bool   `yaml:"create,omitempty"` // 不存在时: 新建(命令)/ 用初始状态(读取);否则 NOT_FOUND
+	Func   string `yaml:"func,omitempty"`   // 命令的纯函数
+	View   string `yaml:"view,omitempty"`   // 视图函数(读取: 必须;命令: 响应里的「命令之后的视图」,空 = 不带)
+	// Examples: 例子(之前 → 输入 → 结果 / 错误 + 之后)。纯函数的单元测试和经过服务器的验收都用它
+	Examples []AggExample `yaml:"examples,omitempty"`
+}
+
+// AggExample: 聚合的一个例子。Before = nil: 聚合不存在。值是 JSON 的样子(状态 / 结果 = 规则包的类型序列化之后)。
+type AggExample struct {
+	Name      string         `yaml:"name"`
+	Before    any            `yaml:"before,omitempty"`
+	Request   map[string]any `yaml:"request"` // 请求(proto 的字段名;不含 request_id)
+	Now       string         `yaml:"now"`     // RFC 3339
+	Seed      uint64         `yaml:"seed"`
+	Actor     string         `yaml:"actor,omitempty"`
+	Result    any            `yaml:"result,omitempty"` // 子集比较(写出来的键)
+	View      any            `yaml:"view,omitempty"`   // 子集比较
+	Error     string         `yaml:"error,omitempty"`  // 原因码 / NOT_FOUND
+	After     any            `yaml:"after,omitempty"`  // 完整比较(状态)
+	Unchanged bool           `yaml:"unchanged,omitempty"`
 }
 
 // Command: 命令工厂的一个写操作(R3-1: 新建 / 按键更新 / 按键删除)。表 = datasource.table。
@@ -681,7 +722,7 @@ func (s *Spec) Check() []string {
 	switch {
 	case ds.SQL != "" && declarative:
 		add("datasource: filters/columns are for the declarative form; with sql, write the conditions in sql (table is allowed as metadata)")
-	case ds.SQL == "" && ds.Table == "" && !(s.Pattern.Command != nil && (len(s.Pattern.Command.Ops) > 0 || s.Pattern.Command.Machine != nil)): // 组合命令: 操作写自己的表;状态机: 实体
+	case ds.SQL == "" && ds.Table == "" && !(s.Pattern.Command != nil && (len(s.Pattern.Command.Ops) > 0 || s.Pattern.Command.Machine != nil)) && s.Pattern.Aggregate == nil: // 组合命令: 操作写自己的表;状态机: 实体;聚合: 聚合的表
 		add("datasource: table (declarative) or sql (escape hatch) is required")
 	}
 	if ds.SQL != "" && writeSQL.MatchString(ds.SQL) {
@@ -723,7 +764,7 @@ func (s *Spec) Check() []string {
 	if s.AIWrites() && len(s.Behavior) == 0 {
 		add("behavior: required for pattern %s (it is the spec of what AI implements)", s.PatternKind())
 	}
-	if len(s.Acceptance.Cases) == 0 {
+	if len(s.Acceptance.Cases) == 0 && (s.Pattern.Aggregate == nil || len(s.Pattern.Aggregate.Examples) == 0) { // 聚合: pattern.aggregate.examples
 		add("acceptance.cases: at least one case is required")
 	}
 	for i, c := range s.Acceptance.Cases {

@@ -66,6 +66,8 @@ type API struct {
 	ExitParams map[string]any `json:"exit_params,omitempty"`
 	Compute    *Compute       `json:"compute,omitempty"`
 	Command    *Command       `json:"command,omitempty"` // 命令工厂(写入): 没有 Query / Pipeline
+	// Aggregate: 聚合命令 / 聚合读取(R7)。Command = {Op: aggregate}(没有查询;写操作由运行时的 aggexec 执行)
+	Aggregate *Aggregate `json:"aggregate,omitempty"`
 
 	// 负载与热点(docs/design/hotspots.md)。Shared: 共享数量的读改写(按键更新里 列 = 列 ± …;工厂自己判断);
 	// Hot: 「会不会被很多人同时抢」的回答(yes / no / unsure;共享数量的读改写没回答 = unsure;其他 API 空);
@@ -201,6 +203,48 @@ type Command struct {
 	Contracts []Contract      `json:"contracts,omitempty"` // 发出的消息的契约
 	// R5: 状态机(Op = machine;docs/design/r5-state-machines.md)
 	Machine *Machine `json:"machine,omitempty"`
+}
+
+// IsAggregate: 聚合命令 / 聚合读取(R7)。
+func (c *Command) IsAggregate() bool { return c != nil && c.Op == "aggregate" }
+
+// Aggregate: 聚合命令 / 聚合读取(R7, docs/design/r7-aggregates.md)。语义在运行时 aggexec;
+// 前半 = 聚合的声明,后半 = 这个 API。Inputs = 交给纯函数的请求字段(不含 request_id;键是请求字段时也在里面)。
+type Aggregate struct {
+	Name      string   `json:"name"`
+	KeyColumn string   `json:"key_column"`
+	KeyType   string   `json:"key_type"` // text / bigint
+	Package   string   `json:"package"`  // 规则包的完整导入路径
+	State     string   `json:"state"`
+	New       string   `json:"new"`
+	Migrate   string   `json:"migrate,omitempty"`
+	Schema    int      `json:"schema"`
+	MaxBytes  int      `json:"max_bytes"`
+	Reasons   []string `json:"reasons,omitempty"`
+	TimeZone  string   `json:"time_zone"`
+
+	Kind     string       `json:"kind"` // command / view
+	Key      string       `json:"key"`  // 请求字段;"$actor" = 登录者
+	Create   bool         `json:"create,omitempty"`
+	Func     string       `json:"func,omitempty"`
+	View     string       `json:"view,omitempty"`
+	Inputs   []string     `json:"inputs,omitempty"`
+	Examples []AggExample `json:"examples,omitempty"`
+}
+
+// AggExample: spec.AggExample 的 IR(值 = JSON 的样子)。
+type AggExample struct {
+	Name      string         `json:"name"`
+	Before    any            `json:"before,omitempty"`
+	Request   map[string]any `json:"request"`
+	Now       string         `json:"now"`
+	Seed      uint64         `json:"seed"`
+	Actor     string         `json:"actor,omitempty"`
+	Result    any            `json:"result,omitempty"`
+	View      any            `json:"view,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	After     any            `json:"after,omitempty"`
+	Unchanged bool           `json:"unchanged,omitempty"`
 }
 
 // IsMachine: 状态机(R5)。

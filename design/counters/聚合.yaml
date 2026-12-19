@@ -1,0 +1,11 @@
+# 聚合的声明(R7 §6.1)。状态是规则包里的普通 Go 结构体,存成 JSON。
+聚合:
+  counters:
+    说明: 一个计数器(值、备注、最后一次随机加的点数)
+    键: { counter_id: { 类型: 文本 } }
+    状态: counter.Counter              # 项目里的规则包 internal/rules/counter
+    初始: counter.New
+    结构版本: 1
+    视图: counter.View
+    大小上限: 1KB                       # 备注多了会超过 → STATE_TOO_LARGE
+    原因码: [ LIMIT_REACHED, BELOW_ZERO ]

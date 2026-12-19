@@ -1,0 +1,59 @@
+API: AddToCounter
+说明: 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
+背景: 聚合命令的中立样例(新建、业务拒绝、大小上限)
+负责人: platform-team
+风险: 低
+
+种类: 聚合命令
+聚合: counters
+键: 输入.counter_id
+不存在时: 新建
+函数: counter.Add
+
+输入:
+  counter_id: { 类型: 文本,   必填: 是, 长度: 1~32,     说明: 计数器 }
+  by:         { 类型: 整数32, 必填: 是, 范围: "-100~100", 说明: 加的数(负数 = 减) }
+  note:       { 类型: 文本,   必填: 否, 长度: 1~64,     说明: 备注(追加到备注的列表) }
+
+业务规则:
+  - 情况: 加了之后超过 1000
+    结果: 拒绝(LIMIT_REACHED),计数器不变;恰好 1000 可以
+  - 情况: 加了之后小于 0
+    结果: 拒绝(BELOW_ZERO),计数器不变;恰好 0 可以。计数器不存在时减 = 从 0 减,同样拒绝,不新建
+  - 情况: 加 0
+    结果: 值不变,修改次数照样加 1(计数器不存在时新建一个值为 0 的)
+
+例子:
+  现在: "2026-12-20 10:00"
+  用例:
+    - 说明: 不存在 → 从 0 开始加
+      之前: 不存在
+      输入: { counter_id: c1, by: 5 }
+      结果: { value: 5, added: 5 }
+      之后: { value: 5, adds: 1 }
+    - 说明: 加一个数,带备注
+      之前: { value: 5, adds: 1 }
+      输入: { counter_id: c1, by: 3, note: hello }
+      结果: { value: 8 }
+      视图: { value: 8, notes: 1 }
+      之后: { value: 8, adds: 2, notes: [hello] }
+    - 说明: 减到 0 可以
+      之前: { value: 5, adds: 1 }
+      输入: { counter_id: c1, by: -5 }
+      结果: { value: 0, added: -5 }
+      之后: { value: 0, adds: 2 }
+    - 说明: 减到负数 → 拒绝,不变
+      之前: { value: 5, adds: 1 }
+      输入: { counter_id: c1, by: -6 }
+      错误: BELOW_ZERO
+      之后: 不变
+    - 说明: 备注太多,状态超过大小上限 → STATE_TOO_LARGE,不变
+      之前: { value: 1, adds: 17, notes: [ n00-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n02-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n04-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n05-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n06-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n07-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n08-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n09-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n10-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n11-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n12-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n13-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n14-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n15-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, n16-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ] }
+      输入: { counter_id: c1, by: 1, note: one-more-note-that-does-not-fit }
+      错误: STATE_TOO_LARGE
+      之后: 不变
+    - 说明: 超过 1000 → 拒绝,不变
+      之前: { value: 950, adds: 9 }
+      输入: { counter_id: c1, by: 51 }
+      错误: LIMIT_REACHED
+      之后: 不变

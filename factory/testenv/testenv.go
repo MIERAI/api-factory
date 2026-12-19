@@ -20,6 +20,9 @@ import (
 // PlanAgnostic 让被测服务器的 DB 会话不使用索引扫描。
 // 验收结果不能依赖执行计划: 正确的顺序必须由 SQL 本身保证,而不是碰巧由某个索引保证。
 // (实测: 去掉 keyset 的次级排序这种 bug,在用到索引时会被索引顺序掩盖,验收全绿)
+// ActorHeader: 验收时登录者的请求头(聚合命令的 键: 登录者)。
+const ActorHeader = "X-Test-Actor"
+
 func PlanAgnostic(databaseURL string) string {
 	u, err := url.Parse(databaseURL)
 	if err != nil {
@@ -47,6 +50,8 @@ func WithServer(ctx context.Context, serverBin, databaseURL, logPath string, cmd
 	env = append(env, "FACTORY_TEST_CLOCK=1")
 	// 故障注入: 请求头 X-Factory-Fail-After: k 让写操作在第 k 个之后失败(命令工厂的原子性测试)。生产环境不设置 → 请求头被忽略
 	env = append(env, "FACTORY_TEST_FAULTS=1")
+	// 聚合命令(R7): 请求头 X-Factory-Seed 固定随机的种子;登录者从 X-Test-Actor 来(生产: 网关写的请求头,见 FACTORY_ACTOR_HEADER)
+	env = append(env, "FACTORY_TEST_SEED=1", "FACTORY_ACTOR_HEADER="+ActorHeader)
 	if spec := os.Getenv("FACTORY_SHARDS"); spec != "" { // 分库也一样不用索引扫描
 		rules, err := shard.Parse(spec)
 		if err != nil {

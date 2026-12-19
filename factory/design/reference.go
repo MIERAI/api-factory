@@ -208,12 +208,14 @@ func commandReference(w func(string, ...any), row func(...string), code func([]s
 	row("种类", "内部名", "做什么", "另外的键")
 	row("---", "---", "---", "---")
 	desc := map[string]string{
-		"insert":  "插入一行,返回插入的行(含数据库生成的列: 默认值、序号)",
-		"update":  "按主键更新 `写入` 的列和 `设置` 的列;有 `乐观锁` 时 `WHERE 版本 = 请求的值`,版本 + 1",
-		"delete":  "按主键删除(物理删除;逻辑删除用 按键更新 + 设置 表达)",
-		"command": "一个请求里按顺序执行的多个写操作(新建 / 幂等新建 / 更新 / 删除),一个事务;条件更新、幂等新建也写在这里(见下)",
-		"message": "消息处理器(R4): 入口是 RabbitMQ 的消息的组合命令;去重 / 确认 / 重试 / 死信由平台做(见下)",
-		"machine": "状态机(R5): 状态图的声明 → 每个收到的消息类型一个转移处理器 + 超时扫描;以状态图为参考模型测试(见下)",
+		"insert":            "插入一行,返回插入的行(含数据库生成的列: 默认值、序号)",
+		"update":            "按主键更新 `写入` 的列和 `设置` 的列;有 `乐观锁` 时 `WHERE 版本 = 请求的值`,版本 + 1",
+		"delete":            "按主键删除(物理删除;逻辑删除用 按键更新 + 设置 表达)",
+		"command":           "一个请求里按顺序执行的多个写操作(新建 / 幂等新建 / 更新 / 删除),一个事务;条件更新、幂等新建也写在这里(见下)",
+		"message":           "消息处理器(R4): 入口是 RabbitMQ 的消息的组合命令;去重 / 确认 / 重试 / 死信由平台做(见下)",
+		"machine":           "状态机(R5): 状态图的声明 → 每个收到的消息类型一个转移处理器 + 超时扫描;以状态图为参考模型测试(见下)",
+		"aggregate_command": "聚合命令(R7): 读出聚合 → 纯函数(规则包)→ 写回;锁、版本、请求编号、操作记录由平台做(见下)",
+		"aggregate_view":    "聚合读取(R7): 读出聚合 → 视图函数(规则包)",
 	}
 	for _, e := range exits.All() {
 		if e.Command {
@@ -240,6 +242,28 @@ func commandReference(w func(string, ...any), row func(...string), code func([]s
 	compositeReference(w)
 	messageReference(w)
 	machineReference(w)
+	aggregateReference(w, code)
+}
+
+// aggregateReference: 聚合命令(R7)的一节。
+func aggregateReference(w func(string, ...any), code func([]string) string) {
+	w("\n### 聚合命令(R7)\n\n")
+	w("规则写成**纯函数**(规则包里的 Go: 状态 + 输入 + 环境 → 新状态 + 结果 + 事件 / 业务拒绝),聚合的状态整体存成一行 JSON。")
+	w("平台做: 按键 `SELECT … FOR UPDATE` 读出(⚖️ A1 悲观锁)、请求编号(防重复提交,保留 7 天 ⚖️ A4)、结构版本的迁移、大小上限、写回(版本 + 1)、操作记录(保留 90 天)、错误码。")
+	w("纯函数只能用 `runtime/aggregate`(`Env`: 现在 / 随机 / 登录者;`Reject`: 业务拒绝);闸门禁止 浮点、crypto、reflect、unsafe 和 I/O(⚖️ A3)。\n\n")
+	w("**聚合的声明** `design/<领域>/聚合.yaml`(每种聚合可以写: %s):\n\n", code(AggregateKeys()))
+	w("```yaml\n聚合:\n  counters:\n    键: { counter_id: { 类型: 文本 } }   # 文本 / 整数64\n    状态: counter.Counter               # 项目里的 internal/rules/counter;项目外的包写完整的导入路径\n")
+	w("    初始: counter.New\n    结构版本: 1                          # > 1 要写 迁移: counter.Migrate\n    视图: counter.View                   # 可选: 命令的响应里带视图\n    大小上限: 1KB\n    原因码: [ LIMIT_REACHED, BELOW_ZERO ]\n```\n\n")
+	w("```yaml\n种类: 聚合命令\n聚合: counters\n键: 输入.counter_id              # 或 登录者\n不存在时: 新建                  # 或 报错\n函数: counter.Add               # func(Counter, AddInput, aggregate.Env) (Counter, AddResult, []aggregate.Event, error)\n")
+	w("输入:\n  counter_id: { 类型: 文本,   必填: 是, 长度: 1~32 }\n  by:         { 类型: 整数32, 必填: 是, 范围: \"-100~100\" }\n```\n\n")
+	w("- 请求 = `request_id`(工厂加的,客户端生成的 UUID,必填 ⚖️ A5)+ 输入;输入按设计稿的名字做成 JSON 解到规则包的输入类型(未知的键 = 错误)。响应 = `version` + `result`(结果的 JSON)+ `view`(有视图时)\n")
+	w("- 同一个请求编号重发 → 返回第一次的响应(业务拒绝 / STATE_TOO_LARGE 也一样),不再执行;同一个编号、不同的请求 → `FAILED_PRECONDITION`(REQUEST_ID_REUSED)\n")
+	w("- 错误: 不存在 + `报错` → `NOT_FOUND`;`aggregate.Reject(原因码)` → `FAILED_PRECONDITION`(原因码必须在 `原因码` 里声明,没声明的 = `INTERNAL`);状态超过大小上限 → `FAILED_PRECONDITION`(STATE_TOO_LARGE);纯函数 panic / 返回别的 error / 状态解不开 / 结构版本比代码新 → `INTERNAL`,什么都不写\n")
+	w("- `种类: 聚合读取`: `函数` = 视图函数(`func(状态, aggregate.Env) 视图`),`不存在时: 初始 / 报错`(不写 = 报错);响应 = `version` + `view`\n")
+	w("- 用例(%s): `之前`(状态的 JSON,或 `不存在`)、`种子`(随机的种子)、`登录者`、`结果` / `视图`(写出来的键)、`错误`(原因码 / STATE_TOO_LARGE / `找不到`)、`之后`(完整的状态,或 `不变`)。", code(AggregateCaseKeys()))
+	w("工厂用用例生成纯函数的单元测试,并经过服务器验收;另外自动跑: 状态差分(参考模型 = 同一个纯函数;键 新 / 已有,请求编号 新 / 重发 / 冲突)、每一步的故障注入、并发(同一个编号 8 次、同一个键 N 个编号、不同的键不互相等)\n")
+	w("- 测试用的环境变量: `FACTORY_TEST_SEED=1` 时请求头 `X-Factory-Seed` 固定随机的种子(生产不认);`FACTORY_ACTOR_HEADER` = 网关写登录者的请求头名(不设置 = 没有登录者)\n")
+	w("- R7-1 还不支持: 引用(读别的聚合 / 表)、事件(返回事件 = `INTERNAL`)、消息处理的聚合、枚举 / 列表 / 小数的输入、UUID 的键\n")
 }
 
 // machineReference: 状态机(R5)的一节。
