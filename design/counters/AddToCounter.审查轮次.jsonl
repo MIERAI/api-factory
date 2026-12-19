@@ -1,1 +1,1 @@
-{"id":"20261219-163412-claude-counters.add-to-counter","verdict":{"round":2,"passed":true,"blocking":null,"advisory":null,"late":null,"repeated":null,"seconds":28}}
+{"id":"20261219-171307-claude-counters.add-to-counter","verdict":{"round":1,"passed":true,"blocking":null,"advisory":["F1","F2","F3"],"late":null,"repeated":null,"seconds":35}}

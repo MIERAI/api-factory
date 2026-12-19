@@ -940,9 +940,14 @@ func (e *aggEnv) coverage(counts map[string]int) []string {
 	if len(inputs) > 1 { // 只有一种输入(例: 没有输入的命令): 同一个编号不可能带不同的输入
 		need = append(need, "reused")
 	}
-	if e.x.Create {
+	creates := false // 例子里有「不存在 → 新建」才要求 created(有的规则对空的状态总是拒绝: 例 结算空的购物车)
+	for _, ex := range e.x.Examples {
+		creates = creates || (ex.Before == nil && ex.Error == "")
+	}
+	switch {
+	case e.x.Create && creates:
 		need = append(need, "created")
-	} else {
+	case !e.x.Create:
 		need = append(need, "not_found")
 	}
 	for _, ex := range e.x.Examples {
@@ -1295,17 +1300,19 @@ func (e *aggEnv) isolation(ex ir.AggExample) []string {
 		}
 		a.rid = e.newRID()
 	}
-	// 别的键(不能新建时先放一份;在锁的事务之外写: 服务器要看得见)
+	// 别的键(先放一份;在锁的事务之外写: 服务器要看得见)
 	b := a
 	b.key, b.rid = e.newKey(), e.newRID()
 	if e.x.Key == "$actor" {
 		b.actor = b.key
 	}
 	b.req = e.withKey(a.req, b.key)
-	if !e.x.Create {
-		if err := e.put(b.key, e.rows[a.key].state, 1, e.x.Schema); err != nil {
-			return []string{err.Error()}
-		}
+	st, err := e.read()
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if err := e.put(b.key, st.rows[a.key].state, 1, e.x.Schema); err != nil { // 别的键也放一份(有的规则对空的状态总是拒绝)
+		return []string{err.Error()}
 	}
 	tx, err := e.conn.Begin(e.ctx)
 	if err != nil {

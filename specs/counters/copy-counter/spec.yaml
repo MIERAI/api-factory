@@ -170,10 +170,18 @@ behavior:
       then: 拒绝(SOURCE_NOT_FOUND),什么都不变、不发出
     - when: 来源就是自己
       then: 拒绝(SAME_COUNTER),什么都不变、不发出
+    - when: 来源的值超过上限(1000)
+      then: 拒绝(LIMIT_REACHED),和加减一样
+    - when: 计数器和来源都还不存在、来源就是自己
+      then: 来源不存在优先(SOURCE_NOT_FOUND)
     - when: 其他
       then: 值 = 来源的值,修改次数加 1,备注不变;发出 counter.copied(计数器、来源、复制之后的值)
+    - when: 来源的值超过这个计数器的上限
+      then: 拒绝(LIMIT_REACHED),什么都不变、不发出
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 计数器 c1 设定了上限(例如 50),来源 c2 的值是 80。这时 CopyCounter 是拒绝,还是照样把 c1 的值改成 80?
+      decision: 超过上限就拒绝

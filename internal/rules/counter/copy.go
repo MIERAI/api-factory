@@ -29,6 +29,9 @@ func Copy(s Counter, in CopyInput, refs CopyRefs, _ aggregate.Env) (Counter, Cop
 	if in.FromID == in.CounterID {
 		return s, CopyResult{}, nil, aggregate.Reject("SAME_COUNTER", "a counter cannot copy itself")
 	}
+	if err := check(refs.Source.Value); err != nil { // 上限和加减一样
+		return s, CopyResult{}, nil, err
+	}
 	s.Value = refs.Source.Value
 	s.Adds++
 	ev := aggregate.Event{Type: "counter.copied", Payload: Copied{CounterID: in.CounterID, FromID: in.FromID, Value: s.Value}}

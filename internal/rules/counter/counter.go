@@ -30,7 +30,9 @@ type CounterView struct {
 	Notes int   `json:"notes"`
 }
 
-func View(s Counter, _ aggregate.Env) CounterView { return CounterView{Value: s.Value, Notes: len(s.Notes)} }
+func View(s Counter, _ aggregate.Env) CounterView {
+	return CounterView{Value: s.Value, Notes: len(s.Notes)}
+}
 
 func check(v int64) error {
 	switch {
