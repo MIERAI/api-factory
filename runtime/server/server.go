@@ -24,6 +24,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MIERAI/api-factory/runtime/actor"
+	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/MIERAI/api-factory/runtime/anomaly"
 	"github.com/MIERAI/api-factory/runtime/apierr"
 	"github.com/MIERAI/api-factory/runtime/broker"
@@ -123,6 +125,12 @@ func run(log *slog.Logger, build Builder) error {
 	if txn.TestFaultsEnabled() {
 		log.Warn(txn.TestFaultsEnv + "=1: the request header " + txn.FaultHeader + " makes writes fail (test environments only)")
 	}
+	if aggexec.TestSeedEnabled() {
+		log.Warn(aggexec.TestSeedEnv + "=1: the request header " + aggexec.SeedHeader + " sets the random seed of aggregate commands (test environments only)")
+	}
+	if h := actor.Header(); h != "" {
+		log.Warn(actor.HeaderEnv + ": the request header " + h + " is the signed-in user; the gateway in front must set or strip it (clients must not reach the service directly)")
+	}
 	if authn.mode == "none" {
 		log.Warn("AUTH_MODE=none: the server does not authenticate (the platform must, e.g. Cloud Run IAM)")
 	}
@@ -182,6 +190,8 @@ func run(log *slog.Logger, build Builder) error {
 		clock.NewInterceptor(),        // 查询里的 now(): 请求开始的时刻(FACTORY_TEST_CLOCK=1 时由请求头 X-Factory-Now 固定)
 		message.NewTraceInterceptor(), // 请求头 traceparent → 写操作发出的消息(R4;追踪打开时由 span 代替)
 		txn.NewInterceptor(),          // 写操作的故障注入: 只在 FACTORY_TEST_FAULTS=1 时认请求头 X-Factory-Fail-After
+		actor.NewInterceptor(),        // 登录者: FACTORY_ACTOR_HEADER 指定的请求头(网关写的;R7 聚合命令的 键: 登录者)
+		aggexec.NewSeedInterceptor(),  // 聚合命令的随机种子: 只在 FACTORY_TEST_SEED=1 时认请求头 X-Factory-Seed
 		validate.NewInterceptor(),
 	}
 	if tracing.Enabled() { // 最外层: 日志(带 trace_id)、超时、校验、处理都在 server span 里
@@ -208,6 +218,7 @@ func run(log *slog.Logger, build Builder) error {
 		metrics.Write(w)
 		metrics.WriteMessaging(w)
 		metrics.WriteMachines(w)
+		aggexec.WriteMetrics(w)
 	}
 	mux.HandleFunc("/metrics", writeMetrics) // 对外的端口: 和 API 一样要认证
 	// METRICS_PORT: 指标的内部端口(不认证,不对外暴露;Prometheus 从这里抓)

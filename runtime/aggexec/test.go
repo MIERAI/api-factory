@@ -1,0 +1,242 @@
+package aggexec
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/MIERAI/api-factory/runtime/aggregate"
+	"github.com/MIERAI/api-factory/runtime/txn"
+)
+
+// 测试钩子(和 R3 ⚖️ D3 同一个规则: 只在测试环境的环境变量打开时生效,生产环境请求头无效)。
+const (
+	// SeedHeader: 这次请求的随机种子(十进制的 uint64)。只在 FACTORY_TEST_SEED=1 时认
+	SeedHeader = "X-Factory-Seed"
+	// TestPath: 纯函数的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应): 验收的参考模型用同一个纯函数算期待值(§7.1)
+	TestPath = "/factory.test/aggregate"
+)
+
+// TestSeedEnv: 这个环境变量为 "1" 时才认 SeedHeader。
+const TestSeedEnv = "FACTORY_TEST_SEED"
+
+type seedKey struct{}
+
+// WithSeed: ctx 里放进这次请求的种子(测试 / 自己组装 handler 时用)。
+func WithSeed(ctx context.Context, seed uint64) context.Context {
+	return context.WithValue(ctx, seedKey{}, seed)
+}
+
+// TestSeedEnabled: FACTORY_TEST_SEED=1。
+func TestSeedEnabled() bool { return os.Getenv(TestSeedEnv) == "1" }
+
+// SeedFromHeader: 请求头 → 种子。testSeed = false(生产)时总是没有;格式不对 → 错误(测试写错了,不能悄悄用随机的)。
+func SeedFromHeader(h http.Header, testSeed bool) (uint64, bool, error) {
+	if !testSeed {
+		return 0, false, nil
+	}
+	v := h.Get(SeedHeader)
+	if v == "" {
+		return 0, false, nil
+	}
+	s, err := strconv.ParseUint(v, 10, 64)
+	if err != nil {
+		return 0, false, connect.NewError(connect.CodeInvalidArgument, errors.New(SeedHeader+": want a decimal uint64, got "+strconv.Quote(v)))
+	}
+	return s, true, nil
+}
+
+// NewSeedInterceptor: FACTORY_TEST_SEED=1 时把请求头 X-Factory-Seed 放进 ctx;否则什么都不做。
+func NewSeedInterceptor() connect.UnaryInterceptorFunc {
+	testSeed := TestSeedEnabled()
+	return func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if !testSeed {
+				return next(ctx, req)
+			}
+			s, ok, err := SeedFromHeader(req.Header(), true)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				ctx = WithSeed(ctx, s)
+			}
+			return next(ctx, req)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 纯函数的测试入口
+// ---------------------------------------------------------------------------
+
+// ApplyRequest: 测试入口的请求。State = nil: 聚合不存在(用初始状态)。
+type ApplyRequest struct {
+	API    string          `json:"api"`
+	State  json.RawMessage `json:"state,omitempty"`
+	Schema int             `json:"schema,omitempty"`
+	Input  json.RawMessage `json:"input"`
+	Now    time.Time       `json:"now"`
+	Seed   uint64          `json:"seed,string"`
+	Actor  string          `json:"actor"`
+}
+
+// ApplyResult: 只有纯函数(和初始、迁移、视图)的结果,不碰数据库。
+type ApplyResult struct {
+	State  json.RawMessage `json:"state,omitempty"` // 新状态(拒绝 / panic 时没有)
+	Schema int             `json:"schema"`          // 当前的结构版本
+	Result json.RawMessage `json:"result,omitempty"`
+	View   json.RawMessage `json:"view,omitempty"`
+	Events json.RawMessage `json:"events,omitempty"`
+	Reject *storedError    `json:"reject,omitempty"`
+	// Internal: 规则的错误(panic、状态解不开、没声明的原因码 …)
+	Internal string `json:"internal,omitempty"`
+}
+
+// applier: 一个 API 的纯的部分(测试入口用)。
+type applier interface {
+	apply(r ApplyRequest) ApplyResult
+}
+
+var (
+	regMu    sync.Mutex
+	registry = map[string]applier{}
+)
+
+// Register: 生成的代码在 init 里登记每个聚合命令 / 聚合读取(测试入口、重放)。
+func Register(api string, a applier) {
+	regMu.Lock()
+	defer regMu.Unlock()
+	registry[api] = a
+}
+
+// Registered: 登记过的 API(排好序)。
+func Registered() []string {
+	regMu.Lock()
+	defer regMu.Unlock()
+	out := make([]string, 0, len(registry))
+	for k := range registry {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (c *Command[S, I, R]) apply(r ApplyRequest) ApplyResult {
+	a := c.Aggregate
+	out := ApplyResult{Schema: a.Schema}
+	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
+	if a.Location != nil {
+		env.Now = env.Now.In(a.Location)
+	}
+	var s S
+	if r.State == nil {
+		s = a.New(env)
+	} else {
+		var err error
+		if s, err = a.decode(r.State, r.Schema); err != nil {
+			out.Internal = "stored state cannot be read: " + err.Error()
+			return out
+		}
+	}
+	var in I
+	if err := strictUnmarshal(r.Input, &in); err != nil {
+		out.Internal = "input: " + err.Error()
+		return out
+	}
+	ns, res, events, ferr, p := call(c.Fn, s, in, env)
+	switch {
+	case p != nil:
+		out.Internal = "panic"
+		return out
+	case ferr != nil:
+		rj, ok := aggregate.AsRejection(ferr)
+		if !ok || !contains(a.Reasons, rj.Code) {
+			out.Internal = "bad rejection: " + ferr.Error()
+			return out
+		}
+		f := rejected(rj.Code, rj.Message)
+		out.Reject = &storedError{Code: f.Code.String(), Reason: f.Reason, Message: f.Msg}
+		return out
+	}
+	var err error
+	if out.State, err = json.Marshal(ns); err != nil {
+		out.Internal = err.Error()
+		return out
+	}
+	if out.Result, err = json.Marshal(res); err != nil {
+		out.Internal = err.Error()
+		return out
+	}
+	if len(events) > 0 {
+		out.Events, _ = json.Marshal(events)
+	}
+	if c.View != nil {
+		v, p := callView(c.View, ns, env)
+		if p != nil {
+			out.Internal = "view panic"
+			return out
+		}
+		out.View, _ = json.Marshal(v)
+	}
+	return out
+}
+
+func (v *View[S]) apply(r ApplyRequest) ApplyResult {
+	a := v.Aggregate
+	out := ApplyResult{Schema: a.Schema}
+	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
+	if a.Location != nil {
+		env.Now = env.Now.In(a.Location)
+	}
+	var s S
+	if r.State == nil {
+		s = a.New(env)
+	} else {
+		var err error
+		if s, err = a.decode(r.State, r.Schema); err != nil {
+			out.Internal = "stored state cannot be read: " + err.Error()
+			return out
+		}
+	}
+	x, p := callView(v.Fn, s, env)
+	if p != nil {
+		out.Internal = "view panic"
+		return out
+	}
+	out.View, _ = json.Marshal(x)
+	return out
+}
+
+// TestHandler: 测试环境(FACTORY_TEST_FAULTS=1)的纯函数入口: POST ApplyRequest → ApplyResult。生产环境 404。
+func TestHandler() http.Handler {
+	enabled := txn.TestFaultsEnabled()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !enabled || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var req ApplyRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		regMu.Lock()
+		a := registry[req.API]
+		regMu.Unlock()
+		if a == nil {
+			http.Error(w, "unknown aggregate API "+strconv.Quote(req.API), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(a.apply(req))
+	})
+}

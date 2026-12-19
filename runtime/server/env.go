@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/MIERAI/api-factory/runtime/actor"
+	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/MIERAI/api-factory/runtime/clock"
 	"github.com/MIERAI/api-factory/runtime/outbox"
 	"github.com/MIERAI/api-factory/runtime/tracing"
@@ -48,8 +50,10 @@ var Env = []EnvVar{
 	{tracing.ResourceEnv, "", EnvOptional, "more resource attributes, e.g. `k8s.namespace.name=shop-prod,deployment.environment.name=prod`"},
 	{tracing.DisabledEnv, "", EnvOptional, "`true`: tracing off whatever else is set"},
 	{tracing.ExporterEnv, "otlp", EnvOptional, "`none`: tracing off; only `otlp` otherwise"},
+	{actor.HeaderEnv, "", EnvOptional, "name of the request header that carries the signed-in user, written by the gateway in front (aggregate commands keyed by 登录者). Set it only when the gateway always sets or strips that header"},
 	{"INSTANCE_ID", "", EnvTest, "echoed by /healthz (tests: which process answered)"},
 	{clock.TestClockEnv, "", EnvTest, "`1`: the request header X-Factory-Now sets now(); state machine timeouts are driven by the test entry"},
 	{txn.TestFaultsEnv, "", EnvTest, "`1`: fault injection headers and the in-process message test entry are honoured"},
+	{aggexec.TestSeedEnv, "", EnvTest, "`1`: the request header X-Factory-Seed sets the random seed of aggregate commands"},
 	{outbox.RelayCrashEnv, "", EnvTest, "with FACTORY_TEST_FAULTS=1: the relay exits at a crash point (crash tests)"},
 }
