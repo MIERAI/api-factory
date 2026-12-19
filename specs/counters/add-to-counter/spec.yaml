@@ -139,9 +139,11 @@ datasource:
     sql: ""
 behavior:
     - when: 加了之后超过 1000
-      then: 拒绝(LIMIT_REACHED),计数器不变
+      then: 拒绝(LIMIT_REACHED),计数器不变;恰好 1000 可以
     - when: 加了之后小于 0
-      then: 拒绝(BELOW_ZERO),计数器不变
+      then: 拒绝(BELOW_ZERO),计数器不变;恰好 0 可以。计数器不存在时减 = 从 0 减,同样拒绝,不新建
+    - when: 加 0
+      then: 值不变,修改次数照样加 1(计数器不存在时新建一个值为 0 的)
 acceptance:
     fixtures: {}
     cases: []

@@ -78,8 +78,12 @@ behavior:
       then: 1 ~ 面数,由这次请求的随机种子决定(aggregate.Env.Rand)
     - when: 加了之后超过 1000
       then: 拒绝(LIMIT_REACHED)
+    - when: 掷出的点数
+      then: '1 到面数之间的整数,1 和面数都可能掷出(例: 6 面骰 = 1~6;2 面骰 = 1 或 2)'
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 6 面的骰子能不能掷出 6(面数本身)?
+      decision: 能掷出面数本身(1~面数,两端都含)
