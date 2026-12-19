@@ -457,7 +457,10 @@ type storedResponse struct {
 	Error   *storedError    `json:"error,omitempty"`
 }
 
-type storedError struct {
+type storedError = StoredError
+
+// StoredError: 存下来的失败(业务拒绝 / STATE_TOO_LARGE)。
+type StoredError struct {
 	Code    string `json:"code"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message"`
@@ -510,11 +513,13 @@ func lockRow(ctx context.Context, tx pgx.Tx, table, keyCol string, key any) (*ro
 	return &r, nil
 }
 
+// RequestSQL: 查一个请求编号(perf 的 EXPLAIN 用同一份文字)。
+const RequestSQL = "SELECT input_digest, response FROM factory_agg_requests WHERE aggregate = $1 AND agg_key = $2 AND request_id = $3"
+
 func findRequest(ctx context.Context, tx pgx.Tx, agg, key, requestID string) (*prevRequest, error) {
 	var p prevRequest
 	var resp []byte
-	err := tx.QueryRow(ctx, "SELECT input_digest, response FROM factory_agg_requests WHERE aggregate = $1 AND agg_key = $2 AND request_id = $3",
-		agg, key, requestID).Scan(&p.digest, &resp)
+	err := tx.QueryRow(ctx, RequestSQL, agg, key, requestID).Scan(&p.digest, &resp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -595,4 +600,23 @@ func raceOr(err error) error {
 		return fmt.Errorf("%w: %s", errCreateRace, pe.ConstraintName)
 	}
 	return err
+}
+
+// NewCommand: 生成的代码用(类型参数从纯函数推导)。
+func NewCommand[S, I, R any](api string, agg *Aggregate[S], fn func(S, I, aggregate.Env) (S, R, []aggregate.Event, error), create bool, view func(S, aggregate.Env) any) *Command[S, I, R] {
+	c := &Command[S, I, R]{API: api, Aggregate: agg, Fn: fn, Create: create, View: view}
+	Register(api, c)
+	return c
+}
+
+// NewView: 生成的代码用(视图函数的结果类型 V 任意)。
+func NewView[S, V any](api string, agg *Aggregate[S], fn func(S, aggregate.Env) V, initial bool) *View[S] {
+	v := &View[S]{API: api, Aggregate: agg, Fn: func(s S, env aggregate.Env) any { return fn(s, env) }, Initial: initial}
+	Register(api, v)
+	return v
+}
+
+// ViewFunc: 视图函数(结果类型 V 任意)→ Command.View 的形状。
+func ViewFunc[S, V any](fn func(S, aggregate.Env) V) func(S, aggregate.Env) any {
+	return func(s S, env aggregate.Env) any { return fn(s, env) }
 }

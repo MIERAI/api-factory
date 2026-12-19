@@ -737,14 +737,22 @@ type reply struct {
 
 // call: 发一个请求(Connect 的 HTTP/JSON)。fault > 0 = 第 fault 个写操作之后强制失败。
 func (e *progEnv) call(req map[string]any, now string, fault int) reply {
+	h := map[string]string{NowHeader: now}
+	if fault > 0 {
+		h["X-Factory-Fail-After"] = strconv.Itoa(fault)
+	}
+	return postConnect(e.url, &e.api.Response, req, h)
+}
+
+// postConnect: 发一个请求(Connect 的 HTTP/JSON,加上请求头)。错误时从 ErrorInfo 里取原因码。
+func postConnect(url string, out *ir.Message, req map[string]any, headers map[string]string) reply {
 	body, _ := json.Marshal(withoutNow(req))
-	hr, _ := http.NewRequest(http.MethodPost, e.url, bytes.NewReader(body))
-	hr.Header.Set(NowHeader, now)
+	hr, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	for k, v := range headers {
+		hr.Header.Set(k, v)
+	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Connect-Protocol-Version", "1")
-	if fault > 0 {
-		hr.Header.Set("X-Factory-Fail-After", strconv.Itoa(fault))
-	}
 	if t := os.Getenv("API_TOKEN"); t != "" {
 		hr.Header.Set("Authorization", "Bearer "+t)
 	}
@@ -783,7 +791,7 @@ func (e *progEnv) call(req map[string]any, now string, fault int) reply {
 	if err := dec.Decode(&decoded); err != nil {
 		return reply{err: fmt.Errorf("bad json: %s", raw)}
 	}
-	got, _ := protoKeys(decoded, &e.api.Response).(map[string]any)
+	got, _ := protoKeys(decoded, out).(map[string]any)
 	return reply{code: "OK", got: got}
 }
 

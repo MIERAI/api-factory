@@ -53,8 +53,12 @@ func Check(specs []*spec.Spec, m *adapter.Manifest) ([]string, []string, error) 
 			}
 		}
 		if logicFiles[f] {
+			pure := src
+			for _, imp := range g.Pure.AllowedImports { // 允许的导入先拿掉(它们在禁止的前缀下面)
+				pure = strings.ReplaceAll(pure, imp, "")
+			}
 			for _, imp := range g.Pure.ForbiddenImports {
-				if strings.Contains(src, imp) {
+				if strings.Contains(pure, imp) {
 					violations = append(violations, fmt.Sprintf("%s: logic must be pure, forbidden import %s", f, imp))
 				}
 			}

@@ -58,6 +58,9 @@ func LoadRequests(ctx context.Context, plan *ir.Plan, db string, perAPI int, ske
 	var out []Request
 	for i := range plan.APIs {
 		api := &plan.APIs[i]
+		if api.Aggregate != nil { // 聚合(R7): 负载测试的请求还不生成(请求编号、键的分布;R7-3 之后)
+			continue
+		}
 		if api.Command != nil {
 			if tables == nil {
 				if tables, err = loadTables(ctx, conn, plan); err != nil {

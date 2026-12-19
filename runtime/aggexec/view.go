@@ -27,10 +27,15 @@ type View[S any] struct {
 	Initial bool
 }
 
-// Run: 读出 → (结构版本旧时迁移,不写回)→ 视图函数。返回 (version, 视图的 JSON)。
-func (v *View[S]) Run(ctx context.Context, q Querier, key any) (int64, json.RawMessage, error) {
+// Run: 读出 → (结构版本旧时迁移,不写回)→ 视图函数。返回 (version, 视图的 JSON)。读在一个只读的事务里
+// (x = txn.Executor: 和命令同一个连接池)。
+func (v *View[S]) Run(ctx context.Context, x Executor, key any) (version int64, out json.RawMessage, err error) {
 	start := time.Now()
-	version, out, err := v.run(ctx, q, key)
+	err = x.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var e error
+		version, out, e = v.run(ctx, tx, key)
+		return e
+	})
 	observeCommand(v.API, nil, err, time.Since(start))
 	return version, out, err
 }

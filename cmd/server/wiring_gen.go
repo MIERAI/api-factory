@@ -11,6 +11,7 @@ import (
 	"apifactory/gen/db"
 	"apifactory/gen/factory/approvals/v1/approvalsv1connect"
 	"apifactory/gen/factory/catalog/v1/catalogv1connect"
+	"apifactory/gen/factory/counters/v1/countersv1connect"
 	"apifactory/gen/factory/jobs/v1/jobsv1connect"
 	"apifactory/gen/factory/ledger/v1/ledgerv1connect"
 	"apifactory/gen/factory/logistics/v1/logisticsv1connect"
@@ -21,6 +22,7 @@ import (
 	"apifactory/gen/factory/shop/v1/shopv1connect"
 	approvalshandler "apifactory/internal/handler/approvals"
 	cataloghandler "apifactory/internal/handler/catalog"
+	countershandler "apifactory/internal/handler/counters"
 	jobshandler "apifactory/internal/handler/jobs"
 	ledgerhandler "apifactory/internal/handler/ledger"
 	logisticshandler "apifactory/internal/handler/logistics"
@@ -29,6 +31,7 @@ import (
 	saleshandler "apifactory/internal/handler/sales"
 	scheduleshandler "apifactory/internal/handler/schedules"
 	shophandler "apifactory/internal/handler/shop"
+	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/MIERAI/api-factory/runtime/consume"
 	"github.com/MIERAI/api-factory/runtime/message"
 	"github.com/MIERAI/api-factory/runtime/outbox"
@@ -59,6 +62,10 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	}
 	{
 		path, h := catalogv1connect.NewCatalogServiceHandler(cataloghandler.New(q, deps.Pager, deps.Shards), opts...)
+		out = append(out, server.Service{Path: path, Handler: h})
+	}
+	{
+		path, h := countersv1connect.NewCounterServiceHandler(countershandler.New(q, deps.Pager, deps.Shards, tx), opts...)
 		out = append(out, server.Service{Path: path, Handler: h})
 	}
 	{
@@ -102,6 +109,9 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		path, h := shopv1connect.NewShopServiceHandler(shophandler.New(q, deps.Pager, deps.Shards), opts...)
 		out = append(out, server.Service{Path: path, Handler: h})
 	}
+	// 聚合命令(R7): 纯函数的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
+	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()})
+	deps.Workers.Go("aggregate cleanup", func(ctx context.Context) error { return aggexec.RunCleanup(ctx, deps.Pool) })
 	return append(out, messaging(deps, consumers, scanners)...)
 }
 

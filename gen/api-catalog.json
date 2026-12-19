@@ -691,6 +691,38 @@
     ]
   },
   {
+    "id": "counters.add-to-counter",
+    "method": "AddToCounter",
+    "summary": "给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)",
+    "path": "/factory.counters.v1.CounterService/AddToCounter",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "counters.add-to-my-counter",
+    "method": "AddToMyCounter",
+    "summary": "给自己的计数器加一个数(键 = 登录者;只能改自己的)",
+    "path": "/factory.counters.v1.CounterService/AddToMyCounter",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "counters.get-counter",
+    "method": "GetCounter",
+    "summary": "读一个计数器(视图)",
+    "path": "/factory.counters.v1.CounterService/GetCounter",
+    "pattern": "aggregate_view",
+    "cases": []
+  },
+  {
+    "id": "counters.roll-counter",
+    "method": "RollCounter",
+    "summary": "掷一次骰子,把点数加到计数器上(随机由种子决定)。计数器不存在时报错",
+    "path": "/factory.counters.v1.CounterService/RollCounter",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
     "id": "jobs.create-job",
     "method": "CreateJob",
     "summary": "登记一个新的任务,返回登记的任务(含数据库生成的创建时间)",

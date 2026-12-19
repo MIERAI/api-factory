@@ -41,6 +41,9 @@ func Run(plan *ir.Plan) error {
 		return err
 	}
 	modulePath = m
+	if err := checkAggregateRules(plan); err != nil { // 聚合的规则包: 纯函数闸门(类型检查;R7)
+		return err
+	}
 	clearGenerated()
 	if err := writeQueries(plan); err != nil {
 		return err
@@ -56,7 +59,8 @@ func Run(plan *ir.Plan) error {
 	services := servicesFrom(plan)
 	// 生成的 handler 文件全量重建
 	old, _ := filepath.Glob("internal/handler/*/*_gen.go")
-	for _, f := range old {
+	oldEx, _ := filepath.Glob("internal/handler/*/*_examples_gen_test.go") // 聚合的例子(R7)
+	for _, f := range append(old, oldEx...) {
 		_ = os.Remove(f)
 	}
 	for _, svc := range services {
@@ -99,6 +103,9 @@ func Run(plan *ir.Plan) error {
 		if err := writeMessaging(svc); err != nil {
 			return err
 		}
+		if err := writeAggregates(svc, plan); err != nil { // 聚合的声明(R7)
+			return err
+		}
 		var ms []*enumMapping
 		for _, m := range enumsBySvc[svc.HandlerPath] {
 			ms = append(ms, m)
@@ -109,7 +116,11 @@ func Run(plan *ir.Plan) error {
 			return err
 		}
 	}
-	return writeWiring(services)
+	hasAgg := false
+	for i := range plan.APIs {
+		hasAgg = hasAgg || plan.APIs[i].Aggregate != nil
+	}
+	return writeWiring(services, hasAgg)
 }
 
 // LogicFile: compute 模式里 AI 实现的纯函数所在的文件(Go 模板的目录约定)。
@@ -336,8 +347,10 @@ var wiringTmpl = template.Must(template.New("").Funcs(tmplFuncs).Parse(`// Code 
 package main
 
 import (
-{{- if .Messages}}
+{{- if or .Messages .Aggregates}}
 	"context"
+{{- end}}
+{{- if .Messages}}
 	"log/slog"
 {{ end}}
 	"connectrpc.com/connect"
@@ -359,6 +372,9 @@ import (
 {{- end}}
 {{- if .Commands}}
 	"github.com/MIERAI/api-factory/runtime/txn"
+{{- end}}
+{{- if .Aggregates}}
+	"github.com/MIERAI/api-factory/runtime/aggexec"
 {{- end}}
 {{- range .Services}}
 	"{{.ConnectPath}}"
@@ -399,6 +415,11 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		out = append(out, server.Service{Path: path, Handler: h})
 {{- end}}
 	}
+{{- end}}
+{{- if .Aggregates}}
+	// 聚合命令(R7): 纯函数的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
+	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()})
+	deps.Workers.Go("aggregate cleanup", func(ctx context.Context) error { return aggexec.RunCleanup(ctx, deps.Pool) })
 {{- end}}
 {{- if .HasMachines}}
 	return append(out, messaging(deps, consumers, scanners)...)
@@ -468,15 +489,16 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 {{- end}}
 `))
 
-func writeWiring(services []service) error {
+func writeWiring(services []service, aggregates bool) error {
 	data := struct {
 		Services    []service
 		Commands    bool
 		Messages    bool
 		HasHandlers bool
 		HasMachines bool
+		Aggregates  bool   // R7: 有聚合命令 / 聚合读取
 		Source      string // 服务名(proto 包名的前缀): envelope.source、队列名的前缀
-	}{Services: services}
+	}{Services: services, Aggregates: aggregates}
 	for _, s := range services {
 		data.HasMachines = data.HasMachines || len(s.Machines) > 0
 		data.Commands = data.Commands || s.Commands

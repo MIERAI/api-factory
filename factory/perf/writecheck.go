@@ -25,6 +25,10 @@ func checkWrites(ctx context.Context, conn *pgx.Conn, plan *ir.Plan, tables map[
 		if api.Command == nil {
 			continue
 		}
+		if api.Command.IsAggregate() { // 聚合(R7): aggregate.go
+			out = append(out, explainAggregate(ctx, conn, api))
+			continue
+		}
 		specs, err := writeSpecs(api)
 		if err != nil {
 			out = append(out, Report{API: api.ID, Variant: api.Pattern, Fail: []string{err.Error()}})
@@ -192,7 +196,7 @@ func writtenParents(plan *ir.Plan) map[string][]string {
 	out := map[string][]string{}
 	for i := range plan.APIs {
 		api := &plan.APIs[i]
-		if api.Command == nil || api.Command.Op == "machine" {
+		if api.Command == nil || api.Command.Op == "machine" || api.Command.IsAggregate() {
 			continue
 		}
 		for _, op := range commandOps(api.Command) {

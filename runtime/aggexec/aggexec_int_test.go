@@ -390,18 +390,18 @@ func TestView(t *testing.T) {
 	e := setup(t)
 	view := &aggexec.View[counter]{API: "GetCounter", Aggregate: counters, Fn: func(s counter, env aggregate.Env) any { return map[string]any{"n": s.N, "actor": env.Actor} }}
 	ctx := ctxAt(1)
-	if _, _, err := view.Run(ctx, e.pool, "v"); reason(err) != "not_found" {
+	if _, _, err := view.Run(ctx, e.tx, "v"); reason(err) != "not_found" {
 		t.Fatalf("missing: %v", err)
 	}
 	init := *view
 	init.Initial = true
-	if v, out, err := init.Run(ctx, e.pool, "v"); err != nil || v != 0 || string(out) != `{"actor":"","n":0}` {
+	if v, out, err := init.Run(ctx, e.tx, "v"); err != nil || v != 0 || string(out) != `{"actor":"","n":0}` {
 		t.Fatalf("initial: %d %s %v", v, out, err)
 	}
 	if _, err := e.run(ctx, addCmd, rid1, "v", 3); err != nil {
 		t.Fatal(err)
 	}
-	if v, out, err := view.Run(ctx, e.pool, "v"); err != nil || v != 1 || string(out) != `{"actor":"","n":3}` {
+	if v, out, err := view.Run(ctx, e.tx, "v"); err != nil || v != 1 || string(out) != `{"actor":"","n":3}` {
 		t.Fatalf("view: %d %s %v", v, out, err)
 	}
 }

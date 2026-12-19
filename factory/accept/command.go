@@ -35,6 +35,9 @@ func runCommand(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.
 	if api.Command.IsMachine() { // 状态机(R5): 投递 + 超时(machine.go)
 		return runMachine(ctx, d, url, plan, api, s)
 	}
+	if api.Command.IsAggregate() { // 聚合(R7): 参考模型 = 同一个纯函数(aggregate.go)
+		return runAggregate(ctx, d, url, api, s)
+	}
 	var results []Result
 	tables, err := commandTables(ctx, d.main, api, s.Acceptance.Fixtures, s.Acceptance.Cases)
 	if err != nil {

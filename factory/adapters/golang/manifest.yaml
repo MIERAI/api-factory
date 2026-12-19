@@ -36,6 +36,8 @@ guard:
   # compute 的主文件必须是纯函数
   pure:
     forbidden_imports: ['"context"', '"os"', '"net"', '"math/rand"', '"sync"', '"github.com/MIERAI/api-factory/runtime', '"github.com/MIERAI/api-factory-runtime', '"{module}/gen/db"']
+    # 运行库里纯的小包(聚合的 Env / Reject / 确定的随机数;R7 §5.1): 运行库的其余部分仍然禁止
+    allowed_imports: ['"github.com/MIERAI/api-factory/runtime/aggregate"']
     forbidden_calls: "\\btime\\.(Now|Since|Until|Sleep|After|Tick)\\(|\\bgo\\s+func\\b"
 
 # 从逻辑函数的桩里提取签名(prompt 里给 AI 看,签名只在桩里定义一次)

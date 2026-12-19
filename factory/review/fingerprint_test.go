@@ -1,6 +1,7 @@
 package review
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -178,8 +179,11 @@ func TestFingerprintRepoDesigns(t *testing.T) {
 	n := 0
 	for _, f := range files {
 		base := filepath.Base(f)
-		if strings.HasPrefix(base, "领域") || strings.HasSuffix(base, ".审查.yaml") || strings.HasSuffix(base, ".lock.yaml") {
+		if strings.HasPrefix(base, "领域") || base == "聚合.yaml" || strings.HasSuffix(base, ".审查.yaml") || strings.HasSuffix(base, ".lock.yaml") {
 			continue
+		}
+		if d, _ := os.ReadFile(filepath.Join(filepath.Dir(f), "领域.yaml")); !bytes.Contains(d, []byte("\n表:")) {
+			continue // 没有表的领域(例: 只有聚合的 counters): 末尾加表的办法用不了
 		}
 		rel, _ := filepath.Rel(root, f)
 		a, err := DesignFingerprint(rel, disk(""))
@@ -197,5 +201,34 @@ func TestFingerprintRepoDesigns(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("没有找到设计书")
+	}
+}
+
+// 聚合(R7): 用到的聚合的声明改了 → 指纹变;没用到的聚合 / 不用聚合的 API → 不变
+func TestFingerprintAggregate(t *testing.T) {
+	const api = "design/c/Add.yaml"
+	files := map[string]string{
+		api:                "API: Add\n种类: 聚合命令\n聚合: counters\n键: 输入.id\n",
+		"design/c/领域.yaml": "领域: c\n",
+		"design/c/聚合.yaml": "聚合:\n  counters: { 大小上限: 1KB }\n  others: { 大小上限: 1KB }\n",
+	}
+	get := func() string {
+		k, err := DesignFingerprint(api, memReader(files))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	a := get()
+	files["design/c/聚合.yaml"] = "聚合:\n  counters: { 大小上限: 1KB }\n  others: { 大小上限: 2KB }\n"
+	if get() != a {
+		t.Error("an unrelated aggregate changed the fingerprint")
+	}
+	files["design/c/聚合.yaml"] = "聚合:\n  counters: { 大小上限: 2KB }\n  others: { 大小上限: 2KB }\n"
+	if get() == a {
+		t.Error("the used aggregate changed but the fingerprint did not")
+	}
+	if b, c := fp(t, fpFiles()), fp(t, map[string]string{fpPath: fpAPI, "design/shop/领域.yaml": fpDomain, "design/shop/聚合.yaml": "聚合:\n  carts: {}\n"}); b != c {
+		t.Error("an aggregate file changed the fingerprint of an API that does not use it")
 	}
 }

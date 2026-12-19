@@ -82,7 +82,7 @@ func NewSeedInterceptor() connect.UnaryInterceptorFunc {
 type ApplyRequest struct {
 	API    string          `json:"api"`
 	State  json.RawMessage `json:"state,omitempty"`
-	Schema int             `json:"schema,omitempty"`
+	Schema int             `json:"schema,omitempty"` // 0 = 当前的结构版本
 	Input  json.RawMessage `json:"input"`
 	Now    time.Time       `json:"now"`
 	Seed   uint64          `json:"seed,string"`
@@ -96,23 +96,23 @@ type ApplyResult struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	View   json.RawMessage `json:"view,omitempty"`
 	Events json.RawMessage `json:"events,omitempty"`
-	Reject *storedError    `json:"reject,omitempty"`
+	Reject *RejectInfo     `json:"reject,omitempty"`
 	// Internal: 规则的错误(panic、状态解不开、没声明的原因码 …)
 	Internal string `json:"internal,omitempty"`
 }
 
-// applier: 一个 API 的纯的部分(测试入口用)。
-type applier interface {
-	apply(r ApplyRequest) ApplyResult
+// Applier: 一个 API 的纯的部分(测试入口、例子的单元测试用;不碰数据库)。
+type Applier interface {
+	Apply(r ApplyRequest) ApplyResult
 }
 
 var (
 	regMu    sync.Mutex
-	registry = map[string]applier{}
+	registry = map[string]Applier{}
 )
 
 // Register: 生成的代码在 init 里登记每个聚合命令 / 聚合读取(测试入口、重放)。
-func Register(api string, a applier) {
+func Register(api string, a Applier) {
 	regMu.Lock()
 	defer regMu.Unlock()
 	registry[api] = a
@@ -130,7 +130,8 @@ func Registered() []string {
 	return out
 }
 
-func (c *Command[S, I, R]) apply(r ApplyRequest) ApplyResult {
+// Apply: 只执行纯的部分(初始 / 迁移 / 纯函数 / 视图)。
+func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 	a := c.Aggregate
 	out := ApplyResult{Schema: a.Schema}
 	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
@@ -142,7 +143,11 @@ func (c *Command[S, I, R]) apply(r ApplyRequest) ApplyResult {
 		s = a.New(env)
 	} else {
 		var err error
-		if s, err = a.decode(r.State, r.Schema); err != nil {
+		schema := r.Schema
+		if schema == 0 {
+			schema = a.Schema
+		}
+		if s, err = a.decode(r.State, schema); err != nil {
 			out.Internal = "stored state cannot be read: " + err.Error()
 			return out
 		}
@@ -164,7 +169,7 @@ func (c *Command[S, I, R]) apply(r ApplyRequest) ApplyResult {
 			return out
 		}
 		f := rejected(rj.Code, rj.Message)
-		out.Reject = &storedError{Code: f.Code.String(), Reason: f.Reason, Message: f.Msg}
+		out.Reject = &RejectInfo{Code: f.Code.String(), Reason: f.Reason, Message: f.Msg}
 		return out
 	}
 	var err error
@@ -190,7 +195,8 @@ func (c *Command[S, I, R]) apply(r ApplyRequest) ApplyResult {
 	return out
 }
 
-func (v *View[S]) apply(r ApplyRequest) ApplyResult {
+// Apply: 只执行纯的部分(初始 / 迁移 / 视图)。
+func (v *View[S]) Apply(r ApplyRequest) ApplyResult {
 	a := v.Aggregate
 	out := ApplyResult{Schema: a.Schema}
 	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
@@ -202,7 +208,11 @@ func (v *View[S]) apply(r ApplyRequest) ApplyResult {
 		s = a.New(env)
 	} else {
 		var err error
-		if s, err = a.decode(r.State, r.Schema); err != nil {
+		schema := r.Schema
+		if schema == 0 {
+			schema = a.Schema
+		}
+		if s, err = a.decode(r.State, schema); err != nil {
 			out.Internal = "stored state cannot be read: " + err.Error()
 			return out
 		}
@@ -237,6 +247,9 @@ func TestHandler() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(a.apply(req))
+		_ = json.NewEncoder(w).Encode(a.Apply(req))
 	})
 }
+
+// RejectInfo: 业务拒绝(测试入口的结果)。
+type RejectInfo = storedError

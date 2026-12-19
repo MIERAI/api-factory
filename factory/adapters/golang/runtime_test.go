@@ -21,6 +21,7 @@ func TestPureGateForbidsTheRuntime(t *testing.T) {
 		Guard struct {
 			Pure struct {
 				ForbiddenImports []string `yaml:"forbidden_imports"`
+				AllowedImports   []string `yaml:"allowed_imports"`
 			} `yaml:"pure"`
 		} `yaml:"guard"`
 	}
@@ -36,6 +37,26 @@ func TestPureGateForbidsTheRuntime(t *testing.T) {
 		}
 		if !forbidden {
 			t.Errorf("guard.pure.forbidden_imports %q does not forbid %q", m.Guard.Pure.ForbiddenImports, mod)
+		}
+	}
+	// R7: 只有纯的 aggregate 包例外(和闸门一样: 允许的导入先拿掉,再找禁止的前缀)
+	forbids := func(src string) bool {
+		for _, a := range m.Guard.Pure.AllowedImports {
+			src = strings.ReplaceAll(src, a, "")
+		}
+		for _, imp := range m.Guard.Pure.ForbiddenImports {
+			if strings.Contains(src, imp) {
+				return true
+			}
+		}
+		return false
+	}
+	if forbids(`import "` + runtimeModule + `/aggregate"`) {
+		t.Errorf("guard.pure forbids %s/aggregate (R7 allows it)", runtimeModule)
+	}
+	for _, p := range []string{"/aggregatex", "/aggexec", "/txn", "/clock"} {
+		if !forbids(`import "` + runtimeModule + p + `"`) {
+			t.Errorf("guard.pure allows %s%s", runtimeModule, p)
 		}
 	}
 }

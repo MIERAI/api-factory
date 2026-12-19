@@ -398,6 +398,9 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 		s, err := c.compileMachine(a)
 		return s, "", err
 	}
+	if a.Kind == "aggregate_command" || a.Kind == "aggregate_view" { // 聚合(R7): aggregate.go
+		return c.compileAggregate(a)
+	}
 	e := &errs{file: a.Path}
 	if a.Kind == "message" { // 消息处理器: 输入 = 收到的契约的字段(message.go)
 		c.handlerInputs(a, e)
