@@ -2,4 +2,8 @@
 # 人写的式样书在 design/counters/领域.yaml(这个文件由设计编译器生成)
 domain_version: "0.1"
 entities: {}
-review_decisions: []
+review_decisions:
+    - question: 登录者 user-1 的「自己的计数器」和 AddToCounter 里 counter_id = "user-1" 的计数器是同一个。任何人都能用 AddToCounter 指定 counter_id = "user-1" 去加减它,用 GetCounter 读它。这样符合「只能改自己的」的意思吗?
+      decision: 保持现在的行为(共用)
+    - question: 登录者的 ID 超过 32 个字符时(例如用邮箱登录),AddToMyCounter 照样能新建和修改这个计数器,但 GetCounter 的 counter_id 最长 32,读不到它。这样可以吗?
+      decision: 保持现在的行为
