@@ -1,0 +1,96 @@
+[
+  {
+    "id": "cart.add-cart-item",
+    "method": "AddCartItem",
+    "summary": "往自己的购物车里加一个 SKU(已经有了就加数量,单价换成现在的价格),返回这一行和合计",
+    "path": "/cart.cart.v1.CartService/AddCartItem",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "cart.change-cart-qty",
+    "method": "ChangeCartQty",
+    "summary": "把购物车里一个 SKU 的数量改成指定的数(0 = 删掉这一行),返回这一行和合计",
+    "path": "/cart.cart.v1.CartService/ChangeCartQty",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "cart.checkout-cart",
+    "method": "CheckoutCart",
+    "summary": "结算自己的购物车——发出 cart.checked_out(全部的行和合计),购物车清空(结算的行留着,订单取消时放回)",
+    "path": "/cart.cart.v1.CartService/CheckoutCart",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "cart.get-cart",
+    "method": "GetCart",
+    "summary": "自己的购物车(行、件数、合计)。还没有购物车 = 空的购物车(version 0)",
+    "path": "/cart.cart.v1.CartService/GetCart",
+    "pattern": "aggregate_view",
+    "cases": []
+  },
+  {
+    "id": "cart.register-cart-price",
+    "method": "RegisterCartPrice",
+    "summary": "在购物车的价目表里登记一个 SKU 的单价和在售,返回登记的行",
+    "path": "/cart.cart.v1.CartService/RegisterCartPrice",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "新的 SKU → 登记",
+        "request": {
+          "active": true,
+          "price": 1600,
+          "sku": "MUG-004"
+        },
+        "response": {
+          "active": true,
+          "price": 1600,
+          "sku": "MUG-004",
+          "updated_at": "2026-12-20T01:00:00Z"
+        }
+      }
+    ]
+  },
+  {
+    "id": "cart.remove-cart-item",
+    "method": "RemoveCartItem",
+    "summary": "从购物车里删掉一个 SKU 的行,返回合计",
+    "path": "/cart.cart.v1.CartService/RemoveCartItem",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
+    "id": "cart.restore-cancelled-cart",
+    "method": "RestoreCancelledCart",
+    "summary": "收到 order.cancelled,把这个顾客最近一次结算的行放回购物车(已经有的 SKU 加数量,最多 99;超过 20 行的丢掉)(收到 order.cancelled v1;入口 = RabbitMQ 的队列,不是 HTTP)",
+    "path": "/cart.cart.v1.CartMessageHandlerService/RestoreCancelledCart",
+    "pattern": "aggregate_message",
+    "cases": []
+  },
+  {
+    "id": "cart.update-cart-price",
+    "method": "UpdateCartPrice",
+    "summary": "改一个 SKU 的单价和在售,返回改了之后的行",
+    "path": "/cart.cart.v1.CartService/UpdateCartPrice",
+    "pattern": "update",
+    "cases": [
+      {
+        "name": "改价、下架",
+        "request": {
+          "active": false,
+          "price": 1200,
+          "sku": "BEAN-001"
+        },
+        "response": {
+          "active": false,
+          "price": 1200,
+          "sku": "BEAN-001",
+          "updated_at": "2026-12-20T01:00:00Z"
+        }
+      }
+    ]
+  }
+]

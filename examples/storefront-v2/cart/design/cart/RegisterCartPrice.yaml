@@ -1,0 +1,50 @@
+# ============================================================================
+# RegisterCartPrice: 登记价目表的一行(组合命令: 新建)
+# ============================================================================
+API: RegisterCartPrice
+说明: 在购物车的价目表里登记一个 SKU 的单价和在售,返回登记的行
+背景: 运营把新商品的价格同步到购物车的价目表(购物车加商品时按这里的价格)。重复登记要报错,不能覆盖(改价用 UpdateCartPrice)
+负责人: storefront
+风险: 低
+
+种类: 组合命令
+
+输入:
+  sku:    { 类型: 文本,   必填: 是, 长度: 3~32, 格式: 代码, 说明: SKU }
+  price:  { 类型: 整数64, 必填: 是, 范围: "0~10000000", 说明: 单价(日元)}
+  active: { 类型: 布尔,   必填: 是, 说明: 在售 }
+
+操作:
+  - 登记:
+      新建: cart_prices
+      值: { sku: 输入.sku, price: 输入.price, active: 输入.active, updated_at: 现在 }
+
+输出:
+  sku:        { 说明: SKU, 来自: 登记.sku }
+  price:      { 说明: 单价, 来自: 登记.price }
+  active:     { 说明: 在售, 来自: 登记.active }
+  updated_at: { 说明: 最后更新时间, 来自: 登记.updated_at }
+
+业务规则:
+  - 情况: 新的 SKU
+    结果: 登记
+  - 情况: 已经登记过
+    结果: 已存在(ALREADY_EXISTS),不改
+
+例子:
+  现在: "2026-12-20 10:00"
+  准备数据:
+    cart_prices:
+      - { sku: "BEAN-001", price: 1100, active: true, updated_at: "2026-12-01 09:00" }
+  用例:
+    - 说明: 新的 SKU → 登记
+      输入: { sku: "MUG-004", price: 1600, active: true }
+      结果: { sku: "MUG-004", price: 1600, active: true, updated_at: "2026-12-20 10:00" }
+      之后:
+        cart_prices:
+          - { sku: "BEAN-001", price: 1100, active: true }
+          - { sku: "MUG-004", price: 1600, active: true, updated_at: "2026-12-20 10:00" }
+    - 说明: 已经登记过 → 已存在,不改
+      输入: { sku: "BEAN-001", price: 1200, active: false }
+      错误: 已存在
+      之后: 不变

@@ -1,0 +1,40 @@
+# ============================================================================
+# CheckoutCart: 结算(聚合命令: 发出 cart.checked_out,购物车清空)
+# ============================================================================
+API: CheckoutCart
+说明: 结算自己的购物车——发出 cart.checked_out(全部的行和合计),购物车清空(结算的行留着,订单取消时放回)
+背景: 「去结算」按钮。订单由接收方(web → order 的 PlaceOrder)建;购物车只保证结算的行和发出的消息一致(同一个事务)。
+  连点两次只结算一次
+负责人: storefront
+风险: 高
+
+种类: 聚合命令
+聚合: carts
+键: 登录者
+不存在时: 报错
+函数: cart.Checkout
+
+发出: [ cart.checked_out ]
+
+业务规则:
+  - 情况: 购物车是空的
+    结果: 拒绝(EMPTY_CART),不发出
+  - 情况: 有行
+    结果: 发出 cart.checked_out(顾客、行、合计),购物车清空,结算的行记为「最近一次结算」
+
+例子:
+  现在: "2026-12-20 10:00"
+  用例:
+    - 说明: 结算 → 发出,清空
+      之前: { lines: [ { sku: "BEAN-001", qty: 2, unit_price: 1200 }, { sku: "MUG-004", qty: 1, unit_price: 1600 } ] }
+      登录者: "42"
+      结果: { total: 4000, lines: 2 }
+      之后: { lines: [], last_checkout: [ { sku: "BEAN-001", qty: 2, unit_price: 1200 }, { sku: "MUG-004", qty: 1, unit_price: 1600 } ], checkouts: 1 }
+      发出:
+        - cart.checked_out: { customer_id: "42", total: "4000", items: [ { sku: "BEAN-001", qty: 2, unit_price: "1200" }, { sku: "MUG-004", qty: 1, unit_price: "1600" } ] }
+    - 说明: 空的购物车 → 拒绝,不发出
+      之前: { lines: [] }
+      登录者: "42"
+      错误: EMPTY_CART
+      之后: 不变
+      发出: []
