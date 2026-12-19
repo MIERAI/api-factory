@@ -80,6 +80,8 @@ behavior:
       then: 拒绝(LIMIT_REACHED)
     - when: 掷出的点数
       then: '1 到面数之间的整数,1 和面数都可能掷出(例: 6 面骰 = 1~6;2 面骰 = 1 或 2)'
+    - when: 掷出的点数加上去之后超过 1000
+      then: 拒绝(LIMIT_REACHED),计数器不变;用新的请求编号再掷是一次新的掷骰,点数可能不同,不超过就成功
 acceptance:
     fixtures: {}
     cases: []
@@ -87,3 +89,5 @@ logic_examples: []
 review_decisions:
     - question: 6 面的骰子能不能掷出 6(面数本身)?
       decision: 能掷出面数本身(1~面数,两端都含)
+    - question: 计数器是 995、用 6 面骰掷出 6 时会被拒绝(LIMIT_REACHED),但用户换一个请求编号再掷一次,可能掷出 1~5 就成功了。这样允许「重掷到不超过为止」吗?
+      decision: 保持现在的行为(按实际掷出的点数判断)
