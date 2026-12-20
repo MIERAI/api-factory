@@ -341,5 +341,12 @@ run "聚合: 业务错误时也发出事件"                     $AX 's/(\t\tf :
 run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }()})/'
 run "聚合: 业务错误的错误码换掉(→ ABORTED)"         $AX 's/return &Error\{Code: connect\.CodeFailedPrecondition, Reason: reason, Msg: m\}/return &Error{Code: connect.CodeAborted, Reason: reason, Msg: m}/'
 run "聚合: 种子不写进操作记录"                       $AX 's/Seed: env\.Seed, Now: env\.Now, Actor: env\.Actor, RulesVersion/Seed: 0, Now: env.Now, Actor: env.Actor, RulesVersion/'
+# 登录者(docs/design/runtime-auth.md): 生成的代码不按登录者限定 → 差分测试(请求的登录者 / 别人的行)要抓到
+NQ=gen/db/notes.list-my-notes.sql.go
+NA=internal/handler/notes/add_my_note_gen.go
+ND=internal/handler/notes/delete_my_note_gen.go
+run "登录者: 查询不按登录者筛选"                     $NQ 's/AND \(t1\.owner_id = \$2::text\)/AND (\$2::text IS NOT NULL)/'
+run "登录者: 新建写进固定的人"                       $NA 's/\{Name: "owner_id", Value: me\}/{Name: "owner_id", Value: "user-1"}/'
+run "登录者: 删除的键里没有登录者"                   $ND 's/\t*\{Name: "owner_id", Value: me\},\n//; s/(me := actor\.From\(ctx\))/$1\n\t_ = me/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short
