@@ -114,7 +114,10 @@ func TestTraceCrossesOutboxAndBroker(t *testing.T) {
 	itest.Eventually(t, 20*time.Second, "B handled", doneB.Load)
 	byName := map[string][]sdktrace.ReadOnlySpan{}
 	var inTrace []sdktrace.ReadOnlySpan
-	itest.Eventually(t, 10*time.Second, "process "+qb+" ended", func() bool {
+	// 等到期望的 span 都结束了再比对: B 处理完的时候,中继的 publish span(等 broker 的确认)可能还没结束 / 导出(#90)。
+	// 这里只等「都出现了」;「各恰好一个」由下面的 one 判定(多出来的不会因为等待而消失)
+	want := []string{"entry", "outbox.write " + typA, "publish " + typA, "process " + qa, "outbox.write " + typB, "publish " + typB, "process " + qb}
+	itest.Eventually(t, 10*time.Second, "all spans of the chain ended", func() bool {
 		byName, inTrace = map[string][]sdktrace.ReadOnlySpan{}, nil
 		for _, s := range rec.Ended() {
 			if s.SpanContext().TraceID() == traceID {
@@ -122,7 +125,12 @@ func TestTraceCrossesOutboxAndBroker(t *testing.T) {
 				byName[s.Name()] = append(byName[s.Name()], s)
 			}
 		}
-		return len(byName["process "+qb]) == 1
+		for _, n := range want {
+			if len(byName[n]) == 0 {
+				return false
+			}
+		}
+		return len(byName["txn"]) >= 3
 	})
 	cancel()
 	if err := <-relayDone; err != nil {

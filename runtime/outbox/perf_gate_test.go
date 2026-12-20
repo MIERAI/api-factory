@@ -283,10 +283,11 @@ func outboxCommitScaling(t *testing.T, mode string, traced bool) {
 	pool := perfPool(t, dbURL, int32(perfWriters)+4, traced)
 	e := txn.New(pool)
 	w := outbox.NewWriter("rt-perf")
-	commitRate(t, e, w, perfWriters, false) // 预热(连接、缓存、WAL 段)
+	commitRate(t, e, w, perfWriters, false) // 预热(连接、缓存、WAL 段): 两条路径都预热
+	commitRate(t, e, w, perfWriters, true)
 
 	// 交替测几轮取中位数: 机器上别的负载的波动对每种模式的影响差不多
-	var one, many, base []float64
+	var one, many, base, ratios []float64
 	var waits, samples int
 	waiting := map[string]int{} // 等待的锁(类型 对象 模式)→ 出现的次数
 	for i := 0; i < perfRounds; i++ {
@@ -298,11 +299,24 @@ func outboxCommitScaling(t *testing.T, mode string, traced bool) {
 		for k, v := range seen {
 			waiting[k] += v
 		}
-		base = append(base, commitRate(t, e, w, perfWriters, true))
+	}
+	// ② writer/baseline: 成对地测(相邻的两段,先后每轮交替,都不开 pg_locks 的采样),每轮一个比值,取比值的中位数。
+	// 以前是两组各自取中位数再相除,而 writer 那组开着采样、baseline 不开: 托管机器的噪声和采样的开销都落在比值上(#89)
+	for i := 0; i < perfRounds+2; i++ {
+		var wr, br float64
+		if i%2 == 0 {
+			wr = commitRate(t, e, w, perfWriters, false)
+			br = commitRate(t, e, w, perfWriters, true)
+		} else {
+			br = commitRate(t, e, w, perfWriters, true)
+			wr = commitRate(t, e, w, perfWriters, false)
+		}
+		base = append(base, br)
+		ratios = append(ratios, wr/br)
 	}
 	detail := fmt.Sprint(waiting)
 	r1, rN, rB := median(one), median(many), median(base)
-	scaling, vsBase, waitShare := rN/r1, rN/rB, float64(waits)/float64(max(samples, 1))
+	scaling, vsBase, waitShare := rN/r1, median(ratios), float64(waits)/float64(max(samples, 1))
 	report := fmt.Sprintf("tracing %s: commits/s: 1 writer %.0f, %d writers %.0f (×%.2f), %d writers without the wake-up %.0f (writer/baseline %.2f); "+
 		"pg_locks: %d of %d samples waiting on a cluster-wide lock (%.1f%%) %s",
 		mode, r1, perfWriters, rN, scaling, perfWriters, rB, vsBase, waits, samples, 100*waitShare, detail)
