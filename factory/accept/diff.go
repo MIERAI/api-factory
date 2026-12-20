@@ -45,15 +45,16 @@ const (
 )
 
 type diffEnv struct {
-	ctx   context.Context
-	conn  *pgx.Conn // 主库
-	db    *dbs      // 主库 + 分库
-	plan  *ir.Plan
-	api   *ir.API
-	table string
-	cols  []core.NamedType
-	rnd   *rand.Rand
-	rows  []core.Row
+	mainCheck map[string]*mainCheck // 主表的单列 CHECK(G6;fitCheck)
+	ctx       context.Context
+	conn      *pgx.Conn // 主库
+	db        *dbs      // 主库 + 分库
+	plan      *ir.Plan
+	api       *ir.API
+	table     string
+	cols      []core.NamedType
+	rnd       *rand.Rand
+	rows      []core.Row
 	// actorCols: 和 登录者 比较的列(固定条件 列 = 登录者;docs/design/runtime-auth.md)。每个请求的登录者从这些列的值里选
 	actorCols []string
 	rowDB     []*pgx.Conn          // 分库: 每一行在哪个库(期待值只用请求所在的库的行: 版本的选择在各个库里分别进行)
@@ -1074,6 +1075,11 @@ func (e *diffEnv) load() (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	if e.mainCheck == nil { // 主表的单列 CHECK(G6): 生成的值会被拒绝时换成通过的值
+		if e.mainCheck, err = e.mainChecks(e.table, e.cols); err != nil {
+			return 0, 0, err
+		}
+	}
 	var names, holders []string
 	for _, c := range e.cols {
 		if gen[c.Name] {
@@ -1094,7 +1100,7 @@ func (e *diffEnv) load() (int, int, error) {
 		conn := e.conn
 		physical := map[string]any{}
 		for _, c := range e.cols {
-			physical[c.Name] = e.value(c, i, unique[c.Name])
+			physical[c.Name] = e.fitCheck(c.Name, e.value(c, i, unique[c.Name]), i)
 		}
 		for _, t := range e.ties { // 普通的表: 互相比较的两列约 1/3 的行相等
 			_, okA := physical[t[0]]

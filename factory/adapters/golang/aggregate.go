@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"apifactory/factory/exits"
@@ -119,6 +120,17 @@ func genAggregate(g *genCtx) (string, error) {
 			}
 			g.use(runtimeModule+"/outbox", "")
 			ctor += fmt.Sprintf(".WithEmits(outbox.NewWriter(%q), %s)", strings.Split(g.api.ProtoPackage, ".")[0], emits)
+		}
+		if x.Prepare != "" { // G6: 预处理(原样的输入只在内存里;敏感的输入不参与请求编号的比较)
+			fn := "WithPrepareNoRefs"
+			if len(x.Refs) > 0 {
+				fn = "WithPrepare"
+			}
+			var names []string
+			for _, n := range x.Sensitive {
+				names = append(names, strconv.Quote(n))
+			}
+			ctor = fmt.Sprintf("aggexec.%s(%s, %s.%s, %s)", fn, ctor, alias, x.Prepare, strings.Join(names, ", "))
 		}
 		what := "命令"
 		if x.Kind == "message" {

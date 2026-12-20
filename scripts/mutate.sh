@@ -338,9 +338,16 @@ run "聚合: 业务错误时仍写回状态(version + 1)"        $AX 's/(\t\tf :
 run "聚合: 业务错误时不记请求编号"                   $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n)\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n/$1/'
 run "聚合: version 不加 1"                           $AX 's/SET state = \$2, version = version \+ 1,/SET state = \$2, version = version,/'
 run "聚合: 业务错误时也发出事件"                     $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n)/$1\t\tif msgs, _, err := c.messages(events); err == nil && len(msgs) > 0 { if _, err := c.Outbox.Write(ctx, tx, msgs...); err != nil { return nil, nil, err } }\n/'
-run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }()})/'
+run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs, Prepared: true\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }(), Prepared: true})/'
 run "聚合: 业务错误的错误码换掉(→ ABORTED)"         $AX 's/return &Error\{Code: connect\.CodeFailedPrecondition, Reason: reason, Msg: m\}/return &Error{Code: connect.CodeAborted, Reason: reason, Msg: m}/'
 run "聚合: 种子不写进操作记录"                       $AX 's/Seed: env\.Seed, Now: env\.Now, Actor: env\.Actor, RulesVersion/Seed: 0, Now: env.Now, Actor: env.Actor, RulesVersion/'
+# 敏感的输入(docs/design/g6-sensitive-inputs.md): 原样的值落库 / 参与请求编号的比较 / 敏感的列表漏了 / 预处理里留了原样的值 → 到访聚合(specs/spots)的验收抓
+SV=internal/handler/spots/record_visit_gen.go
+SP=internal/rules/spot/spot.go
+run "敏感: 操作记录存了原样的输入"                   $AX 's/(\tif c\.Prepare != nil && missing == nil \{ \/\/ G6)/\traw0 := in\n$1/; s/RequestID: requestID, Input: in,/RequestID: requestID, Input: raw0,/'
+run "敏感: 请求编号的比较带上了敏感的输入"           $AX 's/digest := inputDigest\(c\.API, c\.digestable\(input, in\)\)/digest := inputDigest(c.API, in)/'
+run "敏感: 敏感的列表漏了一个"                       $SV 's/spotrules\.Prepare, "lat", "lng"\)/spotrules.Prepare, "lat")/'
+run "敏感: 预处理把原样的坐标留在格子里"             $SP 's/LatE3: roundE3\(\*in\.Lat\)/LatE3: *in.Lat/'
 # 登录者(docs/design/runtime-auth.md): 生成的代码不按登录者限定 → 差分测试(请求的登录者 / 别人的行)要抓到
 NQ=gen/db/notes.list-my-notes.sql.go
 NA=internal/handler/notes/add_my_note_gen.go

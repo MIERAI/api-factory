@@ -1,0 +1,11 @@
+# 聚合的声明(R7 §6.1)。状态是规则包里的普通 Go 结构体,存成 JSON。
+聚合:
+  visits:
+    说明: 一个人的到访次数和最后一次的格子(百米级)
+    键: { visitor_id: { 类型: 文本 } }
+    状态: spot.Visits                  # 项目里的规则包 internal/rules/spot
+    初始: spot.New
+    结构版本: 1
+    视图: spot.ViewOf
+    大小上限: 1KB
+    原因码: [ SPOT_NOT_FOUND, NO_FIX, TOO_FAR ]

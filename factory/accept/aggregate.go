@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"math"
 	"math/rand"
 	"net/http"
 	"os"
@@ -46,20 +47,23 @@ type aggRow struct {
 
 // aggSent: 记下来的请求编号(作用域 = 聚合 + 键)。
 type aggSent struct {
-	input string // 输入的 JSON(和 API 一起决定是不是同一个请求)
+	input string // 输入的 JSON(和 API 一起决定是不是同一个请求;去掉了敏感的输入,G6)
+	full  string // 原样的输入(G6: 只有敏感的值不同的重发 = 同一个请求)
 	rep   reply  // 第一次的响应
 }
 
 type aggEnv struct {
-	ctx  context.Context
-	conn *pgx.Conn
-	url  string // API
-	base string // 服务器(测试入口)
-	api  *ir.API
-	x    *ir.Aggregate
-	rnd  *rand.Rand
-	seq  int        // 新的键 / 请求编号的序号
-	val  *validator // 请求的规则(变体的输入只用合法的)
+	sensitive        map[string]bool // G6: 发出去的敏感的值(落库检查)
+	sensitiveReplays int             // G6: 只有敏感的值不同的重发的次数
+	ctx              context.Context
+	conn             *pgx.Conn
+	url              string // API
+	base             string // 服务器(测试入口)
+	api              *ir.API
+	x                *ir.Aggregate
+	rnd              *rand.Rand
+	seq              int        // 新的键 / 请求编号的序号
+	val              *validator // 请求的规则(变体的输入只用合法的)
 
 	msg        *msgEnv        // 有发出 / 聚合消息处理: outbox 和投递(R7-2)
 	skipOutbox bool           // 并发测试: outbox 最后一起数
@@ -283,6 +287,7 @@ func (e *aggEnv) compare() []string {
 	if st.reqs != e.reqs {
 		p = append(p, fmt.Sprintf("请求编号 %d 行, 模型 %d 行", st.reqs, e.reqs))
 	}
+	p = append(p, e.leakCheck()...)
 	if e.msg != nil && !e.skipOutbox { // 模型没有预测的 outbox 的行
 		if rows, err := e.outboxNew(); err != nil || len(rows) > 0 {
 			p = append(p, fmt.Sprintf("outbox 多了 %d 行(%v)", len(rows), err))
@@ -387,6 +392,9 @@ func normalizeNumber(f *ir.Field, v any) any {
 	}
 	switch f.Kind {
 	case "int32", "int64", "uint32", "uint64":
+		if x, ok := v.(float64); ok && x == math.Trunc(x) && math.Abs(x) < 1<<53 { // 例子的 JSON 解出来的整数(fmt 会写成 3.5e+07)
+			return json.Number(strconv.FormatInt(int64(x), 10))
+		}
 		return json.Number(fmt.Sprint(v))
 	}
 	return v
@@ -434,8 +442,9 @@ type aggOutcome struct {
 // predict: 外壳的规则(docs/design/r7-aggregates.md §3.2 / §3.5;锁之后查请求编号)。
 func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 	input := e.input(r.req)
+	e.noteSensitive(r.req)
 	if prev, ok := e.sent[r.key+"\x00"+r.rid]; ok {
-		if prev.input == input {
+		if prev.input == e.digestInput(r.req) {
 			rep := prev.rep
 			return aggOutcome{kind: "replayed", replay: &rep}, nil
 		}
@@ -479,7 +488,14 @@ func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 	if row == nil {
 		o.kind = "created"
 	}
-	op := &predOp{key: r.key, api: e.api.Method, rid: r.rid, version: version + 1, input: input, refs: refs, events: res.Events,
+	opInput := input
+	if len(e.x.Sensitive) > 0 { // G6: 操作记录存预处理之后的输入(测试入口算出来的)
+		if len(res.Input) == 0 {
+			return aggOutcome{}, fmt.Errorf("测试入口没有返回预处理之后的输入(命令有 预处理)")
+		}
+		opInput = string(res.Input)
+	}
+	op := &predOp{key: r.key, api: e.api.Method, rid: r.rid, version: version + 1, input: opInput, refs: refs, events: res.Events,
 		seed: r.seed, now: r.now, actor: r.actor, schema: e.x.Schema, stateDigest: shaHex(res.State),
 		respDigest: aggexec.ResponseDigest(version+1, res.Result, res.View)}
 	if op.version == 1 || op.version%aggexec.SnapshotEvery == 0 {
@@ -496,6 +512,9 @@ func (e *aggEnv) check(r aggReq, o aggOutcome, got reply) []string {
 	}
 	var p []string
 	if o.replay != nil {
+		if prev, ok := e.sent[r.key+"\x00"+r.rid]; ok && prev.full != e.input(r.req) {
+			e.sensitiveReplays++ // G6: 只有敏感的值不同的重发
+		}
 		if got.code != o.replay.code || got.reason != o.replay.reason || got.msg != o.replay.msg || !reflect.DeepEqual(got.got, o.replay.got) {
 			p = append(p, fmt.Sprintf("重发: 响应 %s %s %v, 第一次 %s %s %v", got.code, got.reason, got.got, o.replay.code, o.replay.reason, o.replay.got))
 		}
@@ -530,7 +549,7 @@ func (e *aggEnv) check(r aggReq, o aggOutcome, got reply) []string {
 		}
 	}
 	if o.record {
-		e.sent[r.key+"\x00"+r.rid] = aggSent{input: e.input(r.req), rep: got}
+		e.sent[r.key+"\x00"+r.rid] = aggSent{input: e.digestInput(r.req), full: e.input(r.req), rep: got}
 		e.reqs++
 	}
 	return nil
@@ -883,6 +902,9 @@ func (e *aggEnv) diff() []string {
 					break
 				}
 			}
+		case q < 28 && len(sentList) > 0 && len(e.x.Sensitive) > 0: // G6: 同一个编号、只有敏感的输入不同(定位会抖)→ 同一个请求
+			prev := sentList[e.rnd.Intn(len(sentList))]
+			r.key, r.rid, r.req = prev.key, prev.rid, e.jitterSensitive(prev.req)
 		case q < 30 && len(sentList) > 0: // 别的键上用过的编号: 作用域是 聚合 + 键 → 新的请求
 			r.rid = sentList[e.rnd.Intn(len(sentList))].rid
 		case q < 34 && len(existing) > 0: // 坏的状态 / 结构版本比代码新 → INTERNAL,什么都不写
@@ -999,7 +1021,11 @@ func (e *aggEnv) coverage(counts map[string]int) []string {
 	need := []string{"updated", "replayed", "internal"}
 	inputs := map[string]bool{}
 	for _, in := range e.exampleInputs() {
-		inputs[e.input(e.withKey(in, ""))] = true
+		inputs[e.digestInput(e.withKey(in, ""))] = true
+	}
+	if len(e.x.Sensitive) > 0 { // G6: 同一个编号、只有敏感的输入不同的重发 = 同一个请求
+		counts["sensitive_replayed"] = e.sensitiveReplays
+		need = append(need, "sensitive_replayed")
 	}
 	if len(inputs) > 1 { // 只有一种输入(例: 没有输入的命令): 同一个编号不可能带不同的输入
 		need = append(need, "reused")
@@ -1183,6 +1209,9 @@ func (e *aggEnv) faults() []namedProblems {
 			if q := e.compare(); len(q) > 0 {
 				p = append(p, fmt.Sprintf("k=%d 再发之后: %s", k, strings.Join(q, "; ")))
 			}
+			if q := e.sensitiveResend(r); len(q) > 0 {
+				p = append(p, fmt.Sprintf("k=%d 之后只改敏感的输入再发: %s", k, strings.Join(q, "; ")))
+			}
 		}
 		if steps < 2 {
 			p = append(p, fmt.Sprintf("只有 %d 个故障点(读、纯函数、写 …: 至少 2 个)", steps))
@@ -1293,6 +1322,27 @@ func (e *aggEnv) sameRID(ex ir.AggExample) []string {
 		return p
 	}
 	if q := e.check(r, o, reps[0]); len(q) > 0 {
+		return q
+	}
+	if q := e.sensitiveResend(r); len(q) > 0 {
+		return q
+	}
+	return e.compare()
+}
+
+// sensitiveResend: 同一个编号、只改敏感的输入再发一次 = 同一个请求(第一次的响应,什么都不写;G6)。没有敏感的输入: 不做。
+func (e *aggEnv) sensitiveResend(r aggReq) []string {
+	if len(e.x.Sensitive) == 0 {
+		return nil
+	}
+	r2 := r
+	r2.fault = 0
+	r2.req = e.jitterSensitive(r.req)
+	o, err := e.predict(r2)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if q := e.check(r2, o, e.send(r2)); len(q) > 0 {
 		return q
 	}
 	return e.compare()
@@ -1429,6 +1479,98 @@ func (e *aggEnv) isolation(ex ir.AggExample) []string {
 		}
 	case <-time.After(5 * time.Second):
 		p = append(p, "释放之后 5 秒还没有回答")
+	}
+	return p
+}
+
+// digestInput: 参与请求编号比较的输入(G6: 去掉敏感的输入;和运行库的 digestable 一样)。
+func (e *aggEnv) digestInput(req map[string]any) string {
+	if len(e.x.Sensitive) == 0 {
+		return e.input(req)
+	}
+	rest := map[string]any{}
+	for k, v := range req {
+		if !contains(e.x.Sensitive, k) {
+			rest[k] = v
+		}
+	}
+	return e.input(rest)
+}
+
+// jitterSensitive: 只改敏感的输入(整数 +1 / 文本加一个字符;没传的保持没传)。
+func (e *aggEnv) jitterSensitive(req map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	for _, n := range e.x.Sensitive {
+		v, ok := out[n]
+		if !ok || v == nil {
+			continue
+		}
+		switch x := v.(type) {
+		case string:
+			out[n] = x + "z"
+		default:
+			if i, err := strconv.ParseInt(fmt.Sprint(normalizeNumber(e.api.Request.Field(n), v)), 10, 64); err == nil {
+				out[n] = i + 1 - 2*int64(e.rnd.Intn(2))
+			}
+		}
+	}
+	return out
+}
+
+// noteSensitive: 记下发出去的敏感的值(6 个字符以上的: 短的值会和别的数字碰巧相同)。
+func (e *aggEnv) noteSensitive(req map[string]any) {
+	for _, n := range e.x.Sensitive {
+		v, ok := req[n]
+		if !ok || v == nil {
+			continue
+		}
+		s := fmt.Sprint(normalizeNumber(e.api.Request.Field(n), v))
+		if len(s) >= 6 {
+			if e.sensitive == nil {
+				e.sensitive = map[string]bool{}
+			}
+			e.sensitive[s] = true
+		}
+	}
+}
+
+// leakCheck: 敏感的值不在聚合的表、操作记录(输入 / 事件 / 快照)、请求编号表(响应)、outbox 里(G6)。
+// 参考的值不查: 参考是别的表的数据(例: 地点的中心),不是这个请求带来的。
+func (e *aggEnv) leakCheck() []string {
+	if len(e.x.Sensitive) == 0 || len(e.sensitive) == 0 {
+		return nil
+	}
+	var texts []string
+	q := []string{
+		"SELECT state::text FROM " + e.table(),
+		"SELECT input::text || coalesce(events::text, '') || coalesce(snapshot::text, '') FROM factory_agg_ops WHERE aggregate = '" + strings.ReplaceAll(e.x.Name, "'", "''") + "'",
+		"SELECT response FROM factory_agg_requests WHERE aggregate = '" + strings.ReplaceAll(e.x.Name, "'", "''") + "'",
+		"SELECT envelope::text FROM factory_outbox",
+	}
+	for _, sql := range q {
+		rs, err := e.conn.Query(e.ctx, sql)
+		if err != nil {
+			return []string{"敏感的值的检查: " + err.Error()}
+		}
+		for rs.Next() {
+			var s string
+			if err := rs.Scan(&s); err != nil {
+				rs.Close()
+				return []string{err.Error()}
+			}
+			texts = append(texts, s)
+		}
+		rs.Close()
+	}
+	all := strings.Join(texts, "\n")
+	var p []string
+	for _, v := range sortedSet(e.sensitive) {
+		if strings.Contains(all, v) {
+			p = append(p, fmt.Sprintf("敏感的输入的值 %s 落库了(聚合的表 / 操作记录 / 请求编号表 / outbox;只能存预处理之后的)", v))
+		}
 	}
 	return p
 }

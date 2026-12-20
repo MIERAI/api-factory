@@ -324,6 +324,9 @@ type Aggregate struct {
 	Refs  []AggRef `json:"refs,omitempty"`
 	Emits []string `json:"emits,omitempty"`
 	Dedup string   `json:"dedup,omitempty"`
+	// G6: 预处理的纯函数(函数名)、敏感的输入名(docs/design/g6-sensitive-inputs.md)
+	Prepare   string   `json:"prepare,omitempty"`
+	Sensitive []string `json:"sensitive,omitempty"`
 	// R7-3: 迁移函数的例子(聚合.yaml)
 	MigrateExamples []AggMigrateExample `json:"migrate_examples,omitempty"`
 }

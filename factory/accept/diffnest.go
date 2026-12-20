@@ -15,6 +15,7 @@ package accept
 //   - 子聚合: 空集合的 sum → NULL;count = LEFT JOIN 的行数(空集合 = 1);min ↔ max;去掉子表的条件;关联列换成另一列
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"math/rand"
@@ -482,6 +483,122 @@ func checkCandidates(k core.Kind) []any {
 		out = append(out, "ABC", "SKU-1", "SKU-2", "X-9", "AB-123", "Z9Z", "A1", "abc-1", "Tokyo", "T-01", "XY")
 	}
 	return out
+}
+
+// mainCheck: 主表的一列的单列 CHECK 约束(G6): 类型的值域里被拒绝的值(按规范的写法)和通过的值。
+type mainCheck struct {
+	bad map[string]bool
+	ok  []any
+}
+
+// mainChecks: 主表的单列 CHECK 把类型的值域全部拒绝的列(例: 半径 BETWEEN 50 AND 1000 拒绝 0 / 1 / 2 / 3 / 10)→ 通过的常见值。
+// 生成的值落在被拒绝的值上时换成通过的值(fitCheck;按行号取,不用随机数: 其他列的数据和以前一样)。
+// 以前主表只看请求参数的约束,这种列的行全部被数据库拒绝。值域里有通过的值的列不在结果里(和以前一样: 被拒绝的行跳过)。
+func (e *diffEnv) mainChecks(table string, cols []core.NamedType) (map[string]*mainCheck, error) {
+	checks, err := singleChecks(e.ctx, e.conn, table)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*mainCheck{}
+	types := core.Schema(cols)
+	for col, exprs := range checks {
+		t, found := types.Col(col)
+		if !found || t.Kind == core.JSON || t.Kind == core.Bool {
+			continue
+		}
+		tk, has := kinds.ByCore(t.Kind)
+		if !has {
+			continue
+		}
+		dom, err := checkPass(e.ctx, e.conn, col, t.Kind.SQLType(), exprs, tk.Domain)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s 的 CHECK: %w", table, col, err)
+		}
+		if len(dom) > 0 { // 类型的值域里有通过的: 原样(被拒绝的行跳过,和以前一样)
+			continue
+		}
+		cands := append(append([]any{}, tk.Domain...), checkCandidates(t.Kind)...)
+		if t.Kind == core.Int32 || t.Kind == core.Int64 {
+			cands = append(cands, int64(50), int64(200), int64(500), int64(1000))
+		}
+		ok, err := checkPass(e.ctx, e.conn, col, t.Kind.SQLType(), exprs, cands)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s 的 CHECK: %w", table, col, err)
+		}
+		if len(ok) == 0 {
+			continue
+		}
+		m := &mainCheck{bad: map[string]bool{}, ok: ok}
+		pass := map[string]bool{}
+		for _, v := range ok {
+			pass[core.Canonical(v)] = true
+		}
+		for _, v := range cands {
+			if !pass[core.Canonical(v)] {
+				m.bad[core.Canonical(v)] = true
+			}
+		}
+		out[col] = m
+	}
+	return out, nil
+}
+
+// fitCheck: 生成的值会被主表的 CHECK 拒绝时换成通过的值(第 i 行取第 i 个)。
+func (e *diffEnv) fitCheck(col string, v any, i int) any {
+	m := e.mainCheck[col]
+	if m == nil || v == nil || !m.bad[core.Canonical(v)] {
+		return v
+	}
+	return m.ok[i%len(m.ok)]
+}
+
+// singleChecks: 表的单列 CHECK 约束的表达式(列 → 表达式)。
+func singleChecks(ctx context.Context, conn *pgx.Conn, table string) (map[string][]string, error) {
+	rows, err := conn.Query(ctx, `
+		SELECT a.attname::text, pg_get_constraintdef(c.oid)
+		FROM pg_constraint c
+		JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+		WHERE c.contype = 'c' AND c.conrelid = to_regclass($1) AND array_length(c.conkey, 1) = 1
+		ORDER BY c.conname`, pgx.Identifier{table}.Sanitize())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	checks := map[string][]string{}
+	for rows.Next() {
+		var col, def string
+		if err := rows.Scan(&col, &def); err != nil {
+			return nil, err
+		}
+		if expr, ok := strings.CutPrefix(def, "CHECK "); ok && !strings.Contains(def, "NOT VALID") {
+			checks[col] = append(checks[col], expr)
+		}
+	}
+	return checks, rows.Err()
+}
+
+// checkPass: 候选值里通过这一列的 CHECK 的(数据库判定;sqlType = 列的类型)。
+func checkPass(ctx context.Context, conn *pgx.Conn, col, sqlType string, exprs []string, cands []any) ([]any, error) {
+	var texts []string
+	for _, v := range cands {
+		texts = append(texts, fmt.Sprint(sqlValue(v)))
+	}
+	q := fmt.Sprintf("SELECT u.n FROM unnest($1::text[]) WITH ORDINALITY AS u(v, n), LATERAL (SELECT u.v::%s AS %s) AS t WHERE %s",
+		sqlType, pgx.Identifier{col}.Sanitize(), strings.Join(exprs, " AND "))
+	rs, err := conn.Query(ctx, q, texts)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var ok []any
+	for rs.Next() {
+		var n int64
+		if err := rs.Scan(&n); err != nil {
+			return nil, err
+		}
+		ok = append(ok, cands[n-1])
+	}
+	return ok, rs.Err()
 }
 
 // checkDomains: 表的单列 CHECK 约束 → 列的值域(候选值逐个交给数据库判定)。类型的值域全部通过的列不在结果里。

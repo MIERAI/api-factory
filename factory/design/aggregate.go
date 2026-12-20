@@ -259,6 +259,37 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	} else {
 		p.Func = name
 	}
+	p.Sensitive = nil
+	for _, in := range a.Inputs { // G6: 敏感的输入 + 预处理
+		if in.Sensitive {
+			p.Sensitive = append(p.Sensitive, in.Name)
+		}
+	}
+	switch {
+	case p.Prepare != "" && p.Kind != "command":
+		e.add(1, "预处理 只用于聚合命令")
+	case p.Prepare != "":
+		if name, err := funcIn(d.Alias, p.Prepare); err != nil {
+			e.add(1, "预处理: %v", err)
+		} else {
+			p.Prepare = name
+		}
+		if len(p.Sensitive) == 0 {
+			e.add(1, "预处理: 至少一个输入写 敏感: 是(预处理是为了不把敏感的值存下来;没有敏感的输入就不用)")
+		}
+	case len(p.Sensitive) > 0:
+		e.add(1, "输入 %s 写了 敏感: 是: 要写 预处理(%s.函数: 原样的输入 + 参考 → 命令的输入;只有它的结果落库)", strings.Join(p.Sensitive, " / "), d.Alias)
+	}
+	for _, n := range p.Sensitive {
+		if n == p.Key {
+			e.add(1, "键 %s 不能是敏感的输入(键要落库)", n)
+		}
+		for _, r := range p.Refs {
+			if contains(r.Inputs, n) {
+				e.add(1, "参考 %s 的键 %s 不能是敏感的输入", r.Name, n)
+			}
+		}
+	}
 	if p.Kind == "command" {
 		switch {
 		case p.View == "":

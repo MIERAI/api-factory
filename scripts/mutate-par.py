@@ -77,6 +77,13 @@ def scope(path):
     return d if os.path.isdir(os.path.join(ROOT, d)) else None
 
 
+def mscope(m):
+    """变异(名称, 文件, 替换式)→ 受影响的式样书目录。外壳里敏感的输入(G6)的变异: 到访聚合(specs/spots)。"""
+    if m[1].startswith("runtime/aggexec/") and m[0].startswith("敏感"):
+        return "specs/spots"
+    return scope(m[1])
+
+
 _schema_scopes = {}
 
 
@@ -154,7 +161,7 @@ keys, cached = {}, {}
 for i in live:
     orig, mutated = open(muts[i][1], "rb").read(), open(prepared[i]["file"], "rb").read()
     for sd in seeds:
-        keys[(sd, i)] = cache.key(muts[i], orig, mutated, scope(muts[i][1]), sd)
+        keys[(sd, i)] = cache.key(muts[i], orig, mutated, mscope(muts[i]), sd)
         if (line := cache.get(keys[(sd, i)])) is not None:
             cached[(sd, i)] = line
 live = [i for i in live if any((sd, i) not in cached for sd in seeds)]
@@ -242,12 +249,12 @@ def accept(job):
         w = workers_for(i)
     except SystemExit as e:  # 改过的表结构执行不了: 变异写错了(不是抓到)
         return f"  ? {muts[i][0]}: 表结构执行失败 — {str(e).splitlines()[0] if str(e) else ''}"
-    out = parlib.accept(w, p["server"], seed, scope(muts[i][1]), STOP, p.get("env"))
+    out = parlib.accept(w, p["server"], seed, mscope(muts[i]), STOP, p.get("env"))
     name = muts[i][0]
     if STATS is not None:
         res = [l for l in out.splitlines() if l.startswith("  ✓ [") or l.startswith("  ✗ [")]
         kills = [k for k, l in enumerate(res) if l.startswith("  ✗") and " 差分]" in l]
-        STATS.append({"seed": seed, "i": i, "name": name, "scope": scope(muts[i][1]), "cases": len(res),
+        STATS.append({"seed": seed, "i": i, "name": name, "scope": mscope(muts[i]), "cases": len(res),
                       "kill_idx": kills[:args.min], "kills": len(kills), "accept_s": time.time() - ta,
                       "build_s": p.get("build_s"), "test_s": p.get("test_s")})
     if "case(s)" not in out:
@@ -282,7 +289,7 @@ for k, s in enumerate(seeds):
     fail |= r.returncode
 if STATS is not None:
     json.dump(STATS, open(os.environ["MARGIN_STATS"], "w"), ensure_ascii=False, indent=0)
-scoped = sum(1 for m in muts if scope(m[1]))
+scoped = sum(1 for m in muts if mscope(m))
 hit = f";缓存命中 {len(cached)}/{len(seeds) * len(live_all)}" + ("" if margincache.READ else "(NO_CACHE=1: 不读缓存)")
 stop = f";早停 {STOP}" if STOP else ";不早停"
 print(f"⏱ 编译 {t1 - t0:.0f}s{compile_note} + 验收 {t2 - t1:.0f}s(变异 {len(muts)} × 种子 {len(seeds)},worker {args.workers};只验收受影响的 API: {scoped}/{len(muts)}{hit}{stop})")

@@ -275,7 +275,7 @@ func (c *Command[S, I, R]) replayStep(ctx context.Context, tx pgx.Tx, state json
 	// ctx / tx: 重放的只读事务。参考不重新读(读到的是现在的数据,不是当时的): 用记录里的值
 	env := aggregate.Env{Now: op.Now, Seed: op.Seed, Actor: op.Actor}
 	return c.Apply(ApplyRequest{API: c.API, State: state, Schema: schema, Input: op.Input, Now: env.Now, Seed: env.Seed, Actor: env.Actor,
-		Refs: op.Refs})
+		Refs: op.Refs, Prepared: true}) // 记录里的 input 是预处理之后的(G6)
 }
 
 // canonical: 存下来的状态 → 规则的类型 → JSON(和写回时同样的字节)。

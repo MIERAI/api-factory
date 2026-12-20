@@ -4467,5 +4467,13 @@
         }
       }
     ]
+  },
+  {
+    "id": "spots.record-visit",
+    "method": "RecordVisit",
+    "summary": "带着现在的坐标在一个地点记一次到访(在半径以内才算),返回这个地点和累计次数",
+    "path": "/factory.spots.v1.SpotService/RecordVisit",
+    "pattern": "aggregate_command",
+    "cases": []
   }
 ]
