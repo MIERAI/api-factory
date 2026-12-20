@@ -1,0 +1,41 @@
+# ============================================================================
+# RestoreCancelledCart: 订单取消了 → 把最近一次结算的行放回购物车(聚合消息处理)
+# ============================================================================
+API: RestoreCancelledCart
+说明: 收到 order.cancelled,把这个顾客最近一次结算的行放回购物车(已经有的 SKU 加数量,最多 99;超过 20 行的丢掉)
+背景: 库存不足、支付失败取消的订单,顾客不用重新加一遍。同一个订单的取消消息重投、重发只放回一次(按订单号去重)
+负责人: storefront
+风险: 中
+
+种类: 聚合消息处理
+收到: order.cancelled
+聚合: carts
+键: 消息.customer_id
+不存在时: 新建
+函数: cart.Restore
+去重: 消息.order_id
+
+业务规则:
+  - 情况: 没有最近一次结算(从来没结算过 / 已经放回过)
+    结果: 业务结果 rejected:NOTHING_TO_RESTORE,什么都不改
+  - 情况: 有
+    结果: 放回,最近一次结算清空
+
+例子:
+  现在: "2026-12-20 10:00"
+  用例:
+    - 说明: 放回(和现有的行合并)
+      之前: { lines: [ { sku: "BEAN-001", qty: 1, unit_price: 1200 } ], last_checkout: [ { sku: "BEAN-001", qty: 2, unit_price: 1100 }, { sku: "MUG-004", qty: 1, unit_price: 1600 } ], checkouts: 1 }
+      输入: { order_id: 7, customer_id: 42, reason: "INSUFFICIENT_STOCK" }
+      结果: { restored: 2 }
+      之后: { lines: [ { sku: "BEAN-001", qty: 3, unit_price: 1200 }, { sku: "MUG-004", qty: 1, unit_price: 1600 } ], checkouts: 1 }
+    - 说明: 没有可以放回的 → 业务结果,不改
+      之前: { lines: [ { sku: "BEAN-001", qty: 1, unit_price: 1200 } ], checkouts: 1 }
+      输入: { order_id: 8, customer_id: 42 }
+      错误: NOTHING_TO_RESTORE
+      之后: 不变
+    - 说明: 没有购物车的顾客 → 业务结果,不建购物车
+      之前: 不存在
+      输入: { order_id: 9, customer_id: 43 }
+      错误: NOTHING_TO_RESTORE
+      之后: 不存在

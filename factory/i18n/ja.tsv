@@ -103,6 +103,7 @@ PR 说明: %s   各阶段: %s	PR の説明: %s   各段階: %s
 消息处理	メッセージ処理
 聚合命令	集約コマンド
 聚合读取	集約の読み取り
+聚合消息处理	集約のメッセージ処理
 前N条	上位 N 件
 按键更新	キー指定で更新
 逃生率: handler(custom) %d/%d = %.0f%%  查询(datasource.sql) %d/%d = %.0f%%	逃げ率: handler(custom) %d/%d = %.0f%%  クエリ(datasource.sql) %d/%d = %.0f%%

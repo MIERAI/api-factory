@@ -1,0 +1,78 @@
+# ============================================================================
+# AddCartItem: 加一件商品(聚合命令: 参考价目表;同一个 SKU 合并数量)
+# ============================================================================
+API: AddCartItem
+说明: 往自己的购物车里加一个 SKU(已经有了就加数量,单价换成现在的价格),返回这一行和合计
+背景: 商品页的「加入购物车」。价格以价目表为准(请求里不带价格);下架的商品不能加。连点两次(同一个请求编号)只加一次
+负责人: storefront
+风险: 中
+
+种类: 聚合命令
+聚合: carts
+键: 登录者
+不存在时: 新建
+函数: cart.AddItem
+
+输入:
+  sku: { 类型: 文本,   必填: 是, 长度: 3~32, 格式: 代码, 说明: SKU }
+  qty: { 类型: 整数32, 必填: 是, 范围: "1~99", 说明: 加几件 }
+
+参考:
+  product: { 表: cart_prices, 键: { sku: 输入.sku }, 找不到时: 报错 PRODUCT_NOT_FOUND }
+
+业务规则:
+  - 情况: 价目表里没有这个 SKU
+    结果: 拒绝(PRODUCT_NOT_FOUND),购物车不变
+  - 情况: 下架了(在售 = 否)
+    结果: 拒绝(PRODUCT_INACTIVE),购物车不变
+  - 情况: 已经有这个 SKU
+    结果: 数量相加(超过 99 → 拒绝 QTY_LIMIT),单价换成现在的价格
+  - 情况: 新的 SKU,已经有 20 行
+    结果: 拒绝(TOO_MANY_LINES);已经有的 SKU 照样可以加
+  - 情况: 合计
+    结果: 不单独检查——单价最多 100 万日元(价目表),20 行 × 99 件 × 100 万 = 19.8 亿,在结算消息的合计上限(20 亿)以内
+
+例子:
+  现在: "2026-12-20 10:00"
+  用例:
+    - 说明: 空购物车加一件
+      之前: 不存在
+      登录者: "42"
+      输入: { sku: "BEAN-001", qty: 2 }
+      参考: { product: { sku: "BEAN-001", price: 1200, active: true } }
+      结果: { sku: "BEAN-001", qty: 2, total: 2400 }
+      之后: { lines: [ { sku: "BEAN-001", qty: 2, unit_price: 1200 } ] }
+    - 说明: 已有的 SKU → 数量相加,单价换成现在的
+      之前: { lines: [ { sku: "BEAN-001", qty: 2, unit_price: 1100 } ] }
+      登录者: "42"
+      输入: { sku: "BEAN-001", qty: 3 }
+      参考: { product: { sku: "BEAN-001", price: 1200, active: true } }
+      结果: { qty: 5, total: 6000 }
+      之后: { lines: [ { sku: "BEAN-001", qty: 5, unit_price: 1200 } ] }
+    - 说明: 下架的商品不能加
+      之前: { lines: [] }
+      登录者: "42"
+      输入: { sku: "BEAN-002", qty: 1 }
+      参考: { product: { sku: "BEAN-002", price: 900, active: false } }
+      错误: PRODUCT_INACTIVE
+      之后: 不变
+    - 说明: 价目表里没有 → 拒绝
+      之前: { lines: [] }
+      登录者: "42"
+      输入: { sku: "NONE-404", qty: 1 }
+      错误: PRODUCT_NOT_FOUND
+      之后: 不变
+    - 说明: 合并之后超过 99 → 拒绝
+      之前: { lines: [ { sku: "BEAN-001", qty: 98, unit_price: 1200 } ] }
+      登录者: "42"
+      输入: { sku: "BEAN-001", qty: 2 }
+      参考: { product: { sku: "BEAN-001", price: 1200, active: true } }
+      错误: QTY_LIMIT
+      之后: 不变
+    - 说明: 已经 20 行,新的 SKU → 拒绝
+      之前: { lines: [ { sku: "A-01", qty: 1, unit_price: 1 }, { sku: "A-02", qty: 1, unit_price: 1 }, { sku: "A-03", qty: 1, unit_price: 1 }, { sku: "A-04", qty: 1, unit_price: 1 }, { sku: "A-05", qty: 1, unit_price: 1 }, { sku: "A-06", qty: 1, unit_price: 1 }, { sku: "A-07", qty: 1, unit_price: 1 }, { sku: "A-08", qty: 1, unit_price: 1 }, { sku: "A-09", qty: 1, unit_price: 1 }, { sku: "A-10", qty: 1, unit_price: 1 }, { sku: "A-11", qty: 1, unit_price: 1 }, { sku: "A-12", qty: 1, unit_price: 1 }, { sku: "A-13", qty: 1, unit_price: 1 }, { sku: "A-14", qty: 1, unit_price: 1 }, { sku: "A-15", qty: 1, unit_price: 1 }, { sku: "A-16", qty: 1, unit_price: 1 }, { sku: "A-17", qty: 1, unit_price: 1 }, { sku: "A-18", qty: 1, unit_price: 1 }, { sku: "A-19", qty: 1, unit_price: 1 }, { sku: "A-20", qty: 1, unit_price: 1 } ] }
+      登录者: "42"
+      输入: { sku: "BEAN-001", qty: 1 }
+      参考: { product: { sku: "BEAN-001", price: 1200, active: true } }
+      错误: TOO_MANY_LINES
+      之后: 不变

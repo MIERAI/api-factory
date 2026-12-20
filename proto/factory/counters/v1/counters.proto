@@ -17,6 +17,9 @@ service CounterService {
   // 给自己的计数器加一个数(键 = 登录者;只能改自己的)
   rpc AddToMyCounter(AddToMyCounterRequest) returns (AddToMyCounterResponse);
 
+  // 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+  rpc CopyCounter(CopyCounterRequest) returns (CopyCounterResponse);
+
   // 读一个计数器(视图)
   rpc GetCounter(GetCounterRequest) returns (GetCounterResponse);
 
@@ -56,6 +59,36 @@ message AddToMyCounterRequest {
 
 // 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 message AddToMyCounterResponse {
+  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  int64 version = 1;
+  // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
+  string result = 2;
+  // 视图(JSON;类型 = 规则包的 counter 里的视图类型)
+  string view = 3;
+}
+
+// 消息 counter.copied v1 的 data(一个计数器复制了另一个计数器的值(CopyCounter))
+message CounterCopiedV1 {
+  // 计数器
+  string counter_id = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 32];
+  // 复制来源
+  string from_id = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 32];
+  // 复制之后的值
+  int64 value = 3 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000];
+}
+
+// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+message CopyCounterRequest {
+  // 请求编号(客户端生成的 UUID;同一个请求重发时不变: 处理过的请求返回第一次的响应,不再执行)
+  string request_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+  // 计数器
+  string counter_id = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 32];
+  // 复制来源的计数器
+  string from_id = 3 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 32];
+}
+
+// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+message CopyCounterResponse {
   // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)

@@ -42,6 +42,9 @@ const (
 	// CounterServiceAddToMyCounterProcedure is the fully-qualified name of the CounterService's
 	// AddToMyCounter RPC.
 	CounterServiceAddToMyCounterProcedure = "/factory.counters.v1.CounterService/AddToMyCounter"
+	// CounterServiceCopyCounterProcedure is the fully-qualified name of the CounterService's
+	// CopyCounter RPC.
+	CounterServiceCopyCounterProcedure = "/factory.counters.v1.CounterService/CopyCounter"
 	// CounterServiceGetCounterProcedure is the fully-qualified name of the CounterService's GetCounter
 	// RPC.
 	CounterServiceGetCounterProcedure = "/factory.counters.v1.CounterService/GetCounter"
@@ -56,6 +59,8 @@ type CounterServiceClient interface {
 	AddToCounter(context.Context, *connect.Request[v1.AddToCounterRequest]) (*connect.Response[v1.AddToCounterResponse], error)
 	// 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 	AddToMyCounter(context.Context, *connect.Request[v1.AddToMyCounterRequest]) (*connect.Response[v1.AddToMyCounterResponse], error)
+	// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+	CopyCounter(context.Context, *connect.Request[v1.CopyCounterRequest]) (*connect.Response[v1.CopyCounterResponse], error)
 	// 读一个计数器(视图)
 	GetCounter(context.Context, *connect.Request[v1.GetCounterRequest]) (*connect.Response[v1.GetCounterResponse], error)
 	// 掷一次骰子,把点数加到计数器上(随机由种子决定)。计数器不存在时报错
@@ -85,6 +90,12 @@ func NewCounterServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(counterServiceMethods.ByName("AddToMyCounter")),
 			connect.WithClientOptions(opts...),
 		),
+		copyCounter: connect.NewClient[v1.CopyCounterRequest, v1.CopyCounterResponse](
+			httpClient,
+			baseURL+CounterServiceCopyCounterProcedure,
+			connect.WithSchema(counterServiceMethods.ByName("CopyCounter")),
+			connect.WithClientOptions(opts...),
+		),
 		getCounter: connect.NewClient[v1.GetCounterRequest, v1.GetCounterResponse](
 			httpClient,
 			baseURL+CounterServiceGetCounterProcedure,
@@ -104,6 +115,7 @@ func NewCounterServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 type counterServiceClient struct {
 	addToCounter   *connect.Client[v1.AddToCounterRequest, v1.AddToCounterResponse]
 	addToMyCounter *connect.Client[v1.AddToMyCounterRequest, v1.AddToMyCounterResponse]
+	copyCounter    *connect.Client[v1.CopyCounterRequest, v1.CopyCounterResponse]
 	getCounter     *connect.Client[v1.GetCounterRequest, v1.GetCounterResponse]
 	rollCounter    *connect.Client[v1.RollCounterRequest, v1.RollCounterResponse]
 }
@@ -116,6 +128,11 @@ func (c *counterServiceClient) AddToCounter(ctx context.Context, req *connect.Re
 // AddToMyCounter calls factory.counters.v1.CounterService.AddToMyCounter.
 func (c *counterServiceClient) AddToMyCounter(ctx context.Context, req *connect.Request[v1.AddToMyCounterRequest]) (*connect.Response[v1.AddToMyCounterResponse], error) {
 	return c.addToMyCounter.CallUnary(ctx, req)
+}
+
+// CopyCounter calls factory.counters.v1.CounterService.CopyCounter.
+func (c *counterServiceClient) CopyCounter(ctx context.Context, req *connect.Request[v1.CopyCounterRequest]) (*connect.Response[v1.CopyCounterResponse], error) {
+	return c.copyCounter.CallUnary(ctx, req)
 }
 
 // GetCounter calls factory.counters.v1.CounterService.GetCounter.
@@ -134,6 +151,8 @@ type CounterServiceHandler interface {
 	AddToCounter(context.Context, *connect.Request[v1.AddToCounterRequest]) (*connect.Response[v1.AddToCounterResponse], error)
 	// 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 	AddToMyCounter(context.Context, *connect.Request[v1.AddToMyCounterRequest]) (*connect.Response[v1.AddToMyCounterResponse], error)
+	// 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+	CopyCounter(context.Context, *connect.Request[v1.CopyCounterRequest]) (*connect.Response[v1.CopyCounterResponse], error)
 	// 读一个计数器(视图)
 	GetCounter(context.Context, *connect.Request[v1.GetCounterRequest]) (*connect.Response[v1.GetCounterResponse], error)
 	// 掷一次骰子,把点数加到计数器上(随机由种子决定)。计数器不存在时报错
@@ -159,6 +178,12 @@ func NewCounterServiceHandler(svc CounterServiceHandler, opts ...connect.Handler
 		connect.WithSchema(counterServiceMethods.ByName("AddToMyCounter")),
 		connect.WithHandlerOptions(opts...),
 	)
+	counterServiceCopyCounterHandler := connect.NewUnaryHandler(
+		CounterServiceCopyCounterProcedure,
+		svc.CopyCounter,
+		connect.WithSchema(counterServiceMethods.ByName("CopyCounter")),
+		connect.WithHandlerOptions(opts...),
+	)
 	counterServiceGetCounterHandler := connect.NewUnaryHandler(
 		CounterServiceGetCounterProcedure,
 		svc.GetCounter,
@@ -177,6 +202,8 @@ func NewCounterServiceHandler(svc CounterServiceHandler, opts ...connect.Handler
 			counterServiceAddToCounterHandler.ServeHTTP(w, r)
 		case CounterServiceAddToMyCounterProcedure:
 			counterServiceAddToMyCounterHandler.ServeHTTP(w, r)
+		case CounterServiceCopyCounterProcedure:
+			counterServiceCopyCounterHandler.ServeHTTP(w, r)
 		case CounterServiceGetCounterProcedure:
 			counterServiceGetCounterHandler.ServeHTTP(w, r)
 		case CounterServiceRollCounterProcedure:
@@ -196,6 +223,10 @@ func (UnimplementedCounterServiceHandler) AddToCounter(context.Context, *connect
 
 func (UnimplementedCounterServiceHandler) AddToMyCounter(context.Context, *connect.Request[v1.AddToMyCounterRequest]) (*connect.Response[v1.AddToMyCounterResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.counters.v1.CounterService.AddToMyCounter is not implemented"))
+}
+
+func (UnimplementedCounterServiceHandler) CopyCounter(context.Context, *connect.Request[v1.CopyCounterRequest]) (*connect.Response[v1.CopyCounterResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.counters.v1.CounterService.CopyCounter is not implemented"))
 }
 
 func (UnimplementedCounterServiceHandler) GetCounter(context.Context, *connect.Request[v1.GetCounterRequest]) (*connect.Response[v1.GetCounterResponse], error) {

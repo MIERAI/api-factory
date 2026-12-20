@@ -707,6 +707,14 @@
     "cases": []
   },
   {
+    "id": "counters.copy-counter",
+    "method": "CopyCounter",
+    "summary": "把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建",
+    "path": "/factory.counters.v1.CounterService/CopyCounter",
+    "pattern": "aggregate_command",
+    "cases": []
+  },
+  {
     "id": "counters.get-counter",
     "method": "GetCounter",
     "summary": "读一个计数器(视图)",

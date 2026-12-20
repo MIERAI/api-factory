@@ -1,0 +1,11 @@
+# 聚合的声明(R7 §6.1)。状态是规则包 internal/rules/cart 里的普通 Go 结构体,存成 JSON。
+聚合:
+  carts:
+    说明: 一个顾客的购物车(行、最近一次结算的行)
+    键: { customer_id: { 类型: 文本 } }   # = 登录者
+    状态: cart.Cart
+    初始: cart.New
+    结构版本: 1
+    视图: cart.View
+    大小上限: 8KB
+    原因码: [ PRODUCT_NOT_FOUND, PRODUCT_INACTIVE, QTY_LIMIT, TOO_MANY_LINES, LINE_NOT_FOUND, EMPTY_CART, NOTHING_TO_RESTORE ]

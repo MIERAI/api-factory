@@ -110,8 +110,40 @@ type Aggregate struct {
 	Create bool   `yaml:"create,omitempty"` // 不存在时: 新建(命令)/ 用初始状态(读取);否则 NOT_FOUND
 	Func   string `yaml:"func,omitempty"`   // 命令的纯函数
 	View   string `yaml:"view,omitempty"`   // 视图函数(读取: 必须;命令: 响应里的「命令之后的视图」,空 = 不带)
+	// R7-2: Refs = 参考(§3.4,最多 4 个,按键读);Emits = 发出的消息类型(纯函数只能发这些;契约在 Pattern.Command.Contracts);
+	// Dedup = 聚合消息处理的去重字段(消息的字段;请求编号 = 它的 UUID 化)
+	Refs  []AggRef `yaml:"refs,omitempty"`
+	Emits []string `yaml:"emits,omitempty"`
+	Dedup string   `yaml:"dedup,omitempty"`
 	// Examples: 例子(之前 → 输入 → 结果 / 错误 + 之后)。纯函数的单元测试和经过服务器的验收都用它
 	Examples []AggExample `yaml:"examples,omitempty"`
+}
+
+// AggRef: 一个参考。Table(表: Columns = 主键 / 唯一键的列,Inputs = 对应的输入字段)或者 Aggregate(另一种聚合: Inputs[0] = 键的输入,
+// View = 它的视图函数)。Missing = 找不到时的原因码("" = 空: 纯函数收到 null)。
+type AggRef struct {
+	Name      string   `yaml:"name"`
+	Table     string   `yaml:"table,omitempty"`
+	Aggregate string   `yaml:"aggregate,omitempty"`
+	Columns   []string `yaml:"columns,omitempty"`
+	Inputs    []string `yaml:"inputs"`
+	View      string   `yaml:"view,omitempty"`
+	Missing   string   `yaml:"missing,omitempty"`
+	// 参考的聚合的声明(设计编译器填): 表 / 键的列 / 规则包 / 状态 / 结构版本
+	AggKeyColumn string `yaml:"agg_key_column,omitempty"`
+	AggPackage   string `yaml:"agg_package,omitempty"`
+	AggExternal  bool   `yaml:"agg_external,omitempty"`
+	AggState     string `yaml:"agg_state,omitempty"`
+	AggNew       string `yaml:"agg_new,omitempty"`
+	AggMigrate   string `yaml:"agg_migrate,omitempty"`
+	AggSchema    int    `yaml:"agg_schema,omitempty"`
+	AggMaxBytes  int    `yaml:"agg_max_bytes,omitempty"`
+}
+
+// AggEmitted: 例子里发出的一条消息(类型 + data,子集比较)。
+type AggEmitted struct {
+	Type string         `yaml:"type" json:"type"`
+	Data map[string]any `yaml:"data" json:"data"`
 }
 
 // AggExample: 聚合的一个例子。Before = nil: 聚合不存在。值是 JSON 的样子(状态 / 结果 = 规则包的类型序列化之后)。
@@ -127,6 +159,9 @@ type AggExample struct {
 	Error     string         `yaml:"error,omitempty"`  // 原因码 / NOT_FOUND
 	After     any            `yaml:"after,omitempty"`  // 完整比较(状态)
 	Unchanged bool           `yaml:"unchanged,omitempty"`
+	Refs      map[string]any `yaml:"refs,omitempty"`      // 参考的值(R7-2;没写的参考 = 找不到)
+	Emits     []AggEmitted   `yaml:"emits,omitempty"`     // 发出(R7-2)
+	EmitsSet  bool           `yaml:"emits_set,omitempty"` // 写了 发出(空 = 一条都没有);没写 = 不检查
 }
 
 // Command: 命令工厂的一个写操作(R3-1: 新建 / 按键更新 / 按键删除)。表 = datasource.table。

@@ -230,6 +230,21 @@ type Aggregate struct {
 	View     string       `json:"view,omitempty"`
 	Inputs   []string     `json:"inputs,omitempty"`
 	Examples []AggExample `json:"examples,omitempty"`
+	// R7-2: 参考、发出的类型(契约 = Command.Contracts)、聚合消息处理的去重字段(消息的字段)
+	Refs  []AggRef `json:"refs,omitempty"`
+	Emits []string `json:"emits,omitempty"`
+	Dedup string   `json:"dedup,omitempty"`
+}
+
+// AggRef: 一个参考(§3.4)。Table: Columns[i] = Inputs[i];Ref: 另一种聚合(Inputs[0] = 键,View = 它的视图函数)。
+type AggRef struct {
+	Name    string     `json:"name"`
+	Table   string     `json:"table,omitempty"`
+	Columns []string   `json:"columns,omitempty"`
+	Inputs  []string   `json:"inputs"`
+	View    string     `json:"view,omitempty"`
+	Missing string     `json:"missing,omitempty"`
+	Ref     *Aggregate `json:"ref,omitempty"` // 参考的聚合的声明(Name / KeyColumn / Package / State / New / Migrate / Schema / MaxBytes)
 }
 
 // AggExample: spec.AggExample 的 IR(值 = JSON 的样子)。
@@ -245,6 +260,16 @@ type AggExample struct {
 	Error     string         `json:"error,omitempty"`
 	After     any            `json:"after,omitempty"`
 	Unchanged bool           `json:"unchanged,omitempty"`
+	Refs      map[string]any `json:"refs,omitempty"`
+	Emits     []AggEmitted   `json:"emits,omitempty"`
+	// EmitsSet: 例子写了 发出(空 = 一条都没有);没写 = 不检查
+	EmitsSet bool `json:"emits_set,omitempty"`
+}
+
+// AggEmitted: 例子里发出的一条消息。
+type AggEmitted struct {
+	Type string         `json:"type"`
+	Data map[string]any `json:"data"`
 }
 
 // IsMachine: 状态机(R5)。
@@ -358,6 +383,8 @@ type Contract struct {
 	Version int     `json:"version"`
 	Subject string  `json:"subject"` // envelope.subject = data 的这个字段
 	Message Message `json:"message"`
+	// Required: 契约的必填字段(data 的 proto 消息不标 required;聚合的事件检查用,R7-2)
+	Required []string `json:"required,omitempty"`
 }
 
 // CommandEmit: 发出的一条消息: 契约 Type + data 的字段 ← 表达式。

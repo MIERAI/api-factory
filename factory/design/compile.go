@@ -398,7 +398,7 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 		s, err := c.compileMachine(a)
 		return s, "", err
 	}
-	if a.Kind == "aggregate_command" || a.Kind == "aggregate_view" { // 聚合(R7): aggregate.go
+	if strings.HasPrefix(a.Kind, "aggregate_") { // 聚合(R7): aggregate.go
 		return c.compileAggregate(a)
 	}
 	e := &errs{file: a.Path}

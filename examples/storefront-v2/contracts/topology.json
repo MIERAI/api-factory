@@ -15,6 +15,23 @@
   },
   "queues": [
     {
+      "name": "cart.order.cancelled",
+      "service": "cart",
+      "bindings": [
+        {
+          "kind": "event",
+          "type": "order.cancelled",
+          "exchange": "factory.events"
+        }
+      ],
+      "retry_queues": [
+        "cart.order.cancelled.retry.1",
+        "cart.order.cancelled.retry.2",
+        "cart.order.cancelled.retry.3"
+      ],
+      "dlq": "cart.order.cancelled.dlq"
+    },
+    {
       "name": "inventory.catalog.product_created",
       "service": "inventory",
       "bindings": [
@@ -238,6 +255,17 @@
   ],
   "messages": [
     {
+      "type": "cart.checked_out",
+      "kind": "event",
+      "version": 1,
+      "owner": "cart",
+      "producers": [
+        "cart"
+      ],
+      "consumers": [],
+      "external": true
+    },
+    {
       "type": "catalog.product_created",
       "kind": "event",
       "version": 1,
@@ -342,6 +370,7 @@
         "order"
       ],
       "consumers": [
+        "cart",
         "notification"
       ]
     },

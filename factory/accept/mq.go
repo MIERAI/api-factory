@@ -42,7 +42,7 @@ type mqEnv struct {
 
 func runMQ(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API, s *spec.Spec) []Result {
 	amqpURL := os.Getenv(MQEnv)
-	if amqpURL == "" || api.Command == nil || (!api.Command.IsHandler() && len(api.Command.Emits) == 0) {
+	if amqpURL == "" || api.Command == nil || api.Command.IsAggregate() || (!api.Command.IsHandler() && len(api.Command.Emits) == 0) { // 聚合(R7-2): 进程内的 outbox 比较(aggregate.go)
 		return nil
 	}
 	fail := func(c, f string, a ...any) []Result {

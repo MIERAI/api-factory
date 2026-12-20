@@ -61,6 +61,10 @@ type aggEnv struct {
 	seq  int        // 新的键 / 请求编号的序号
 	val  *validator // 请求的规则(变体的输入只用合法的)
 
+	msg        *msgEnv        // 有发出 / 聚合消息处理: outbox 和投递(R7-2)
+	skipOutbox bool           // 并发测试: outbox 最后一起数
+	lastEx     *ir.AggExample // exampleReq 的例子(loadBefore 给它的同一种聚合的参考放一份)
+
 	rows map[string]*aggRow
 	sent map[string]aggSent // 键 + "\x00" + 请求编号
 	ops  int                // 操作记录的行数
@@ -81,7 +85,25 @@ func runAggregate(ctx context.Context, d *dbs, url string, api *ir.API, s *spec.
 		return nil, err
 	}
 	e.val = &validator{md: md.Input()}
+	if e.emitsOn() {
+		e.msg = newMsgEnv(ctx, d, url, api)
+		if e.x.Kind == "message" {
+			e.base = e.msg.base
+		}
+	}
 	var out []Result
+	if e.x.Kind == "message" { // 聚合消息处理: 例子(纯函数 + 投递)+ 故障注入
+		for _, ex := range e.x.Examples {
+			ok, detail := e.pureExample(ex)
+			if ok {
+				ok, detail = e.messageExample(ex)
+			}
+			out = append(out, Result{Spec: s.ID(), Case: ex.Name, Passed: ok, Detail: detail})
+		}
+		p := e.messageFaults()
+		out = append(out, diffResult(Result{Spec: s.ID(), Suite: "diff", Case: "聚合消息处理 故障注入", Passed: len(p) == 0, Detail: strings.Join(p, "; ")}))
+		return out, nil
+	}
 	for i, ex := range e.x.Examples {
 		ok, detail := e.example(ex, i)
 		out = append(out, Result{Spec: s.ID(), Case: ex.Name, Passed: ok, Detail: detail})
@@ -126,6 +148,9 @@ func (e *aggEnv) reset() error {
 		}
 	}
 	e.rows, e.sent, e.ops, e.reqs = map[string]*aggRow{}, map[string]aggSent{}, 0, 0
+	if e.msg != nil {
+		return e.msg.reset()
+	}
 	return nil
 }
 
@@ -214,6 +239,11 @@ func (e *aggEnv) compare() []string {
 	}
 	if st.reqs != e.reqs {
 		p = append(p, fmt.Sprintf("请求编号 %d 行, 模型 %d 行", st.reqs, e.reqs))
+	}
+	if e.msg != nil && !e.skipOutbox { // 模型没有预测的 outbox 的行
+		if rows, err := e.outboxNew(); err != nil || len(rows) > 0 {
+			p = append(p, fmt.Sprintf("outbox 多了 %d 行(%v)", len(rows), err))
+		}
 	}
 	return p
 }
@@ -319,10 +349,17 @@ func normalizeNumber(f *ir.Field, v any) any {
 	return v
 }
 
-// apply: 测试入口(同一个纯函数)。
+// apply: 测试入口(同一个纯函数)。参考的值 = 现在的数据库按键读(refsOf)。
 func (e *aggEnv) apply(state json.RawMessage, schema int, input string, r aggReq) (aggexec.ApplyResult, error) {
+	refs, err := e.refsOf(r)
+	if err != nil {
+		return aggexec.ApplyResult{}, err
+	}
+	return e.applyReq(aggexec.ApplyRequest{API: e.api.Method, State: state, Schema: schema, Input: json.RawMessage(input), Now: r.now, Seed: r.seed, Actor: r.actor, Refs: refs})
+}
+
+func (e *aggEnv) applyReq(ar aggexec.ApplyRequest) (aggexec.ApplyResult, error) {
 	var res aggexec.ApplyResult
-	ar := aggexec.ApplyRequest{API: e.api.Method, State: state, Schema: schema, Input: json.RawMessage(input), Now: r.now, Seed: r.seed, Actor: r.actor}
 	b, _ := json.Marshal(ar)
 	resp, err := http.Post(e.base+aggexec.TestPath, "application/json", bytes.NewReader(b))
 	if err != nil {
@@ -346,7 +383,8 @@ type aggOutcome struct {
 	view    string
 	replay  *reply // replayed: 第一次的响应
 	newRow  *aggRow
-	record  bool // 记请求编号
+	record  bool       // 记请求编号
+	events  []aggEvent // 成功时 outbox 新增的行(R7-2)
 }
 
 // predict: 外壳的规则(docs/design/r7-aggregates.md §3.2 / §3.5;锁之后查请求编号)。
@@ -376,7 +414,7 @@ func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 		return aggOutcome{}, err
 	}
 	switch {
-	case res.Internal != "" || len(res.Events) > 0: // R7-1: 事件还不支持 → INTERNAL
+	case res.Internal != "": // 规则的 bug(包括没声明的事件 / 违反契约的事件)
 		return aggOutcome{kind: "internal", code: "INTERNAL"}, nil
 	case res.Reject != nil:
 		return aggOutcome{kind: "rejected", code: "FAILED_PRECONDITION", reason: res.Reject.Reason, record: true}, nil
@@ -385,6 +423,11 @@ func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 	}
 	o := aggOutcome{kind: "updated", code: "OK", version: version + 1, result: string(res.Result), view: string(res.View), record: true,
 		newRow: &aggRow{state: res.State, version: version + 1, schema: e.x.Schema}}
+	if len(res.Events) > 0 {
+		if err := json.Unmarshal(res.Events, &o.events); err != nil {
+			return aggOutcome{}, err
+		}
+	}
 	if row == nil {
 		o.kind = "created"
 	}
@@ -417,6 +460,9 @@ func (e *aggEnv) check(r aggReq, o aggOutcome, got reply) []string {
 		if v := fmt.Sprint(orEmpty(got.got["view"])); v != o.view {
 			p = append(p, fmt.Sprintf("view %s, 模型 %s", v, o.view))
 		}
+	}
+	if e.msg != nil && !e.skipOutbox {
+		p = append(p, e.checkEvents(o.events)...)
 	}
 	if len(p) > 0 {
 		return p
@@ -479,6 +525,7 @@ func jsonOf(v any) json.RawMessage {
 func (e *aggEnv) exampleReq(ex ir.AggExample) aggReq {
 	now, _ := time.Parse(time.RFC3339Nano, ex.Now)
 	r := aggReq{key: e.exampleKey(ex), rid: e.newRID(), req: ex.Request, now: now, seed: ex.Seed, actor: ex.Actor}
+	e.lastEx = &ex
 	return r
 }
 
@@ -487,20 +534,31 @@ func (e *aggEnv) loadBefore(key string, before any) error {
 	if err := e.reset(); err != nil {
 		return err
 	}
-	if before == nil {
-		return nil
+	if before != nil {
+		st := jsonOf(before)
+		if err := e.put(key, st, 1, e.x.Schema); err != nil {
+			return err
+		}
+		e.rows[key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 	}
-	st := jsonOf(before)
-	if err := e.put(key, st, 1, e.x.Schema); err != nil {
-		return err
-	}
-	e.rows[key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
-	return nil
+	return e.ensureAggRefRows(key)
 }
 
 func (e *aggEnv) example(ex ir.AggExample, i int) (bool, string) {
+	if ok, detail := e.pureExample(ex); !ok || e.hasAggRefValue(ex) {
+		if ok {
+			detail = "只验证了纯函数(参考了另一份聚合的视图: 从视图造不出状态)"
+		}
+		return ok, detail
+	}
 	r := e.exampleReq(ex)
 	if err := e.loadBefore(r.key, ex.Before); err != nil {
+		return false, err.Error()
+	}
+	if err := e.clearRefTables(); err != nil {
+		return false, err.Error()
+	}
+	if err := e.putRefRows(ex.Refs); err != nil {
 		return false, err.Error()
 	}
 	got := e.send(r)
@@ -535,6 +593,7 @@ func (e *aggEnv) example(ex ir.AggExample, i int) (bool, string) {
 	}
 	sub("结果", ex.Result, got.got["result"])
 	sub("视图", ex.View, got.got["view"])
+	p = append(p, e.exampleEvents(ex)...)
 	st, err := e.read()
 	if err != nil {
 		return false, err.Error()
@@ -645,7 +704,7 @@ func (e *aggEnv) exampleInputs() []map[string]any {
 				n, _ := strconv.ParseInt(fmt.Sprint(v), 10, 64)
 				variants = []any{n + 1, n - 1}
 			case "string":
-				variants = []any{fmt.Sprint(v) + "x"}
+				variants = []any{fmt.Sprint(v) + "x", fmt.Sprint(v) + "X", fmt.Sprint(v) + "9"} // 格式(代码 / 小写 …)不合法的变体会被过滤掉
 			}
 			for _, nv := range variants {
 				req := map[string]any{}
@@ -690,6 +749,9 @@ func (e *aggEnv) initial() ([]string, error) {
 		return nil, err
 	}
 	var keys []string
+	if err := e.allRefRows(); err != nil {
+		return nil, err
+	}
 	for _, ex := range e.x.Examples {
 		if ex.Before == nil {
 			continue
@@ -747,7 +809,7 @@ func (e *aggEnv) diff() []string {
 			r.key = keys[e.rnd.Intn(len(keys))]
 		}
 		keys = append(keys, r.key)
-		r.req = e.withKey(r.req, r.key)
+		r.req = e.refInputVariant(e.withKey(r.req, r.key))
 		corrupt := ""
 		switch q := e.rnd.Intn(100); {
 		case q < 15 && len(sentList) > 0: // 重发
@@ -870,10 +932,22 @@ func sortedRows(m map[string]*aggRow) []string {
 
 // coverage: §3.5 的结果都出现了(例子里出现过的拒绝 / 大小上限也要出现)。
 func (e *aggEnv) coverage(counts map[string]int) []string {
-	need := []string{"updated", "replayed", "reused", "internal"}
-	if e.x.Create {
+	need := []string{"updated", "replayed", "internal"}
+	inputs := map[string]bool{}
+	for _, in := range e.exampleInputs() {
+		inputs[e.input(e.withKey(in, ""))] = true
+	}
+	if len(inputs) > 1 { // 只有一种输入(例: 没有输入的命令): 同一个编号不可能带不同的输入
+		need = append(need, "reused")
+	}
+	creates := false // 例子里有「不存在 → 新建」才要求 created(有的规则对空的状态总是拒绝: 例 结算空的购物车)
+	for _, ex := range e.x.Examples {
+		creates = creates || (ex.Before == nil && ex.Error == "")
+	}
+	switch {
+	case e.x.Create && creates:
 		need = append(need, "created")
-	} else {
+	case !e.x.Create:
 		need = append(need, "not_found")
 	}
 	for _, ex := range e.x.Examples {
@@ -997,6 +1071,9 @@ func (e *aggEnv) viewDiff() []string {
 // faults: 成功的例子、拒绝的例子各一个: 第 k 个写之后失败 → INTERNAL、什么都没变;同一个编号再发 → 正常执行。
 func (e *aggEnv) faults() []namedProblems {
 	var out []namedProblems
+	if err := e.allRefRows(); err != nil {
+		return []namedProblems{{"故障注入", []string{err.Error()}}}
+	}
 	picked := map[string]bool{}
 	for _, ex := range e.x.Examples {
 		kind := "成功"
@@ -1066,11 +1143,42 @@ func (e *aggEnv) concurrency() []namedProblems {
 	if ex == nil {
 		return []namedProblems{{"聚合 并发", []string{"没有成功的例子(并发测试要用一个)"}}}
 	}
+	e.skipOutbox = true // 同时的请求: outbox 的行按提交的顺序,最后一起数
+	defer func() { e.skipOutbox = false }()
+	if err := e.allRefRows(); err != nil {
+		return []namedProblems{{"聚合 并发", []string{err.Error()}}}
+	}
 	return []namedProblems{
-		{"聚合 并发: 同一个请求编号 8 个同时", e.sameRID(*ex)},
+		{"聚合 并发: 同一个请求编号 8 个同时", e.withOutboxCount(func() []string { return e.sameRID(*ex) }, 1)},
 		{"聚合 并发: 同一个键 16 个编号同时(可串行化)", e.sameKey(*ex)},
 		{"聚合 并发: 一个键锁着时别的键不等", e.isolation(*ex)},
 	}
+}
+
+// withOutboxCount: 并发测试之后 outbox 的行数 = 成功的请求数 × 例子的事件数(sameRID: 只执行一次)。
+func (e *aggEnv) withOutboxCount(f func() []string, runs int) []string {
+	p := f()
+	if e.msg == nil || len(p) > 0 {
+		return p
+	}
+	var n int
+	if err := e.conn.QueryRow(e.ctx, "SELECT count(*) FROM factory_outbox").Scan(&n); err != nil {
+		return []string{err.Error()}
+	}
+	var want int
+	for _, ex := range e.x.Examples {
+		if ex.Error == "" {
+			want = len(ex.Emits) * runs
+			if !ex.EmitsSet {
+				return p
+			}
+			break
+		}
+	}
+	if n != want {
+		p = append(p, fmt.Sprintf("outbox %d 行, 想要 %d(同一个请求只发一次)", n, want))
+	}
+	return p
 }
 
 func parallel(n int, f func(i int) reply) []reply {
@@ -1192,17 +1300,19 @@ func (e *aggEnv) isolation(ex ir.AggExample) []string {
 		}
 		a.rid = e.newRID()
 	}
-	// 别的键(不能新建时先放一份;在锁的事务之外写: 服务器要看得见)
+	// 别的键(先放一份;在锁的事务之外写: 服务器要看得见)
 	b := a
 	b.key, b.rid = e.newKey(), e.newRID()
 	if e.x.Key == "$actor" {
 		b.actor = b.key
 	}
 	b.req = e.withKey(a.req, b.key)
-	if !e.x.Create {
-		if err := e.put(b.key, e.rows[a.key].state, 1, e.x.Schema); err != nil {
-			return []string{err.Error()}
-		}
+	st, err := e.read()
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if err := e.put(b.key, st.rows[a.key].state, 1, e.x.Schema); err != nil { // 别的键也放一份(有的规则对空的状态总是拒绝)
+		return []string{err.Error()}
 	}
 	tx, err := e.conn.Begin(e.ctx)
 	if err != nil {

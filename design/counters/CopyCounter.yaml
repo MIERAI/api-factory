@@ -1,0 +1,65 @@
+API: CopyCounter
+说明: 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
+背景: 聚合命令的中立样例(R7-2)——参考另一份聚合(按键读它的视图,不加锁)、发出事件(和写回同一个事务进 outbox)
+负责人: platform-team
+风险: 低
+
+种类: 聚合命令
+聚合: counters
+键: 输入.counter_id
+不存在时: 新建
+函数: counter.Copy
+
+输入:
+  counter_id: { 类型: 文本, 必填: 是, 长度: 1~32, 说明: 计数器 }
+  from_id:    { 类型: 文本, 必填: 是, 长度: 1~32, 说明: 复制来源的计数器 }
+
+参考:
+  source: { 聚合: counters, 键: 输入.from_id, 视图: counter.View, 找不到时: 报错 SOURCE_NOT_FOUND }
+
+发出: [ counter.copied ]
+
+业务规则:
+  - 情况: 来源的计数器不存在
+    结果: 拒绝(SOURCE_NOT_FOUND),什么都不变、不发出
+  - 情况: 来源就是自己
+    结果: 拒绝(SAME_COUNTER),什么都不变、不发出
+  - 情况: 来源的值超过上限(1000)
+    结果: 拒绝(LIMIT_REACHED),和加减一样
+  - 情况: 计数器和来源都还不存在、来源就是自己
+    结果: 来源不存在优先(SOURCE_NOT_FOUND)
+  - 情况: 其他
+    结果: 值 = 来源的值,修改次数加 1,备注不变;发出 counter.copied(计数器、来源、复制之后的值)
+
+例子:
+  现在: "2026-12-20 10:00"
+  用例:
+    - 说明: 不存在 → 新建,复制来源的值,发出
+      之前: 不存在
+      输入: { counter_id: c1, from_id: c2 }
+      参考: { source: { value: 7, notes: 2 } }
+      结果: { value: 7, from: c2 }
+      之后: { value: 7, adds: 1 }
+      发出:
+        - counter.copied: { counter_id: c1, from_id: c2, value: "7" }
+    - 说明: 已有的计数器 → 值换成来源的,备注留着
+      之前: { value: 5, adds: 3, notes: [a] }
+      输入: { counter_id: c1, from_id: c2 }
+      参考: { source: { value: 0, notes: 0 } }
+      结果: { value: 0 }
+      之后: { value: 0, adds: 4, notes: [a] }
+      发出:
+        - counter.copied: { counter_id: c1, from_id: c2, value: "0" }
+    - 说明: 来源不存在 → 拒绝,不变,不发出
+      之前: { value: 5, adds: 3 }
+      输入: { counter_id: c1, from_id: nobody }
+      错误: SOURCE_NOT_FOUND
+      之后: 不变
+      发出: []
+    - 说明: 来源就是自己 → 拒绝
+      之前: { value: 5, adds: 3 }
+      输入: { counter_id: c1, from_id: c1 }
+      参考: { source: { value: 5, notes: 0 } }
+      错误: SAME_COUNTER
+      之后: 不变
+      发出: []

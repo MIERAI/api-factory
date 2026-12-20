@@ -19,7 +19,7 @@ func TestAggregateGate(t *testing.T) {
 		{"apifactory/internal/rules/counter", nil},
 	}
 	for _, c := range cases {
-		probs, err := aggCheck([]string{c.pkg}, map[string]map[string]bool{c.pkg: {"DECLARED": true, "LIMIT_REACHED": true, "BELOW_ZERO": true}})
+		probs, err := aggCheck([]string{c.pkg}, map[string]map[string]bool{c.pkg: {"DECLARED": true, "LIMIT_REACHED": true, "BELOW_ZERO": true, "SOURCE_NOT_FOUND": true, "SAME_COUNTER": true}})
 		if err != nil {
 			t.Fatal(err)
 		}

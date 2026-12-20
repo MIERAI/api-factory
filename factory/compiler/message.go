@@ -83,6 +83,11 @@ func messagingIR(s *spec.Spec, api *ir.API, cat *catalog, md protoreflect.Method
 			return fmt.Errorf("contract %s: proto message %s not found", ct.Type, ct.Proto)
 		}
 		ic := ir.Contract{Type: ct.Type, Kind: ct.Kind, Version: ct.Version, Subject: ct.Subject, Message: convMessage(m, 0)}
+		for _, f := range ct.Fields {
+			if f.Required {
+				ic.Required = append(ic.Required, f.Name)
+			}
+		}
 		if c.Receive != nil && ct.Type == c.Receive.Type && ct.Proto == string(md.Input().Name()) {
 			cp := ic
 			cmd.Receive = &cp

@@ -239,10 +239,11 @@ func servicesFrom(plan *ir.Plan) []service {
 			if len(a.Command.Unmets()) > 0 {
 				unmets[a.ProtoPackage+"."+a.Service] = true
 			}
-			if len(a.Command.Emits) > 0 || a.Command.IsHandler() {
+			aggHandler := a.Command.IsAggregate() && a.Command.Receive != nil // 聚合消息处理(R7-2)
+			if len(a.Command.Emits) > 0 || a.Command.IsHandler() || aggHandler {
 				messages[a.ProtoPackage] = true
 			}
-			if a.Command.IsHandler() {
+			if a.Command.IsHandler() || aggHandler {
 				handlerSvc[a.ProtoPackage+"."+a.Service] = true
 				r := a.Command.Receive
 				kind := "message.Event"

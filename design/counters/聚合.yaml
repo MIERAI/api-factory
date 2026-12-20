@@ -8,4 +8,4 @@
     结构版本: 1
     视图: counter.View
     大小上限: 1KB                       # 备注多了会超过 → STATE_TOO_LARGE
-    原因码: [ LIMIT_REACHED, BELOW_ZERO ]
+    原因码: [ LIMIT_REACHED, BELOW_ZERO, SOURCE_NOT_FOUND, SAME_COUNTER ]

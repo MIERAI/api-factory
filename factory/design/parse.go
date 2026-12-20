@@ -641,7 +641,7 @@ func loadAPI(path string) (*API, error) {
 		}
 		a.Outputs = append(a.Outputs, o)
 	}
-	aggregate := a.Kind == "aggregate_command" || a.Kind == "aggregate_view"
+	aggregate := strings.HasPrefix(a.Kind, "aggregate_")
 	if len(a.Outputs) == 0 && a.Kind != "message" && a.Kind != "machine" && !aggregate { // 消息处理器 / 状态机没有响应;聚合: version + 结果 / 视图
 		e.add(root.Line, "缺少 输出")
 	}
