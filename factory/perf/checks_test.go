@@ -17,6 +17,7 @@ func TestParseCheck(t *testing.T) {
 		{def: "CHECK ((weight > (0)::numeric))", col: "weight", lo: ">0"},
 		{def: "CHECK ((amount >= (0)::numeric))", col: "amount", lo: ">=0"},
 		{def: "CHECK (((revision >= 1) AND (revision <= 1000)))", col: "revision", lo: ">=1", hi: "<=1000"},
+		{def: "CHECK (((lat_e6 >= '-90000000'::integer) AND (lat_e6 <= 90000000)))", col: "lat_e6", lo: ">=-90000000", hi: "<=90000000"},
 		{def: "CHECK (((length(title) >= 1) AND (length(title) <= 100)))", col: "title", minLen: 1, maxLen: 100},
 		{def: "CHECK ((char_length(sku) <= 32))", col: "sku", maxLen: 32},
 		{def: "CHECK ((account_id ~ '^[A-Z0-9-]{3,32}$'::text))", col: "account_id", regex: "^[A-Z0-9-]{3,32}$"},

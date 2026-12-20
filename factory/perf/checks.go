@@ -31,7 +31,7 @@ type bound struct {
 
 var (
 	cmpRe    = regexp.MustCompile(`^(\w+|(?:char_)?length\((\w+)\)) (>=|<=|>|<|<>|=) (.+)$`)
-	numRe    = regexp.MustCompile(`^\(?(-?\d+(?:\.\d+)?)\)?(?:::[\w ]+)?$`)
+	numRe    = regexp.MustCompile(`^\(?'?(-?\d+(?:\.\d+)?)'?\)?(?:::[\w ]+)?$`) // 负数的字面量 PG 写成 '-1'::integer
 	emptyRe  = regexp.MustCompile(`^''(?:::[\w ]+)?$`)
 	regexRe  = regexp.MustCompile(`^(\w+) ~ '((?:[^']|'')*)'(?:::text)?$`)
 	colNeRe  = regexp.MustCompile(`^([a-z_]\w*) <> ([a-z_]\w*)$`)
