@@ -31,17 +31,17 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := orderhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := orderv1connect.NewOrderServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: orderhandler.Access})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.inventory.reserved", Handler: h.OrderSagaOnInventoryReserved, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryReserved", Legacy: "order.inventory.reserved", Handler: h.OrderSagaOnInventoryReserved, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.reserved", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.inventory.reservation_failed", Handler: h.OrderSagaOnInventoryReservationFailed, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryReservationFailed", Legacy: "order.inventory.reservation_failed", Handler: h.OrderSagaOnInventoryReservationFailed, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.reservation_failed", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.payment.succeeded", Handler: h.OrderSagaOnPaymentSucceeded, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnPaymentSucceeded", Legacy: "order.payment.succeeded", Handler: h.OrderSagaOnPaymentSucceeded, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "payment.succeeded", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.payment.failed", Handler: h.OrderSagaOnPaymentFailed, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnPaymentFailed", Legacy: "order.payment.failed", Handler: h.OrderSagaOnPaymentFailed, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "payment.failed", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.inventory.committed", Handler: h.OrderSagaOnInventoryCommitted, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryCommitted", Legacy: "order.inventory.committed", Handler: h.OrderSagaOnInventoryCommitted, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.committed", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "order.inventory.released", Handler: h.OrderSagaOnInventoryReleased, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryReleased", Legacy: "order.inventory.released", Handler: h.OrderSagaOnInventoryReleased, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.released", Versions: []int{1}}}})
 		scanners = append(scanners, &sm.Scanner{Machine: "OrderSaga", Exec: tx, Due: h.OrderSagaDue, Fire: h.OrderSagaFire, Stats: h.OrderSagaStats})
 	}
@@ -62,12 +62,12 @@ func messaging(deps server.Deps, consumers []*consume.Consumer, scanners []*sm.S
 		return test
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "order.inventory.reserved", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.reserved"}}},
-		{Name: "order.inventory.reservation_failed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.reservation_failed"}}},
-		{Name: "order.payment.succeeded", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "payment.succeeded"}}},
-		{Name: "order.payment.failed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "payment.failed"}}},
-		{Name: "order.inventory.committed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.committed"}}},
-		{Name: "order.inventory.released", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.released"}}},
+		{Name: "order.order.OrderSagaOnInventoryReserved", Replaces: "order.inventory.reserved", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.reserved"}}},
+		{Name: "order.order.OrderSagaOnInventoryReservationFailed", Replaces: "order.inventory.reservation_failed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.reservation_failed"}}},
+		{Name: "order.order.OrderSagaOnPaymentSucceeded", Replaces: "order.payment.succeeded", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "payment.succeeded"}}},
+		{Name: "order.order.OrderSagaOnPaymentFailed", Replaces: "order.payment.failed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "payment.failed"}}},
+		{Name: "order.order.OrderSagaOnInventoryCommitted", Replaces: "order.inventory.committed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.committed"}}},
+		{Name: "order.order.OrderSagaOnInventoryReleased", Replaces: "order.inventory.released", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "inventory.released"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -84,6 +84,18 @@ func messaging(deps server.Deps, consumers []*consume.Consumer, scanners []*sm.S
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "order.inventory.committed", To: []string{"order.order.OrderSagaOnInventoryCommitted"}},
+		{From: "order.inventory.released", To: []string{"order.order.OrderSagaOnInventoryReleased"}},
+		{From: "order.inventory.reservation_failed", To: []string{"order.order.OrderSagaOnInventoryReservationFailed"}},
+		{From: "order.inventory.reserved", To: []string{"order.order.OrderSagaOnInventoryReserved"}},
+		{From: "order.payment.failed", To: []string{"order.order.OrderSagaOnPaymentFailed"}},
+		{From: "order.payment.succeeded", To: []string{"order.order.OrderSagaOnPaymentSucceeded"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	for _, s := range scanners {
 		deps.Workers.Go("sm timeout "+s.Machine, func(ctx context.Context) error { return s.Run(ctx, deps.Pool) })

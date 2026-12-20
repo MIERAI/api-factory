@@ -29,10 +29,16 @@ const (
 
 // crashPoint: 这条消息的崩溃点(生产环境 / 重投 → "")。
 func (c *Consumer) crashPoint(d Delivery) string {
-	if !txn.TestFaultsEnabled() || d.Redelivered {
+	if !txn.TestFaultsEnabled() || d.Redelivered || !c.faultTarget(d) {
 		return ""
 	}
 	return message.HeaderString(d.Headers, message.HeaderCrash)
+}
+
+// faultTarget: 测试的故障注入对这个处理器生效(header x-factory-fault-handler 没有,或者 = 这个处理器的名字)。
+func (c *Consumer) faultTarget(d Delivery) bool {
+	h := message.HeaderString(d.Headers, message.HeaderFaultHandler)
+	return h == "" || h == c.Name
 }
 
 // exit: 崩溃(测试里换掉)。137 = 被 SIGKILL 杀掉的退出码。

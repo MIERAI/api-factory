@@ -30,7 +30,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := carthandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := cartv1connect.NewCartServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: carthandler.Access})
-		consumers = append(consumers, &consume.Consumer{Queue: "cart.order.cancelled", Handler: h.RestoreCancelledCart, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "cart.cart.RestoreCancelledCart", Legacy: "cart.order.cancelled", Handler: h.RestoreCancelledCart, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.cancelled", Versions: []int{1}}}})
 	}
 	// 聚合命令(R7): 纯函数和重放的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
@@ -50,7 +50,7 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 		return []server.Service{test}
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "cart.order.cancelled", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.cancelled"}}},
+		{Name: "cart.cart.RestoreCancelledCart", Replaces: "cart.order.cancelled", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.cancelled"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -67,6 +67,13 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "cart.order.cancelled", To: []string{"cart.cart.RestoreCancelledCart"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	return []server.Service{test}
 }

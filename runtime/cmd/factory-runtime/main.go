@@ -2,9 +2,9 @@
 //
 //	factory-runtime version                      the runtime's version (= the factory's it is paired with)
 //	AMQP_URL=amqp://…/prod factory-runtime topology apply --file contracts/topology.json [--timeout 2m]
-//	AMQP_URL=amqp://…/prod factory-runtime dlq list    --queue notification.order.confirmed [--limit 20]
-//	AMQP_URL=amqp://…/prod factory-runtime dlq requeue --queue notification.order.confirmed [--limit 20]
-//	AMQP_URL=amqp://…/prod factory-runtime dlq drop    --queue notification.order.confirmed [--limit 20]
+//	AMQP_URL=amqp://…/prod factory-runtime dlq list    --queue notification.notification.RecordOrderConfirmed [--limit 20]
+//	AMQP_URL=amqp://…/prod factory-runtime dlq requeue --queue notification.notification.RecordOrderConfirmed [--limit 20]
+//	AMQP_URL=amqp://…/prod factory-runtime dlq drop    --queue notification.notification.RecordOrderConfirmed [--limit 20]
 //
 // --queue 是主队列的名字(DLQ = <queue>.dlq)。requeue 保留原 id: 已经处理过的会被去重跳过。
 // topology apply: 平台在部署服务之前声明系统的全部队列(工厂生成的清单;G23)。RabbitMQ 连不上就重试到 --timeout。

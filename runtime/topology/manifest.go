@@ -13,18 +13,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
-
-	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/MIERAI/api-factory/runtime/broker"
 	"github.com/MIERAI/api-factory/runtime/message"
 )
 
 // ManifestVersion: 清单格式的版本(格式不兼容地改变时 + 1)。
-const ManifestVersion = 1
+// 2: 每个处理器一个队列(<项目>.<领域>.<处理器>)+ replaces(旧队列 <项目>.<类型>,apply 时解绑)
+const ManifestVersion = 2
 
 // Manifest: topology.json。Queues 是声明的对象;Messages 是说明(谁发、谁收;apply 不用)。
 type Manifest struct {
@@ -49,6 +47,7 @@ type ManifestQueue struct {
 	Bindings []ManifestBinding `json:"bindings"`
 	Retry    []string          `json:"retry_queues"`
 	DLQ      string            `json:"dlq"`
+	Replaces string            `json:"replaces,omitempty"` // 迁移: 取代的旧队列(apply 时从绑定上解绑,不删)
 }
 
 // ManifestBinding: 队列绑定的一种消息。Exchange 由 Kind 决定(写出来给人看)。
@@ -92,7 +91,7 @@ func kindOf(s string) (message.Kind, error) {
 // QueueOf: 一个队列的清单项(Spec 的 Queue + 消费它的服务)。
 func QueueOf(service string, q Queue, s Spec) (ManifestQueue, error) {
 	x := s.exchanges()
-	mq := ManifestQueue{Name: q.Name, Service: service, Bindings: []ManifestBinding{}, Retry: []string{}, DLQ: DLQ(q.Name)}
+	mq := ManifestQueue{Name: q.Name, Service: service, Bindings: []ManifestBinding{}, Retry: []string{}, DLQ: DLQ(q.Name), Replaces: q.Replaces}
 	for _, sub := range q.Subscriptions {
 		k, err := kindName(sub.Kind)
 		if err != nil {
@@ -134,7 +133,7 @@ func (m Manifest) Spec() (Spec, error) {
 			return Spec{}, fmt.Errorf("topology manifest: queue name %q empty or repeated", mq.Name)
 		}
 		seen[mq.Name] = true
-		q := Queue{Name: mq.Name}
+		q := Queue{Name: mq.Name, Replaces: mq.Replaces}
 		for _, b := range mq.Bindings {
 			k, err := kindOf(b.Kind)
 			if err != nil {
@@ -179,8 +178,10 @@ func Apply(ctx context.Context, conn *broker.Conn, m Manifest) error {
 		if err == nil {
 			derr := Declare(ch, s)
 			_ = ch.Close()
-			var ae *amqp.Error
-			if derr == nil || !errors.As(derr, &ae) || ae.Code != amqp.ChannelError {
+			if derr == nil {
+				derr = UnbindLegacy(ctx, conn, s)
+			}
+			if derr == nil || !retryable(derr) {
 				return derr
 			}
 			err = derr

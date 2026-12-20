@@ -363,7 +363,7 @@ type MachineTransition struct {
 	Emits []CommandEmit `json:"emits,omitempty"`
 }
 
-// MachineReceive: 一个收到的消息类型 = 一个处理器(方法 Method,队列 <服务>.<类型>)。KeyField = data 里实体的键(契约的主体);
+// MachineReceive: 一个收到的消息类型 = 一个处理器(方法 Method,队列 <项目>.<领域>.<Method>)。KeyField = data 里实体的键(契约的主体);
 // Late = 这个消息在这些状态里是迟到 / 重复(忽略)。
 type MachineReceive struct {
 	Type     string   `json:"type"`

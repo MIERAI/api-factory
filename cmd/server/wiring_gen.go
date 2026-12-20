@@ -54,11 +54,11 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := approvalshandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := approvalsv1connect.NewApprovalServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: approvalshandler.Access})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.review.approved", Handler: h.DocumentReviewOnReviewApproved, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.approvals.DocumentReviewOnReviewApproved", Legacy: "factory.review.approved", Handler: h.DocumentReviewOnReviewApproved, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "review.approved", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.review.rejected", Handler: h.DocumentReviewOnReviewRejected, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.approvals.DocumentReviewOnReviewRejected", Legacy: "factory.review.rejected", Handler: h.DocumentReviewOnReviewRejected, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "review.rejected", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.publish.done", Handler: h.DocumentReviewOnPublishDone, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.approvals.DocumentReviewOnPublishDone", Legacy: "factory.publish.done", Handler: h.DocumentReviewOnPublishDone, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "publish.done", Versions: []int{1}}}})
 		scanners = append(scanners, &sm.Scanner{Machine: "DocumentReview", Exec: tx, Due: h.DocumentReviewDue, Fire: h.DocumentReviewFire, Stats: h.DocumentReviewStats})
 	}
@@ -79,13 +79,13 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := ledgerhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := ledgerv1connect.NewLedgerServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: ledgerhandler.Access})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.debit", Handler: h.DebitAccounts, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.ledger.DebitAccounts", Legacy: "factory.account.debit", Handler: h.DebitAccounts, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.debit", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.opened", Handler: h.RecordAccountOpened, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.ledger.RecordAccountOpened", Handler: h.RecordAccountOpened, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.opened", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.reverse", Handler: h.ReverseDebits, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.ledger.ReverseDebits", Legacy: "factory.account.reverse", Handler: h.ReverseDebits, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.reverse", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.settle", Handler: h.SettleDebits, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.ledger.SettleDebits", Legacy: "factory.account.settle", Handler: h.SettleDebits, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.settle", Versions: []int{1}}}})
 	}
 	{
@@ -109,8 +109,11 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		out = append(out, server.Service{Path: path, Handler: h, Access: saleshandler.Access})
 	}
 	{
-		path, h := schedulesv1connect.NewScheduleServiceHandler(scheduleshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
-		out = append(out, server.Service{Path: path, Handler: h, Access: scheduleshandler.Access})
+		h := scheduleshandler.New(q, deps.Pager, deps.Shards, tx, ob)
+		path, hh := schedulesv1connect.NewScheduleServiceHandler(h, opts...)
+		out = append(out, server.Service{Path: path, Handler: hh, Access: scheduleshandler.Access})
+		consumers = append(consumers, &consume.Consumer{Queue: "factory.schedules.ScheduleAccountReport", Handler: h.ScheduleAccountReport, Exec: tx, Broker: deps.AMQP,
+			Accept: []consume.Accept{{Type: "account.opened", Versions: []int{1}}}})
 	}
 	{
 		path, h := shopv1connect.NewShopServiceHandler(shophandler.New(q, deps.Pager, deps.Shards), opts...)
@@ -137,13 +140,14 @@ func messaging(deps server.Deps, consumers []*consume.Consumer, scanners []*sm.S
 		return test
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "factory.review.approved", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "review.approved"}}},
-		{Name: "factory.review.rejected", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "review.rejected"}}},
-		{Name: "factory.publish.done", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "publish.done"}}},
-		{Name: "factory.account.debit", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.debit"}}},
-		{Name: "factory.account.opened", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "account.opened"}}},
-		{Name: "factory.account.reverse", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.reverse"}}},
-		{Name: "factory.account.settle", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.settle"}}},
+		{Name: "factory.approvals.DocumentReviewOnReviewApproved", Replaces: "factory.review.approved", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "review.approved"}}},
+		{Name: "factory.approvals.DocumentReviewOnReviewRejected", Replaces: "factory.review.rejected", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "review.rejected"}}},
+		{Name: "factory.approvals.DocumentReviewOnPublishDone", Replaces: "factory.publish.done", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "publish.done"}}},
+		{Name: "factory.ledger.DebitAccounts", Replaces: "factory.account.debit", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.debit"}}},
+		{Name: "factory.ledger.RecordAccountOpened", Replaces: "factory.account.opened", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "account.opened"}}},
+		{Name: "factory.ledger.ReverseDebits", Replaces: "factory.account.reverse", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.reverse"}}},
+		{Name: "factory.ledger.SettleDebits", Replaces: "factory.account.settle", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "account.settle"}}},
+		{Name: "factory.schedules.ScheduleAccountReport", Replaces: "factory.account.opened", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "account.opened"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -160,6 +164,19 @@ func messaging(deps server.Deps, consumers []*consume.Consumer, scanners []*sm.S
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "factory.account.debit", To: []string{"factory.ledger.DebitAccounts"}},
+		{From: "factory.account.opened", To: []string{"factory.ledger.RecordAccountOpened", "factory.schedules.ScheduleAccountReport"}},
+		{From: "factory.account.reverse", To: []string{"factory.ledger.ReverseDebits"}},
+		{From: "factory.account.settle", To: []string{"factory.ledger.SettleDebits"}},
+		{From: "factory.publish.done", To: []string{"factory.approvals.DocumentReviewOnPublishDone"}},
+		{From: "factory.review.approved", To: []string{"factory.approvals.DocumentReviewOnReviewApproved"}},
+		{From: "factory.review.rejected", To: []string{"factory.approvals.DocumentReviewOnReviewRejected"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	for _, s := range scanners {
 		deps.Workers.Go("sm timeout "+s.Machine, func(ctx context.Context) error { return s.Run(ctx, deps.Pool) })

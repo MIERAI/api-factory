@@ -183,6 +183,9 @@ const (
 	// 第 n+1 次正常处理。重试的副本保留 header,所以 x-factory-fail-after 会让每一次都失败(→ 用尽 → DLQ);
 	// 这个 header 用来验证"重试之后成功"的路径
 	HeaderFailAttempts = "x-factory-fail-attempts"
+	// HeaderFaultHandler: 测试用(FACTORY_TEST_FAULTS=1): 上面的故障注入(崩溃点 / fail-after / fail-attempts)只对这个处理器
+	// (去重的处理器名 = 它的队列名)生效;没有 = 对每个收到它的处理器都生效。同一条事件有几个订阅者时,验证故障只影响一方
+	HeaderFaultHandler = "x-factory-fault-handler"
 	HeaderNow          = "x-factory-now"
 )
 

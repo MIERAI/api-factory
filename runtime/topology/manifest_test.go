@@ -12,7 +12,8 @@ import (
 func TestManifestRoundTrip(t *testing.T) {
 	s := Spec{Retry: DefaultRetry, Queues: []Queue{
 		{Name: "inventory.inventory.reserve", Subscriptions: []Subscription{{Kind: message.Command, Type: "inventory.reserve"}}},
-		{Name: "order.inventory.reserved", Subscriptions: []Subscription{{Kind: message.Event, Type: "inventory.reserved"}}},
+		{Name: HandlerQueueName("order", "order", "OrderSagaOnInventoryReserved"), Replaces: QueueName("order", "inventory.reserved"),
+			Subscriptions: []Subscription{{Kind: message.Event, Type: "inventory.reserved"}}},
 	}}
 	m := Manifest{Version: ManifestVersion, Exchanges: DefaultExchanges, Retry: RetryOf(s.Retry)}
 	for i, svc := range []string{"inventory", "order"} {
@@ -22,7 +23,8 @@ func TestManifestRoundTrip(t *testing.T) {
 		}
 		m.Queues = append(m.Queues, q)
 	}
-	if m.Queues[0].DLQ != "inventory.inventory.reserve.dlq" || len(m.Queues[0].Retry) != 3 || m.Queues[1].Bindings[0].Exchange != "factory.events" {
+	if m.Queues[0].DLQ != "inventory.inventory.reserve.dlq" || len(m.Queues[0].Retry) != 3 || m.Queues[1].Bindings[0].Exchange != "factory.events" ||
+		m.Queues[1].Name != "order.order.OrderSagaOnInventoryReserved" || m.Queues[1].Replaces != "order.inventory.reserved" || m.Queues[0].Replaces != "" {
 		t.Fatalf("derived names: %+v", m.Queues)
 	}
 	b, err := json.Marshal(m)
@@ -52,7 +54,7 @@ func TestManifestRoundTrip(t *testing.T) {
 	if _, err := ParseManifest([]byte(`{"version":1,"surprise":true}`)); err == nil {
 		t.Fatal("unknown field accepted")
 	}
-	if _, err := (Manifest{Version: 2}).Spec(); err == nil {
+	if _, err := (Manifest{Version: ManifestVersion - 1, Retry: RetryOf(DefaultRetry)}).Spec(); err == nil || !strings.Contains(err.Error(), "version") {
 		t.Fatal("wrong version accepted")
 	}
 	bad := m

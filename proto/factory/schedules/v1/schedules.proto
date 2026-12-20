@@ -16,6 +16,26 @@ service ScheduleService {
   rpc UpdateJobSchedule(UpdateJobScheduleRequest) returns (UpdateJobScheduleResponse);
 }
 
+// 任务类型的定时设置。运维画面上查看和修改 的消息处理器(R4)。不是 HTTP 的服务(不挂载): 入口是 RabbitMQ 的队列,请求 = 收到的消息的 data
+service ScheduleMessageHandlerService {
+  // 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)(收到 account.opened v1;入口 = RabbitMQ 的队列,不是 HTTP)
+  rpc ScheduleAccountReport(ScheduleAccountReportRequest) returns (ScheduleAccountReportResponse);
+}
+
+// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)
+message ScheduleAccountReportRequest {
+  // 账户 id
+  string account_id = 1 [(buf.validate.field).string.pattern = "^[A-Z0-9-]+$", (buf.validate.field).string.min_len = 3, (buf.validate.field).string.max_len = 32];
+  // 开户金额
+  int64 balance = 2 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000000000];
+  // 开户时间
+  google.protobuf.Timestamp opened_at = 3 [(buf.validate.field).required = true];
+}
+
+// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)
+message ScheduleAccountReportResponse {
+}
+
 // 改一个任务类型的定时设置(执行的时刻、是否启用)。请求带读到的版本号,版本号不一致(别人先改过)时不改
 message UpdateJobScheduleRequest {
   // 任务类型

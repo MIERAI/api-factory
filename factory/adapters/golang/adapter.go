@@ -199,10 +199,18 @@ type accessInfo struct{ Method, Level string }
 
 var accessConst = map[string]string{"public": "Public", "signed_in": "SignedIn", "operator": "Operator"}
 
-// handlerInfo: 一个消息处理器(wiring 的消费循环 + 拓扑)。
+// handlerInfo: 一个消息处理器(wiring 的消费循环 + 拓扑)。Queue = <项目>.<领域>.<处理器>(每个处理器一个队列);
+// Replaces = 旧的队列名 <项目>.<类型>(迁移: 解绑、剩下的转过来);Legacy = 旧的去重名(项目里只有它收这种消息时 = Replaces)。
 type handlerInfo struct {
 	Method, Queue, Type, Kind string
 	Version                   int
+	Replaces, Legacy          string
+}
+
+// legacyDrain: 一个旧队列 → 取代它的新队列(wiring 的 consume.LegacyDrain)。
+type legacyDrain struct {
+	From string
+	To   []string
 }
 
 func serviceFor(services []service, pkg, name string) service {
@@ -225,23 +233,29 @@ func servicesFrom(plan *ir.Plan) []service {
 	handlers := map[string][]handlerInfo{}
 	machines := map[string][]string{}
 	access := map[string][]accessInfo{}
-	for _, a := range plan.APIs {
+	addHandlers := func(a *ir.API) {
+		for _, sub := range a.Subscriptions() {
+			kind := "message.Event"
+			if sub.Kind == "command" {
+				kind = "message.Command"
+			}
+			h := handlerInfo{Method: sub.Method, Queue: sub.Queue, Type: sub.Type, Kind: kind, Version: sub.Version, Replaces: sub.Legacy}
+			if len(plan.Subscribers(sub.Type)) == 1 { // 旧队列只有它在收: 旧名字的去重记录就是它的
+				h.Legacy = sub.Legacy
+			}
+			handlers[a.ProtoPackage] = append(handlers[a.ProtoPackage], h)
+		}
+	}
+	for i := range plan.APIs {
+		a := &plan.APIs[i]
 		if a.Access != "" {
 			access[a.ProtoPackage+"."+a.Service] = append(access[a.ProtoPackage+"."+a.Service], accessInfo{Method: a.Method, Level: accessConst[a.Access]})
 		}
 		if a.Command.IsMachine() && a.Command.Machine != nil {
-			m := a.Command.Machine
 			messages[a.ProtoPackage] = true
 			handlerSvc[a.ProtoPackage+"."+a.Service] = true
-			src := strings.Split(a.ProtoPackage, ".")[0]
-			for _, r := range m.Receives {
-				kind := "message.Event"
-				if r.Kind == "command" {
-					kind = "message.Command"
-				}
-				handlers[a.ProtoPackage] = append(handlers[a.ProtoPackage], handlerInfo{Method: r.Method, Queue: src + "." + r.Type, Type: r.Type, Kind: kind, Version: r.Version})
-			}
-			machines[a.ProtoPackage] = append(machines[a.ProtoPackage], m.Name)
+			addHandlers(a)
+			machines[a.ProtoPackage] = append(machines[a.ProtoPackage], a.Command.Machine.Name)
 			continue
 		}
 		if a.Command != nil {
@@ -255,13 +269,7 @@ func servicesFrom(plan *ir.Plan) []service {
 			}
 			if a.Command.IsHandler() || aggHandler {
 				handlerSvc[a.ProtoPackage+"."+a.Service] = true
-				r := a.Command.Receive
-				kind := "message.Event"
-				if r.Kind == "command" {
-					kind = "message.Command"
-				}
-				src := strings.Split(a.ProtoPackage, ".")[0]
-				handlers[a.ProtoPackage] = append(handlers[a.ProtoPackage], handlerInfo{Method: a.Method, Queue: src + "." + r.Type, Type: r.Type, Kind: kind, Version: r.Version})
+				addHandlers(a)
 				commands[a.ProtoPackage+"."+a.Service] = false
 			}
 		}
@@ -431,7 +439,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		out = append(out, server.Service{Path: path, Handler: hh, Access: {{.Domain}}handler.Access})
 {{- end}}
 {{- range .Handlers}}
-		consumers = append(consumers, &consume.Consumer{Queue: {{printf "%q" .Queue}}, Handler: h.{{.Method}}, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: {{printf "%q" .Queue}},{{if .Legacy}} Legacy: {{printf "%q" .Legacy}},{{end}} Handler: h.{{.Method}}, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{ {Type: {{printf "%q" .Type}}, Versions: []int{ {{.Version}} } } }})
 {{- end}}
 {{- range .Machines}}
@@ -486,7 +494,7 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 {{- end}}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
 {{- range .Services}}{{range .Handlers}}
-		{Name: {{printf "%q" .Queue}}, Subscriptions: []topology.Subscription{ {Kind: {{.Kind}}, Type: {{printf "%q" .Type}}} }},
+		{Name: {{printf "%q" .Queue}}, Replaces: {{printf "%q" .Replaces}}, Subscriptions: []topology.Subscription{ {Kind: {{.Kind}}, Type: {{printf "%q" .Type}}} }},
 {{- end}}{{end}}
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
@@ -504,6 +512,15 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+{{- range .Drains}}
+		{From: {{printf "%q" .From}}, To: []string{ {{range $i, $q := .To}}{{if $i}}, {{end}}{{printf "%q" $q}}{{end}} }},
+{{- end}}
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 {{- if .HasMachines}}
 	for _, s := range scanners {
@@ -526,7 +543,24 @@ func writeWiring(services []service, aggregates bool) error {
 		HasMachines bool
 		Aggregates  bool   // R7: 有聚合命令 / 聚合读取
 		Source      string // 服务名(proto 包名的前缀): envelope.source、队列名的前缀
+		Drains      []legacyDrain
 	}{Services: services, Aggregates: aggregates}
+	drains := map[string]*legacyDrain{}
+	for _, s := range services {
+		for _, h := range s.Handlers {
+			d := drains[h.Replaces]
+			if d == nil {
+				d = &legacyDrain{From: h.Replaces}
+				drains[h.Replaces] = d
+			}
+			d.To = append(d.To, h.Queue)
+		}
+	}
+	for _, d := range drains {
+		sort.Strings(d.To)
+		data.Drains = append(data.Drains, *d)
+	}
+	sort.Slice(data.Drains, func(i, j int) bool { return data.Drains[i].From < data.Drains[j].From })
 	for _, s := range services {
 		data.HasMachines = data.HasMachines || len(s.Machines) > 0
 		data.Commands = data.Commands || s.Commands

@@ -702,6 +702,17 @@ func (s *Spec) RPCParts() (RPCParts, error) {
 	return RPCParts{ProtoPackage: m[1], Service: m[2], Method: m[3]}, nil
 }
 
+// MachineHandlerMethod: 状态机收 typ 的处理器的方法名(<机器>On<类型的 Pascal 写法>,例 OrderSagaOnInventoryReserved)。
+// 队列名 <项目>.<领域>.<方法> 用它(生成的 wiring、系统的拓扑清单同一个规则)。
+func MachineHandlerMethod(machine, typ string) string {
+	var b strings.Builder
+	b.WriteString(machine + "On")
+	for _, p := range strings.FieldsFunc(typ, func(r rune) bool { return r == '.' || r == '_' }) {
+		b.WriteString(strings.ToUpper(p[:1]) + p[1:])
+	}
+	return b.String()
+}
+
 // Domain 返回 proto 包里去掉前缀和版本号后的领域名(factory.jobs.v1 → jobs)。
 func (p RPCParts) Domain() string {
 	segs := strings.Split(p.ProtoPackage, ".")

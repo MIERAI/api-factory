@@ -29,7 +29,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := paymenthandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := paymentv1connect.NewPaymentServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: paymenthandler.Access})
-		consumers = append(consumers, &consume.Consumer{Queue: "payment.payment.charge", Handler: h.ChargePayment, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "payment.payment.ChargePayment", Legacy: "payment.payment.charge", Handler: h.ChargePayment, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "payment.charge", Versions: []int{1}}}})
 	}
 	return append(out, messaging(deps, consumers)...)
@@ -45,7 +45,7 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 		return []server.Service{test}
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "payment.payment.charge", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "payment.charge"}}},
+		{Name: "payment.payment.ChargePayment", Replaces: "payment.payment.charge", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "payment.charge"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -62,6 +62,13 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "payment.payment.charge", To: []string{"payment.payment.ChargePayment"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	return []server.Service{test}
 }
