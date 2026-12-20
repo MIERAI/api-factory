@@ -1,0 +1,70 @@
+# ============================================================================
+# ResetUserSessions: 运营强制退出一个用户(更新多行 + 审计记录里记下作废了几个,同一个事务)
+# ============================================================================
+API: ResetUserSessions
+说明: 运营作废一个用户的全部有效会话,审计记录里记下作废了几个(0 个也记)
+背景: "按条件改多行的样例(docs/design/g13-multi-row-writes.md): 「属于谁」= 输入的用户;行数 写进后面的值"
+负责人: platform-team
+风险: 中
+访问: 运营
+
+种类: 组合命令
+
+输入:
+  user_id: { 类型: 文本, 必填: 是, 长度: 1~32, 说明: 用户编号 }
+  reason:  { 类型: 文本, 必填: 是, 长度: 1~200, 说明: 理由(工单号等) }
+
+操作:
+  - 退出:
+      更新多行: web_sessions
+      条件: "user_id = 输入.user_id 并且 revoked_at 为空"
+      设置: { revoked_at: 现在, revoke_reason: 2 }
+      上限: 100
+  - 审计:
+      新建: session_resets
+      值: { user_id: 输入.user_id, operator_id: 运营者, reason: 输入.reason, revoked: 退出.行数, reset_at: 现在 }
+
+输出:
+  revoked:  { 说明: 这次作废了几个会话, 来自: 退出.行数 }
+  audit_id: { 说明: 审计记录的编号, 来自: 审计.id }
+
+业务规则:
+  - 情况: 用户有有效会话
+    结果: 全部作废(原因 2),审计记录 revoked = 作废的个数
+  - 情况: 没有有效会话(包括没有这个用户)
+    结果: 不改会话;审计记录照样写(revoked = 0)
+  - 情况: 有效会话超过 100 个
+    结果: 前提不满足(TOO_MANY_ROWS),会话不改、审计记录也不写
+
+例子:
+  现在: "2026-12-20 10:00"
+  准备数据:
+    web_sessions:
+      - { session_id: S1, user_id: U1, created_at: "2026-12-01 09:00" }
+      - { session_id: S2, user_id: U1, created_at: "2026-12-02 09:00" }
+      - { session_id: S4, user_id: U2, created_at: "2026-12-01 09:00" }
+    session_resets:
+      - { id: 7, user_id: U3, operator_id: ops-a, reason: T-1, revoked: 1, reset_at: "2026-12-19 09:00" }
+  用例:
+    - 说明: 两个有效会话 → 作废,审计 revoked = 2
+      输入: { user_id: U1, reason: T-100 }
+      结果: { revoked: 2, audit_id: 8 }
+      之后:
+        web_sessions:
+          - { session_id: S1, revoked_at: "2026-12-20 10:00", revoke_reason: 2 }
+          - { session_id: S2, revoked_at: "2026-12-20 10:00", revoke_reason: 2 }
+          - { session_id: S4, revoked_at: 不设置 }
+        session_resets:
+          - { id: 7 }
+          - { id: 8, user_id: U1, operator_id: factory-test, reason: T-100, revoked: 2, reset_at: "2026-12-20 10:00" }
+    - 说明: 没有会话 → 不改,审计 revoked = 0
+      输入: { user_id: U9, reason: T-101 }
+      结果: { revoked: 0, audit_id: 8 }
+      之后:
+        web_sessions:
+          - { session_id: S1, revoked_at: 不设置 }
+          - { session_id: S2, revoked_at: 不设置 }
+          - { session_id: S4, revoked_at: 不设置 }
+        session_resets:
+          - { id: 7 }
+          - { id: 8, user_id: U9, operator_id: factory-test, revoked: 0 }

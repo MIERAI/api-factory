@@ -538,3 +538,124 @@ func TestAfterCommitOnDB(t *testing.T) {
 		t.Fatalf("rollback / retry: %v", calls)
 	}
 }
+
+// G13: 按条件改 / 删多行的 SQL(主键的顺序锁行、多取一行判断上限)。
+func TestBuildMany(t *testing.T) {
+	cond := And(Cmp("=", C("owner"), V("u1")), IsNull(C("revoked_at")))
+	upd := Op{Kind: UpdateMany, Table: "sessions", Values: []Col{{Name: "revoked_at", Value: "now"}, {Name: "n", Expr: Add(C("n"), V(int32(1)))}},
+		Cond: cond, Order: []string{"session_id"}, Limit: 50}
+	sql, args, err := Build(upd)
+	want := `UPDATE "sessions" SET "revoked_at" = $1, "n" = ("n" + $2) WHERE ("session_id") IN (SELECT "session_id" FROM "sessions" WHERE (("owner" = $3) AND ("revoked_at" IS NULL)) ORDER BY "session_id" LIMIT $4 FOR UPDATE) RETURNING 1`
+	if err != nil || sql != want || !reflect.DeepEqual(args, []any{"now", int32(1), "u1", 51}) {
+		t.Errorf("update_many:\n got %s %v %v\nwant %s", sql, args, err, want)
+	}
+	del := Op{Kind: DeleteMany, Table: "inbox", Cond: Cmp("=", C("owner"), V("u1")), Order: []string{"owner", "item_id"}, Limit: 3}
+	sql, args, err = Build(del)
+	want = `DELETE FROM "inbox" WHERE ("owner", "item_id") IN (SELECT "owner", "item_id" FROM "inbox" WHERE ("owner" = $1) ORDER BY "owner", "item_id" LIMIT $2 FOR UPDATE) RETURNING 1`
+	if err != nil || sql != want || !reflect.DeepEqual(args, []any{"u1", 4}) {
+		t.Errorf("delete_many:\n got %s %v %v\nwant %s", sql, args, err, want)
+	}
+	bad := []Op{
+		{Kind: UpdateMany, Table: "t", Values: []Col{{Name: "a", Value: 1}}, Order: []string{"id"}, Limit: 1},                        // 没有条件
+		{Kind: UpdateMany, Table: "t", Values: []Col{{Name: "a", Value: 1}}, Cond: cond, Limit: 1},                                   // 没有主键的顺序
+		{Kind: UpdateMany, Table: "t", Values: []Col{{Name: "a", Value: 1}}, Cond: cond, Order: []string{"id"}},                      // 没有上限
+		{Kind: UpdateMany, Table: "t", Values: []Col{{Name: "a", Value: 1}}, Cond: cond, Order: []string{"id"}, Limit: MaxLimit + 1}, // 上限太大
+		{Kind: UpdateMany, Table: "t", Cond: cond, Order: []string{"id"}, Limit: 1},                                                  // 没有要改的列
+		{Kind: DeleteMany, Table: "t", Values: []Col{{Name: "a", Value: 1}}, Cond: cond, Order: []string{"id"}, Limit: 1},            // 删除带值
+		{Kind: DeleteMany, Table: "t", Key: []Col{{Name: "id", Value: 1}}, Cond: cond, Order: []string{"id"}, Limit: 1},              // 带键
+		{Kind: DeleteMany, Table: "t", Cond: V(1), Order: []string{"id"}, Limit: 1},                                                  // 条件不是比较
+	}
+	for i, op := range bad {
+		if _, _, err := Build(op); err == nil {
+			t.Errorf("bad many op #%d: want an error", i)
+		}
+	}
+}
+
+func TestExecutorManyOnDB(t *testing.T) {
+	url := testDB(t)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	mustExec := func(sql string) {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(`DROP TABLE IF EXISTS txn_sess`)
+	mustExec(`CREATE TABLE txn_sess (id text PRIMARY KEY, owner text NOT NULL, revoked boolean NOT NULL DEFAULT false)`)
+	defer mustExec(`DROP TABLE txn_sess`)
+	mustExec(`INSERT INTO txn_sess (id, owner) VALUES ('a1', 'u1'), ('a2', 'u1'), ('a3', 'u1'), ('b1', 'u2')`)
+	e := New(conn)
+	var n int64
+	revoke := func(owner string, limit int) Op {
+		return Op{Kind: UpdateMany, Table: "txn_sess", Values: []Col{{Name: "revoked", Value: true}},
+			Cond: And(Cmp("=", C("owner"), V(owner)), Cmp("=", C("revoked"), V(false))), Order: []string{"id"}, Limit: limit, Count: &n}
+	}
+	// 超过上限: 一行都不改,Unmet + TOO_MANY_ROWS
+	err = e.Run(ctx, revoke("u1", 2))
+	var te *Error
+	if !errors.As(err, &te) || te.Reason != Unmet || te.Code != TooManyRows {
+		t.Fatalf("over the limit: %v", err)
+	}
+	var cnt int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM txn_sess WHERE revoked`).Scan(&cnt); err != nil || cnt != 0 {
+		t.Fatalf("over the limit changed rows: %d %v", cnt, err)
+	}
+	// 正好到上限: 全部改,行数 = 3;别人的不动
+	if err := e.Run(ctx, revoke("u1", 3)); err != nil || n != 3 {
+		t.Fatalf("at the limit: %v n=%d", err, n)
+	}
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM txn_sess WHERE revoked AND owner = 'u1'`).Scan(&cnt); err != nil || cnt != 3 {
+		t.Fatalf("revoked rows: %d %v", cnt, err)
+	}
+	// 再一次: 0 行,不是错误
+	n = -1
+	if err := e.Run(ctx, revoke("u1", 3)); err != nil || n != 0 {
+		t.Fatalf("again: %v n=%d", err, n)
+	}
+	// 故障注入: 多行写是一个写操作
+	if got := ReasonOf(e.Run(WithFault(ctx, 1), revoke("u2", 3))); got != Injected {
+		t.Errorf("fault: %s", got)
+	}
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM txn_sess WHERE revoked AND owner = 'u2'`).Scan(&cnt); err != nil || cnt != 0 {
+		t.Errorf("fault rolled back: %d %v", cnt, err)
+	}
+	del := Op{Kind: DeleteMany, Table: "txn_sess", Cond: Cmp("=", C("owner"), V("u1")), Order: []string{"id"}, Limit: 10, Count: &n}
+	if err := e.Run(ctx, del); err != nil || n != 3 {
+		t.Fatalf("delete_many: %v n=%d", err, n)
+	}
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM txn_sess`).Scan(&cnt); err != nil || cnt != 1 {
+		t.Fatalf("after delete_many: %d %v", cnt, err)
+	}
+	// 并发: 另一个事务锁着一行时,多行写等它提交,再按最新的版本判断条件(已经 revoked 的不算)
+	mustExec(`INSERT INTO txn_sess (id, owner) VALUES ('c1', 'u3'), ('c2', 'u3')`)
+	conn2, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close(ctx)
+	tx2, err := conn2.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx2.Exec(ctx, `UPDATE txn_sess SET revoked = true WHERE id = 'c2'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	var n3 int64
+	go func() {
+		op := revoke("u3", 5)
+		op.Count = &n3
+		done <- e.Run(ctx, op)
+	}()
+	if err := tx2.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || n3 != 1 {
+		t.Errorf("concurrent: %v n=%d (want 1: c2 was revoked by the other transaction)", err, n3)
+	}
+}

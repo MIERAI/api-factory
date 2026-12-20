@@ -156,6 +156,10 @@ func parseEmits(d Design, n *yaml.Node, where string) []spec.Emit {
 		em := spec.Emit{Type: strings.TrimSpace(item.Content[0].Value)}
 		body := item.Content[1]
 		for i := 0; i+1 < len(body.Content); i += 2 {
+			if body.Content[i].Value == EmitOnlyWord { // G13: 仅当 操作名.已更新 / 操作名.新建(不是 data 的字段)
+				em.Only = strings.TrimSpace(body.Content[i+1].Value)
+				continue
+			}
 			em.Values = append(em.Values, spec.ColExpr{Column: body.Content[i].Value, Expr: strings.TrimSpace(body.Content[i+1].Value)})
 		}
 		out = append(out, em)
@@ -163,26 +167,32 @@ func parseEmits(d Design, n *yaml.Node, where string) []spec.Emit {
 	return out
 }
 
+// EmitOnlyWord: 发出的一条消息写 仅当: 操作名.已更新(G13;契约的字段是英文名,不会重名)。
+const EmitOnlyWord = "仅当"
+
 // checkMessaging: 发出 / 仅当 / 结果 的规格检查(组合命令和消息处理共用)。
 func checkMessaging(c *spec.Command, prefix string) []string {
 	var out []string
 	add := func(f string, a ...any) { out = append(out, fmt.Sprintf(prefix+f, a...)) }
 	kinds := map[string]string{}
+	only := func(who, o string) {
+		ref, flag, ok := strings.Cut(o, ".")
+		switch {
+		case !ok:
+			add("%s: only %q: write <op>.%s or <op>.%s", who, o, CreatedWord, UpdatedWord)
+		case kinds[ref] == "":
+			add("%s: only %q: %s is not an earlier op", who, o, ref)
+		case flag == CreatedWord && kinds[ref] != "insert_idempotent":
+			add("%s: only %q: %s is for insert_idempotent", who, o, CreatedWord)
+		case flag == UpdatedWord && !UpdatesRows(kinds[ref]):
+			add("%s: only %q: %s is for update / update_many / delete_many", who, o, UpdatedWord)
+		case flag != CreatedWord && flag != UpdatedWord:
+			add("%s: only %q: write <op>.%s or <op>.%s", who, o, CreatedWord, UpdatedWord)
+		}
+	}
 	for _, op := range c.Ops {
 		if op.Only != "" {
-			ref, flag, ok := strings.Cut(op.Only, ".")
-			switch {
-			case !ok:
-				add("%s: only %q: write <op>.%s or <op>.%s", op.Name, op.Only, CreatedWord, UpdatedWord)
-			case kinds[ref] == "":
-				add("%s: only %q: %s is not an earlier op", op.Name, op.Only, ref)
-			case flag == CreatedWord && kinds[ref] != "insert_idempotent":
-				add("%s: only %q: %s is for insert_idempotent", op.Name, op.Only, CreatedWord)
-			case flag == UpdatedWord && kinds[ref] != "update":
-				add("%s: only %q: %s is for update", op.Name, op.Only, UpdatedWord)
-			case flag != CreatedWord && flag != UpdatedWord:
-				add("%s: only %q: write <op>.%s or <op>.%s", op.Name, op.Only, CreatedWord, UpdatedWord)
-			}
+			only(op.Name, op.Only)
 		}
 		if op.Skip && op.Kind != "update" {
 			add("%s: skip (不满足: 跳过) is for update", op.Name)
@@ -198,7 +208,24 @@ func checkMessaging(c *spec.Command, prefix string) []string {
 			add("emit: message type %q", e.Type)
 		}
 	}
+	for _, e := range c.Emit { // G13: 发出的 仅当
+		if e.Only != "" {
+			only("emit "+e.Type, e.Only)
+		}
+	}
+	for _, r := range c.Results {
+		for _, e := range r.Emit {
+			if e.Only != "" {
+				add("results %s: emit %s: only is for the 发出 of a request's composite command", r.Name, e.Type)
+			}
+		}
+	}
 	return out
+}
+
+// UpdatesRows: 操作名.已更新 能用在这种操作上(更新;G13: 更新多行 / 删除多行 = 行数 > 0)。
+func UpdatesRows(kind string) bool {
+	return kind == "update" || kind == "update_many" || kind == "delete_many"
 }
 
 func checkHandler(s *spec.Spec) []string {

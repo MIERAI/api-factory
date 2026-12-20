@@ -35,6 +35,9 @@ type OpResult struct {
 	Row     Row
 	Created bool
 	Missing bool // G5: 找不到时: 跳过 —— 行不存在,这个操作没做(不是错误)
+	// G13: 更新多行 / 删除多行 碰到了几行(Ran = Count > 0;Row = nil);Exec = 执行了(没有被 仅当 跳过;0 行也是)
+	Count int
+	Exec  bool
 }
 
 // ProgResult: 组合命令的结果。Failed = 失败的操作的下标(成功 = -1),Reason = 条件不满足时的业务原因码。
@@ -133,12 +136,7 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 			return false
 		}
 		if op.Only != "" && op.Each == "" { // 仅当(B4): 前面的幂等新建没有真的插入 / 前面的更新没有真的更新 → 不执行
-			p := res.Ops[refs[op.Only]]
-			flag := p.Created
-			if op.OnlyFlag == "已更新" {
-				flag = p.Ran
-			}
-			if !flag {
+			if !OnlyHolds(res.Ops[refs[op.Only]], op.OnlyFlag) {
 				return true
 			}
 		}
@@ -155,6 +153,9 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 			res.Outcome, res.Failed, res.Detail = outcome, i, op.Name+": "+detail
 			if outcome == Unmet {
 				res.Reason = op.Unmet
+				if op.Kind == "update_many" || op.Kind == "delete_many" { // G13: 超过上限
+					res.Reason = TooManyRows
+				}
 			}
 			res.Ops = res.Ops[:i]
 			return false
@@ -186,6 +187,18 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 	s.Tables = work.Tables
 	return res
 }
+
+// OnlyHolds: 仅当 操作名.新建 / 操作名.已更新 成立吗(p = 那个操作的结果;没执行 = 不成立)。
+// 更新多行 / 删除多行(G13): 已更新 = 碰到了至少一行(Ran = Count > 0)。
+func OnlyHolds(p OpResult, flag string) bool {
+	if flag == FlagUpdated {
+		return p.Ran
+	}
+	return p.Ran && p.Created
+}
+
+// TooManyRows: 更新多行 / 删除多行 超过上限时的业务原因码(= 运行库 txn.TooManyRows)。
+const TooManyRows = "TOO_MANY_ROWS"
 
 // EachItems: 请求的列表字段 → 元素(按 keys 排序;没有 keys = 原来的顺序)。
 func EachItems(v any, keys []string) []Inputs {
@@ -274,6 +287,8 @@ func (s *State) exec(ts *TableState, op ir.CommandOp, ec *evalCtx) (OpResult, Ou
 		}
 		ts.Rows = append(ts.Rows, row)
 		return OpResult{Ran: true, Row: row, Created: true}, OK, ""
+	case "update_many", "delete_many": // G13: 条件选出的全部行(主键的顺序);超过上限 = 不改任何行
+		return s.execMany(ts, op, ec)
 	case "update", "delete":
 		key := Row{}
 		for _, k := range op.Key {
@@ -342,6 +357,103 @@ func (s *State) exec(ts *TableState, op ir.CommandOp, ec *evalCtx) (OpResult, Ou
 		return OpResult{Ran: true, Row: row}, OK, ""
 	}
 	return OpResult{}, Invalid, "unknown op " + op.Kind
+}
+
+// execMany: 更新多行 / 删除多行(G13)。条件对每一行求值(更新之前的值);碰到的行 > 上限 → Unmet(TOO_MANY_ROWS)。
+// 更新: SET 的表达式按这一行更新之前的值算;删除: 子表还引用着 → 外键的错误。
+func (s *State) execMany(ts *TableState, op ir.CommandOp, ec *evalCtx) (OpResult, Outcome, string) {
+	if op.Cond == nil {
+		return OpResult{}, Invalid, "update_many / delete_many without a condition"
+	}
+	var hit []int
+	for i, r := range ts.Rows {
+		ec.row = r
+		ok, err := ec.cond(op.Cond)
+		if err != nil {
+			return OpResult{}, Check, err.Error()
+		}
+		if ok {
+			hit = append(hit, i)
+		}
+	}
+	ec.row = nil
+	if len(hit) > op.Limit {
+		return OpResult{}, Unmet, fmt.Sprintf("%d 行 > 上限 %d", len(hit), op.Limit)
+	}
+	if op.Kind == "delete_many" {
+		gone := map[int]bool{}
+		for _, i := range hit {
+			old := ts.Rows[i]
+			for _, fk := range ts.T.RefBy {
+				if child := s.Tables[fk.RefTable]; child != nil {
+					for _, cr := range child.Rows {
+						if refers(cr, fk.RefCols, old, fk.Cols) {
+							return OpResult{}, ForeignKey, fk.Name
+						}
+					}
+				}
+			}
+			gone[i] = true
+		}
+		var keep []Row
+		for i, r := range ts.Rows {
+			if !gone[i] {
+				keep = append(keep, r)
+			}
+		}
+		ts.Rows = keep
+		return OpResult{Ran: len(hit) > 0, Count: len(hit), Exec: true}, OK, ""
+	}
+	news := make([]Row, len(hit))
+	for j, i := range hit {
+		old := ts.Rows[i]
+		ec.row = old
+		row := old.clone()
+		for _, v := range op.Values {
+			x, err := ec.eval(v.Expr)
+			if err != nil {
+				ec.row = nil
+				return OpResult{}, Check, err.Error()
+			}
+			row[v.Column] = x
+		}
+		news[j] = row
+	}
+	ec.row = nil
+	for j, i := range hit { // 唯一约束按全部改完之后的状态(Postgres 的唯一约束按行检查,改完再比也一样: 这里的写法都不改键)
+		if r, bad := s.violates(ts, news[j], i); bad {
+			return OpResult{}, r.Outcome, r.Detail
+		}
+		ts.Rows[i] = news[j]
+	}
+	return OpResult{Ran: len(hit) > 0, Count: len(hit), Exec: true}, OK, ""
+}
+
+// Matches: 操作 i(更新多行 / 删除多行)在这个请求里会碰到的行(先在副本上执行前面的操作;前面失败 = nil)。
+// 验收的上限检查用: 按这些行造「正好超过上限」的数据。
+func (s *State) Matches(ops []ir.CommandOp, i int, in Inputs, now any) []Row {
+	work := s.Clone()
+	res := work.Run(ops[:i], in, now)
+	if res.Outcome != OK {
+		return nil
+	}
+	refs := map[string]int{}
+	for j, op := range ops {
+		refs[op.Name] = j
+	}
+	ts := work.Tables[ops[i].Table]
+	if ts == nil || ops[i].Cond == nil {
+		return nil
+	}
+	ec := &evalCtx{in: in, now: now, prev: res.Ops, refs: refs}
+	var out []Row
+	for _, r := range ts.Rows {
+		ec.row = r
+		if ok, err := ec.cond(ops[i].Cond); err == nil && ok {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // conflictRow: 幂等键和 row 相同的已有的行(键有空值 → 不冲突)。
@@ -421,13 +533,16 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("op %s does not exist", x.Ref)
 		}
+		if x.Name == FlagCount { // 操作名.行数(G13): 没执行 = 0
+			n := 0
+			if i < len(ec.prev) {
+				n = ec.prev[i].Count
+			}
+			return Canon(x.Type, int64(n))
+		}
 		b := false
 		if i < len(ec.prev) {
-			if x.Name == FlagCreated {
-				b = ec.prev[i].Ran && ec.prev[i].Created
-			} else {
-				b = ec.prev[i].Ran
-			}
+			b = OnlyHolds(ec.prev[i], x.Name)
 		}
 		return Canon("bool", b)
 	case "actor": // 登录者: 验收的请求的 $actor(服务器: 运行库认证的登录者)

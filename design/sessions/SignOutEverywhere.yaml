@@ -1,0 +1,51 @@
+# ============================================================================
+# SignOutEverywhere: 本人退出所有设备(更新多行: 自己的、还有效的会话全部作废)
+# ============================================================================
+API: SignOutEverywhere
+说明: "作废自己的全部有效会话(例: 怀疑账号被盗)。返回作废了几个"
+背景: "按条件改多行的样例(docs/design/g13-multi-row-writes.md): 条件里有「属于谁」(user_id = 登录者),user_id 有索引;一次最多 100 个,超过 = 整个请求失败、什么都不改"
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+
+操作:
+  - 退出:
+      更新多行: web_sessions
+      条件: "user_id = 登录者 并且 revoked_at 为空"
+      设置: { revoked_at: 现在, revoke_reason: 1 }
+      上限: 100
+
+输出:
+  revoked: { 说明: 这次作废了几个会话(没有有效会话 = 0), 来自: 退出.行数 }
+
+业务规则:
+  - 情况: 自己有有效会话
+    结果: 全部作废(作废的时间 = 现在,原因 1),revoked = 作废的个数
+  - 情况: 已经作废的会话、别人的会话
+    结果: 不改
+  - 情况: 没有有效会话
+    结果: 什么都不改,revoked = 0(不是错误)
+  - 情况: 有效会话超过 100 个
+    结果: 前提不满足(FAILED_PRECONDITION,原因 TOO_MANY_ROWS),一个都不作废
+
+例子:
+  现在: "2026-12-20 10:00"
+  登录者: U1
+  准备数据:
+    web_sessions:
+      - { session_id: S1, user_id: U1, created_at: "2026-12-01 09:00" }
+      - { session_id: S2, user_id: U1, created_at: "2026-12-02 09:00" }
+      - { session_id: S3, user_id: U1, created_at: "2026-12-03 09:00", revoked_at: "2026-12-10 09:00", revoke_reason: 2 }
+      - { session_id: S4, user_id: U2, created_at: "2026-12-01 09:00" }
+  用例:
+    - 说明: 自己的两个有效会话 → 都作废,已经作废的、别人的不改
+      输入: {}
+      结果: { revoked: 2 }
+      之后:
+        web_sessions:
+          - { session_id: S1, revoked_at: "2026-12-20 10:00", revoke_reason: 1 }
+          - { session_id: S2, revoked_at: "2026-12-20 10:00", revoke_reason: 1 }
+          - { session_id: S3, revoked_at: "2026-12-10 09:00", revoke_reason: 2 }
+          - { session_id: S4, revoked_at: 不设置 }

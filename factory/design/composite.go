@@ -188,6 +188,9 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 				if b := blockOf[ref]; b != 0 && b != curBlock {
 					return "", fmt.Errorf("%s.%s: %s 是 每项 的操作(每个元素一次),只能在同一个 每项 里引用", ref, col, ref)
 				}
+				if k := kinds[ref]; k == "update_many" || k == "delete_many" { // G13: 多行没有「这一行」
+					return "", fmt.Errorf("%s.%s: %s 改的是多行,不能引用它的列(可以写 %s.%s / %s.%s)", ref, col, ref, ref, exits.CountWord, ref, exits.UpdatedWord)
+				}
 				if maybe[ref] {
 					return "", fmt.Errorf("%s.%s: %s 可能没有执行(仅当 / 找不到时: 跳过),不能引用它的列(可以写 %s.%s)", ref, col, ref, ref, exits.UpdatedWord)
 				}
@@ -211,8 +214,10 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 					return fmt.Errorf("%s.%s: %s 不是前面的操作", ref, flag, ref)
 				case blockOf[ref] != 0:
 					return fmt.Errorf("%s.%s: %s 是 每项 的操作(每个元素一次)", ref, flag, ref)
-				case flag == exits.UpdatedWord && k != "update", flag == exits.CreatedWord && k != "insert_idempotent":
-					return fmt.Errorf("%s.%s: 已更新 只用于 更新,新建 只用于 幂等新建", ref, flag)
+				case flag == exits.UpdatedWord && !exits.UpdatesRows(k), flag == exits.CreatedWord && k != "insert_idempotent":
+					return fmt.Errorf("%s.%s: 已更新 只用于 更新 / 更新多行 / 删除多行,新建 只用于 幂等新建", ref, flag)
+				case flag == exits.CountWord && k != "update_many" && k != "delete_many":
+					return fmt.Errorf("%s.%s: 行数 只用于 更新多行 / 删除多行", ref, flag)
 				}
 				return nil
 			},
@@ -342,8 +347,11 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 				}
 			}
 		}
-		if op.Cond != "" && op.Kind != "update" {
-			e.add(1, "%s: 条件 只能用于 更新", where)
+		if op.Kind == "update_many" || op.Kind == "delete_many" { // G13: 按条件改 / 删多行
+			c.manyOp(a, op, sc, colType, handler, norm, mark, e)
+		}
+		if op.Cond != "" && op.Kind != "update" && op.Kind != "update_many" && op.Kind != "delete_many" {
+			e.add(1, "%s: 条件 只能用于 更新 / 更新多行 / 删除多行", where)
 		}
 		if op.Only != "" {
 			ref, flag, _ := strings.Cut(op.Only, ".")
@@ -356,8 +364,8 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			switch {
 			case kind == "":
 				e.add(1, "%s: 仅当 %s: %s 不是前面的操作", where, op.Only, ref)
-			case flag == exits.CreatedWord && kind != "insert_idempotent", flag == exits.UpdatedWord && kind != "update":
-				e.add(1, "%s: 仅当 %s: %s.新建 只用于 幂等新建,%s.已更新 只用于 更新", where, op.Only, ref, ref)
+			case flag == exits.CreatedWord && kind != "insert_idempotent", flag == exits.UpdatedWord && !exits.UpdatesRows(kind):
+				e.add(1, "%s: 仅当 %s: %s.新建 只用于 幂等新建,%s.已更新 只用于 更新 / 更新多行 / 删除多行", where, op.Only, ref, ref)
 			case flag != exits.CreatedWord && flag != exits.UpdatedWord:
 				e.add(1, "%s: 仅当 写 操作名.新建(前面的幂等新建真的插入了)或 操作名.已更新(前面的更新真的更新了)", where)
 			}
@@ -392,6 +400,24 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 					}
 				}
 			}
+		}
+	}
+	for _, em := range cmd.Emit { // G13: 发出 的 仅当(那个操作真的改了 / 真的插入了才发)
+		if em.Only == "" {
+			continue
+		}
+		ref, flag, _ := strings.Cut(em.Only, ".")
+		k, ok := kinds[ref]
+		switch {
+		case handler:
+			e.add(1, "发出 %s: 仅当 只能写在请求的组合命令的 发出 里", em.Type)
+		case !ok:
+			e.add(1, "发出 %s: 仅当 %s: %s 不是操作", em.Type, em.Only, ref)
+		case blockOf[ref] != 0:
+			e.add(1, "发出 %s: 仅当 %s: %s 是 每项 的操作(每个元素一次)", em.Type, em.Only, ref)
+		case flag == exits.UpdatedWord && exits.UpdatesRows(k), flag == exits.CreatedWord && k == "insert_idempotent":
+		default:
+			e.add(1, "发出 %s: 仅当 写 操作名.已更新(更新 / 更新多行 / 删除多行 真的改了)或 操作名.新建(幂等新建真的插入了)", em.Type)
 		}
 	}
 	c.messaging(a, inputs, inputType, itemType, tables, e) // 发出 / 结果 / 可重入(message_ops.go)
@@ -439,11 +465,20 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		case col == exits.CreatedWord:
 			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Created: true})
 			continue
-		case col == exits.UpdatedWord && kind != "update":
-			e.add(o.Line, "输出 %s: 来自 %s: 已更新 只有 更新 有", o.Name, o.From)
+		case col == exits.UpdatedWord && !exits.UpdatesRows(kind):
+			e.add(o.Line, "输出 %s: 来自 %s: 已更新 只有 更新 / 更新多行 / 删除多行 有", o.Name, o.From)
 			continue
-		case col == exits.UpdatedWord: // G5: 是否真的更新了(找不到 / 条件不成立 + 跳过 = 否)
+		case col == exits.UpdatedWord: // G5: 是否真的更新了(找不到 / 条件不成立 + 跳过 = 否;G13: 多行 = 行数 > 0)
 			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Updated: true})
+			continue
+		case col == exits.CountWord && kind != "update_many" && kind != "delete_many":
+			e.add(o.Line, "输出 %s: 来自 %s: 行数 只有 更新多行 / 删除多行 有", o.Name, o.From)
+			continue
+		case col == exits.CountWord: // G13: 碰到了几行
+			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Count: true})
+			continue
+		case kind == "update_many" || kind == "delete_many":
+			e.add(o.Line, "输出 %s: 来自 %s: %s 改的是多行,只能输出 %s.%s / %s.%s", o.Name, o.From, ref, ref, exits.CountWord, ref, exits.UpdatedWord)
 			continue
 		case maybe[ref]:
 			e.add(o.Line, "输出 %s: 来自 %s: %s 可能没有执行(仅当 / 找不到时: 跳过),只能输出 %s.%s", o.Name, o.From, ref, ref, exits.UpdatedWord)
@@ -512,6 +547,11 @@ func (c *ctx) compositeFields(a *API, e *errs) []*field {
 		}
 		if src.Created || src.Updated {
 			f.Type, f.kind = "bool", "bool"
+			out = append(out, f)
+			continue
+		}
+		if src.Count { // G13: 行数(≤ 上限 1000: int32,JSON 里是数字)
+			f.Type, f.kind = "int32", "int"
 			out = append(out, f)
 			continue
 		}

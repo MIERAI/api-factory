@@ -87,7 +87,7 @@ func runProg(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API
 		results = append(results, e.diff()...)
 	}
 	// 每组测试从新的随机初始状态开始: 前面的请求可能用完了某种行(例: 重新上架之后没有已下架的商品了)
-	for _, suite := range []func() []Result{e.faults, e.concurrency, e.replay} {
+	for _, suite := range []func() []Result{e.faults, e.concurrency, e.replay, e.limits} {
 		if err := e.load(); err != nil {
 			return append(results, diffResult(Result{Spec: api.ID, Suite: "diff", Case: "R3-2 准备", Passed: false, Detail: "初始状态: " + err.Error()}))
 		}
@@ -230,14 +230,26 @@ func (e *progEnv) load() error {
 	// (entityPrefix-序号): 关系的两端、计数表、对方的行、码的主人才对得上
 	entity := e.entityColumns()
 	entityPrefix := ""
+	nEntity := entityKeys
+	pairsHere := false
 	for _, pr := range e.plan.Pairs {
+		for _, op := range e.ops {
+			pairsHere = pairsHere || op.Table == pr.Table
+		}
 		if entityPrefix == "" {
 			entityPrefix = strings.ToUpper(pr.A[:min(3, len(pr.A))])
 		}
 	}
+	if !pairsHere && len(entity) > 0 { // G13: 只有多行的「属于谁」: 人少一点(每个人的行多)
+		if roots := e.manyOwnerRoots(); len(roots) > 0 {
+			_, col, _ := strings.Cut(roots[0], ".")
+			entityPrefix = strings.ToUpper(col[:min(3, len(col))])
+			nEntity = ownerKeys
+		}
+	}
 	var entityPool []any
 	if len(entity) > 0 {
-		for i := 0; i < entityKeys; i++ {
+		for i := 0; i < nEntity; i++ {
 			entityPool = append(entityPool, fmt.Sprintf("%s-%03d", entityPrefix, i+1))
 		}
 	}
@@ -253,7 +265,7 @@ func (e *progEnv) load() error {
 			h.pools[c.Name] = h.poolFor(c)
 		}
 		for _, c := range ct.Cols {
-			if entity[t+"."+c.Name] && len(entityPool) > 0 {
+			if entity[t+"."+c.Name] && len(entityPool) > 0 && (pairsHere || c.Type == "text") {
 				h.pools[c.Name] = entityPool
 				if h.entity == nil {
 					h.entity = map[string]bool{}
@@ -336,13 +348,13 @@ func (e *progEnv) load() error {
 		}
 		n := cmdInitialRows
 		perm := e.rnd.Perm(max(len(e.keys[t]), n))
-		if len(ct.PK) == 1 && h.entity[ct.PK[0]] && len(e.keys[t]) > entityKeys { // 成对的东西的表(计数 / 对方): 先用和关系的两端相同的那些键(大约 3/4)
-			head := e.rnd.Perm(entityKeys)[:entityKeys*3/4]
-			rest := e.rnd.Perm(len(e.keys[t]) - entityKeys)
+		if len(ct.PK) == 1 && h.entity[ct.PK[0]] && len(e.keys[t]) > nEntity { // 成对的东西的表(计数 / 对方): 先用和关系的两端相同的那些键(大约 3/4)
+			head := e.rnd.Perm(nEntity)[:nEntity*3/4]
+			rest := e.rnd.Perm(len(e.keys[t]) - nEntity)
 			perm = perm[:0]
 			perm = append(perm, head...)
 			for _, x := range rest {
-				perm = append(perm, x+entityKeys)
+				perm = append(perm, x+nEntity)
 			}
 		}
 		loneUnique := map[string]bool{} // 一列的唯一约束、请求不写的文本列: 值域很小,不加区分的话大部分行被唯一约束拒绝
@@ -351,6 +363,7 @@ func (e *progEnv) load() error {
 				loneUnique[u[0]] = true
 			}
 		}
+		manyNull := e.manyNullCols()
 		for i := 0; i < n; i++ {
 			row := map[string]any{}
 			if !generated {
@@ -382,7 +395,7 @@ func (e *progEnv) load() error {
 				if _, set := row[c.Name]; set || fkCols[c.Name] || (c.Default != nil && c.Default.Generated && contains(ct.PK, c.Name)) {
 					continue
 				}
-				if p := h.pools[c.Name]; len(p) > 0 && (c.NotNull || e.rnd.Intn(4) > 0) {
+				if p := h.pools[c.Name]; len(p) > 0 && (c.NotNull || e.rnd.Intn(4) > 0) && !(manyNull[t+"."+c.Name] && e.rnd.Intn(3) > 0) { // 多行的条件里的 为空(G13): 2/3 为空(一个人有多行)
 					row[c.Name] = p[e.rnd.Intn(len(p))]
 				}
 				if v, ok := row[c.Name].(string); ok && loneUnique[c.Name] { // 单独的唯一键(请求不写的文本列,例: 凭证的摘要): 每行不同
@@ -616,6 +629,8 @@ func (e *progEnv) sample() map[string]any {
 					set(ActorKey, v)
 				}
 			}
+		case "update_many", "delete_many": // G13
+			e.sampleMany(op, ts, req, set)
 		case "insert", "insert_idempotent":
 			uniq := uniqueCols(ts.T)
 			var keyRow command.Row // 唯一键的列一起取: 已有的行(冲突 / 命中)或者新的键
@@ -1002,7 +1017,7 @@ func (e *progEnv) clauseHit(req map[string]any, a progAim) bool {
 func (e *progEnv) clauseAims() []progAim {
 	var out []progAim
 	for i, op := range e.ops {
-		if op.Cond != nil && op.Cond.Op == "and" && len(op.Cond.Args) > 1 {
+		if op.Cond != nil && op.Cond.Op == "and" && len(op.Cond.Args) > 1 && !op.Many() { // 多行(G13): 条件选行,不会「不满足」(漏了子句由状态差分抓)
 			for j := range op.Cond.Args {
 				out = append(out, progAim{i, command.Unmet, j + 1})
 			}
@@ -1075,6 +1090,10 @@ func hits(r command.ProgResult, a progAim) bool {
 		if len(r.Ops) > a.op && r.Ops[a.op].Missing {
 			return true
 		}
+	case manyRows: // G13: 碰到了 ≥ 2 行
+		return len(r.Ops) > a.op && r.Ops[a.op].Count >= 2
+	case noRows: // G13: 执行了、一行都没碰到
+		return len(r.Ops) > a.op && r.Ops[a.op].Exec && r.Ops[a.op].Count == 0
 	}
 	return r.Failed == a.op && r.Outcome == a.out
 }
@@ -1116,9 +1135,9 @@ func (e *progEnv) findWrites(k int) map[string]any {
 		if r.Outcome != command.OK {
 			continue
 		}
-		n := len(e.api.Command.Emits)
+		n := len(command.RunEmits(e.api.Command, e.inputs(req), e.now(), r.Ops)) // 仅当 不成立的消息不写(G13)
 		for _, o := range r.Ops {
-			if o.Ran {
+			if o.Ran || o.Exec { // 多行的写(G13): 0 行也是一个写操作
 				n++
 			}
 		}
@@ -1320,6 +1339,16 @@ func (e *progEnv) compareOutputs(want command.ProgResult, got map[string]any) []
 			}
 			continue
 		}
+		if o.Count { // G13: 碰到了几行(没传 = 0)
+			gn := "0"
+			if present {
+				gn = fmt.Sprint(v)
+			}
+			if gn != strconv.Itoa(want.Ops[j].Count) {
+				out = append(out, fmt.Sprintf("响应.%s(行数): 模型 %d,服务器 %s", f.Name, want.Ops[j].Count, gn))
+			}
+			continue
+		}
 		wv := want.Ops[j].Row[o.Column]
 		ct := e.cat[o.Table].Col(o.Column)
 		var gv any
@@ -1476,6 +1505,8 @@ func (e *progEnv) needs() []progAim {
 			if e.inputUnique(op) {
 				out = append(out, progAim{i, command.Unique, 0})
 			}
+		case "update_many", "delete_many": // G13: 碰到多行(≥ 2)/ 一行都没碰到 都要出现
+			out = append(out, progAim{i, manyRows, 0}, progAim{i, noRows, 0})
 		}
 	}
 	return out
@@ -1523,6 +1554,9 @@ func (e *progEnv) entityColumns() map[string]bool {
 		})
 	}
 	roots := map[string]bool{}
+	for _, c := range e.manyOwnerRoots() { // G13: 多行的「属于谁」的列和连着的列(同一个登录者 / 输入)用同一套值
+		roots[find("col:"+c)] = true
+	}
 	for _, pr := range e.plan.Pairs {
 		for _, op := range e.ops {
 			if op.Table == pr.Table {
@@ -1657,6 +1691,12 @@ func (e *progEnv) diff() []Result {
 			}
 			if o.Missing { // 找不到时: 跳过(G5)
 				counts[progAim{k, command.NotFound, 0}]++
+			}
+			if o.Count >= 2 { // G13
+				counts[progAim{k, manyRows, 0}]++
+			}
+			if o.Exec && o.Count == 0 {
+				counts[progAim{k, noRows, 0}]++
 			}
 			if e.ops[k].Kind == "insert_idempotent" && o.Ran {
 				if o.Created {
@@ -1875,6 +1915,9 @@ func (e *progEnv) burstN(name string, aim progAim, spread bool, concurrentN int)
 			allowed[r.Code()] = true
 		}
 	}
+	if e.msg != nil { // G13: 之前的请求发出的消息不算进这次
+		_, _ = e.msg.newRows()
+	}
 	replies := make([]reply, concurrentN)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -1919,6 +1962,9 @@ func (e *progEnv) burstN(name string, aim progAim, spread bool, concurrentN int)
 	}
 	if aborted == 0 && s < sMax {
 		problems = append(problems, fmt.Sprintf("成功 %d 次,少于串行执行的 %d 次(没有并发冲突的错误,却有请求失败)", s, sMax))
+	}
+	if s <= sMax {
+		problems = append(problems, e.burstEmits(req, rs, s, sMax)...)
 	}
 	if aim.out == command.Created && e.hasCreatedOutput() && created != 1 {
 		problems = append(problems, fmt.Sprintf("新建 = true 的回答有 %d 个(应该正好 1 个)", created))
