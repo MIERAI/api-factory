@@ -69,6 +69,23 @@ type aggEnv struct {
 	sent map[string]aggSent // 键 + "\x00" + 请求编号
 	ops  int                // 操作记录的行数
 	reqs int                // 请求编号的行数
+	// R7-3: 操作记录的每一行(模型预测的;compare 逐字段比较)、直接写进表的聚合的起点(重放用: 版本 1 不是执行器写的)
+	opRows []predOp
+	starts map[string]*aggRow
+}
+
+// predOp: 模型预测的操作记录的一行(§6.4)。
+type predOp struct {
+	key, api, rid           string
+	version                 int64
+	input                   string
+	refs, events            json.RawMessage
+	seed                    uint64
+	now                     time.Time
+	actor                   string
+	schema                  int
+	stateDigest, respDigest string
+	snapshot                json.RawMessage // 版本 1 和每 aggexec.SnapshotEvery 个版本: 新状态;其他 = nil
 }
 
 func runAggregate(ctx context.Context, d *dbs, url string, api *ir.API, s *spec.Spec) ([]Result, error) {
@@ -148,6 +165,7 @@ func (e *aggEnv) reset() error {
 		}
 	}
 	e.rows, e.sent, e.ops, e.reqs = map[string]*aggRow{}, map[string]aggSent{}, 0, 0
+	e.opRows, e.starts = nil, map[string]*aggRow{}
 	if e.msg != nil {
 		return e.msg.reset()
 	}
@@ -169,6 +187,27 @@ func (e *aggEnv) put(key string, state json.RawMessage, version int64, schema in
 		" ON CONFLICT ("+pgx.Identifier{e.x.KeyColumn}.Sanitize()+") DO UPDATE SET state = EXCLUDED.state, version = EXCLUDED.version, schema = EXCLUDED.schema",
 		e.keyArg(key), string(state), version, schema)
 	return err
+}
+
+// putNew: 新的键直接写一份聚合(version 1;例子的 之前),模型和重放的起点都记下。
+func (e *aggEnv) putNew(key string, state json.RawMessage, schema int) error {
+	if err := e.put(key, state, 1, schema); err != nil {
+		return err
+	}
+	e.rows[key] = &aggRow{state: state, version: 1, schema: schema}
+	if e.starts == nil {
+		e.starts = map[string]*aggRow{}
+	}
+	e.starts[key] = &aggRow{state: state, version: 1, schema: schema}
+	return nil
+}
+
+// exSchema: 例子的 之前 的结构版本(之前结构版本;没写 = 当前)。
+func (e *aggEnv) exSchema(ex ir.AggExample) int {
+	if ex.BeforeSchema > 0 {
+		return ex.BeforeSchema
+	}
+	return e.x.Schema
 }
 
 type dbState struct {
@@ -236,6 +275,8 @@ func (e *aggEnv) compare() []string {
 	}
 	if st.ops != e.ops {
 		p = append(p, fmt.Sprintf("操作记录 %d 行, 模型 %d 行", st.ops, e.ops))
+	} else if len(e.opRows) == e.ops { // 操作记录的内容(R7-3): 每一行的输入、参考、种子、现在、登录者、结构版本、摘要、事件、快照
+		p = append(p, e.compareOps()...)
 	}
 	if st.reqs != e.reqs {
 		p = append(p, fmt.Sprintf("请求编号 %d 行, 模型 %d 行", st.reqs, e.reqs))
@@ -385,6 +426,7 @@ type aggOutcome struct {
 	newRow  *aggRow
 	record  bool       // 记请求编号
 	events  []aggEvent // 成功时 outbox 新增的行(R7-2)
+	op      *predOp    // 成功时: 操作记录的一行(R7-3)
 }
 
 // predict: 外壳的规则(docs/design/r7-aggregates.md §3.2 / §3.5;锁之后查请求编号)。
@@ -409,7 +451,11 @@ func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 			return aggOutcome{kind: "internal", code: "INTERNAL"}, nil
 		}
 	}
-	res, err := e.apply(state, schema, input, r)
+	refs, err := e.refsOf(r)
+	if err != nil {
+		return aggOutcome{}, err
+	}
+	res, err := e.applyReq(aggexec.ApplyRequest{API: e.api.Method, State: state, Schema: schema, Input: json.RawMessage(input), Now: r.now, Seed: r.seed, Actor: r.actor, Refs: refs})
 	if err != nil {
 		return aggOutcome{}, err
 	}
@@ -431,6 +477,13 @@ func (e *aggEnv) predict(r aggReq) (aggOutcome, error) {
 	if row == nil {
 		o.kind = "created"
 	}
+	op := &predOp{key: r.key, api: e.api.Method, rid: r.rid, version: version + 1, input: input, refs: refs, events: res.Events,
+		seed: r.seed, now: r.now, actor: r.actor, schema: e.x.Schema, stateDigest: shaHex(res.State),
+		respDigest: aggexec.ResponseDigest(version+1, res.Result, res.View)}
+	if op.version == 1 || op.version%aggexec.SnapshotEvery == 0 {
+		op.snapshot = res.State
+	}
+	o.op = op
 	return o, nil
 }
 
@@ -470,6 +523,9 @@ func (e *aggEnv) check(r aggReq, o aggOutcome, got reply) []string {
 	if o.newRow != nil {
 		e.rows[r.key] = o.newRow
 		e.ops++
+		if o.op != nil {
+			e.opRows = append(e.opRows, *o.op)
+		}
 	}
 	if o.record {
 		e.sent[r.key+"\x00"+r.rid] = aggSent{input: e.input(r.req), rep: got}
@@ -529,17 +585,19 @@ func (e *aggEnv) exampleReq(ex ir.AggExample) aggReq {
 	return r
 }
 
-// load: reset + 之前的状态(version 1)。
+// load: reset + 之前的状态(version 1;结构版本 = 最近的例子(exampleReq)的 之前结构版本)。
 func (e *aggEnv) loadBefore(key string, before any) error {
 	if err := e.reset(); err != nil {
 		return err
 	}
 	if before != nil {
-		st := jsonOf(before)
-		if err := e.put(key, st, 1, e.x.Schema); err != nil {
+		schema := e.x.Schema
+		if e.lastEx != nil && e.lastEx.BeforeSchema > 0 && reflect.DeepEqual(e.lastEx.Before, before) {
+			schema = e.lastEx.BeforeSchema
+		}
+		if err := e.putNew(key, jsonOf(before), schema); err != nil {
 			return err
 		}
-		e.rows[key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 	}
 	return e.ensureAggRefRows(key)
 }
@@ -615,7 +673,7 @@ func (e *aggEnv) example(ex ir.AggExample, i int) (bool, string) {
 		if ex.Before == nil && exists {
 			p = append(p, "之后: 想要 不存在, 数据库里有")
 		}
-		if ex.Before != nil && (!exists || row.version != 1 || !sameJSON(row.state, jsonOf(ex.Before))) {
+		if ex.Before != nil && (!exists || row.version != 1 || row.schema != e.exSchema(ex) || !sameJSON(row.state, jsonOf(ex.Before))) {
 			p = append(p, fmt.Sprintf("之后: 想要 不变, 数据库 %s (version %d)", row.state, row.version))
 		}
 	case ex.After != nil:
@@ -624,6 +682,9 @@ func (e *aggEnv) example(ex ir.AggExample, i int) (bool, string) {
 		}
 		if exists && row.version != before+1 {
 			p = append(p, fmt.Sprintf("之后: version %d, 想要 %d", row.version, before+1))
+		}
+		if exists && row.schema != e.x.Schema { // 写回的状态是当前的结构版本(旧的之前 → 迁移过)
+			p = append(p, fmt.Sprintf("之后: 结构版本 %d, 想要 %d", row.schema, e.x.Schema))
 		}
 	}
 	if e.x.Kind == "command" {
@@ -757,11 +818,9 @@ func (e *aggEnv) initial() ([]string, error) {
 			continue
 		}
 		k := e.newKey()
-		st := jsonOf(ex.Before)
-		if err := e.put(k, st, 1, e.x.Schema); err != nil {
+		if err := e.putNew(k, jsonOf(ex.Before), e.exSchema(ex)); err != nil {
 			return nil, err
 		}
-		e.rows[k] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 		keys = append(keys, k)
 	}
 	return keys, nil
@@ -795,11 +854,9 @@ func (e *aggEnv) diff() []string {
 		case pick < 15 && len(withBefore) > 0: // 例子的 之前 放在一个新键上 + 例子的输入(到得了拒绝 / 大小上限)
 			ex := withBefore[e.rnd.Intn(len(withBefore))]
 			r.key = e.newKey()
-			st := jsonOf(ex.Before)
-			if err := e.put(r.key, st, 1, e.x.Schema); err != nil {
+			if err := e.putNew(r.key, jsonOf(ex.Before), e.exSchema(ex)); err != nil {
 				return []string{err.Error()}
 			}
-			e.rows[r.key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 			r.req = ex.Request
 		case pick < 60 && len(existing) > 0: // 已有的键
 			r.key = existing[e.rnd.Intn(len(existing))]
@@ -863,11 +920,9 @@ func (e *aggEnv) diff() []string {
 			r.actor = r.key
 		}
 		if ex.Before != nil {
-			st := jsonOf(ex.Before)
-			if err := e.put(r.key, st, 1, e.x.Schema); err != nil {
+			if err := e.putNew(r.key, jsonOf(ex.Before), e.exSchema(ex)); err != nil {
 				return []string{err.Error()}
 			}
-			e.rows[r.key] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 		}
 		r.req = e.withKey(ex.Request, r.key)
 		o, err := e.predict(r)
@@ -889,7 +944,8 @@ func (e *aggEnv) diff() []string {
 	if len(p) > 0 {
 		return p
 	}
-	return e.coverage(counts)
+	// 重放(§7.4): 用操作记录从起点重放每个键 = 记录的每一步和最终的状态
+	return append(e.coverage(counts), e.replayCheck()...)
 }
 
 // corruptStep: 把一份聚合改坏(状态解不开 / 结构版本比代码新)→ 请求 = INTERNAL,什么都不写;再改回来。
@@ -1123,6 +1179,9 @@ func (e *aggEnv) faults() []namedProblems {
 		if steps < 2 {
 			p = append(p, fmt.Sprintf("只有 %d 个故障点(读、纯函数、写 …: 至少 2 个)", steps))
 		}
+		if kind == "成功" && len(p) == 0 { // 失败的那几次什么都没留下: 重放只看见最后成功的那一次
+			p = append(p, e.replayCheck()...)
+		}
 		out = append(out, namedProblems{fmt.Sprintf("聚合 故障注入(%s: %s,%d 个故障点)", kind, ex.Name, steps), p})
 	}
 	return out
@@ -1149,10 +1208,19 @@ func (e *aggEnv) concurrency() []namedProblems {
 		return []namedProblems{{"聚合 并发", []string{err.Error()}}}
 	}
 	return []namedProblems{
-		{"聚合 并发: 同一个请求编号 8 个同时", e.withOutboxCount(func() []string { return e.sameRID(*ex) }, 1)},
-		{"聚合 并发: 同一个键 16 个编号同时(可串行化)", e.sameKey(*ex)},
+		{"聚合 并发: 同一个请求编号 8 个同时", e.withReplay(e.withOutboxCount(func() []string { return e.sameRID(*ex) }, 1))},
+		{"聚合 并发: 同一个键 16 个编号同时(可串行化)", e.withReplay(e.sameKey(*ex))},
 		{"聚合 并发: 一个键锁着时别的键不等", e.isolation(*ex)},
+		{"聚合 并发: 别的事务锁着这一行时请求排队(悲观锁)", e.pessimistic(*ex)},
 	}
+}
+
+// withReplay: 前一步没有问题 → 重放(§7.4)。
+func (e *aggEnv) withReplay(p []string) []string {
+	if len(p) > 0 {
+		return p
+	}
+	return e.replayCheck()
 }
 
 // withOutboxCount: 并发测试之后 outbox 的行数 = 成功的请求数 × 例子的事件数(sameRID: 只执行一次)。
@@ -1311,7 +1379,7 @@ func (e *aggEnv) isolation(ex ir.AggExample) []string {
 	if err != nil {
 		return []string{err.Error()}
 	}
-	if err := e.put(b.key, st.rows[a.key].state, 1, e.x.Schema); err != nil { // 别的键也放一份(有的规则对空的状态总是拒绝)
+	if err := e.putNew(b.key, st.rows[a.key].state, st.rows[a.key].schema); err != nil { // 别的键也放一份(有的规则对空的状态总是拒绝)
 		return []string{err.Error()}
 	}
 	tx, err := e.conn.Begin(e.ctx)

@@ -15,7 +15,8 @@ import (
 // 设计稿的例子直接调用纯函数(和验收的参考模型同一段代码: aggexec 的 Apply)。
 func TestRollCounterExamples(t *testing.T) {
 	for _, ex := range []testkit.AggExample{
-		{Name: "种子 42 的六面骰 → 固定的点数,记下时刻", Request: "{\"counter_id\":\"c1\",\"sides\":6}", Now: "2026-12-20T01:00:00Z", Seed: 42, Actor: "", Error: "", Unchanged: false, Before: "{\"adds\":1,\"value\":10}", Result: "{\"rolled\":3,\"value\":13}", After: "{\"adds\":2,\"last_roll\":3,\"rolled_at\":\"2026-12-20T10:00:00+09:00\",\"value\":13}"},
+		{Name: "种子 42 的六面骰 → 固定的点数,记下时刻", Request: "{\"counter_id\":\"c1\",\"sides\":6}", Now: "2026-12-20T01:00:00Z", Seed: 42, Actor: "", Error: "", Unchanged: false, Before: "{\"adds\":1,\"value\":10}", Result: "{\"rolled\":3,\"value\":13}", After: "{\"adds\":2,\"last_roll\":{\"at\":\"2026-12-20T10:00:00+09:00\",\"points\":3},\"value\":13}"},
+		{Name: "结构版本 1 的状态 → 先迁移,再掷(写回的是版本 2)", Request: "{\"counter_id\":\"c1\",\"sides\":6}", Now: "2026-12-20T01:00:00Z", Seed: 42, Actor: "", Error: "", Unchanged: false, Before: "{\"adds\":1,\"last_roll\":4,\"rolled_at\":\"2026-12-19T09:00:00+09:00\",\"value\":10}", Result: "{\"rolled\":3,\"value\":13}", After: "{\"adds\":2,\"last_roll\":{\"at\":\"2026-12-20T10:00:00+09:00\",\"points\":3},\"value\":13}", BeforeSchema: 1},
 		{Name: "不存在 → 找不到", Request: "{\"counter_id\":\"none\",\"sides\":6}", Now: "2025-12-31T15:00:00Z", Seed: 0, Actor: "", Error: "NOT_FOUND", Unchanged: true},
 		{Name: "快到上限 → 拒绝", Request: "{\"counter_id\":\"c1\",\"sides\":100}", Now: "2025-12-31T15:00:00Z", Seed: 7, Actor: "", Error: "LIMIT_REACHED", Unchanged: true, Before: "{\"adds\":1,\"value\":999}"},
 	} {

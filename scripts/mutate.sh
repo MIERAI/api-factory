@@ -329,5 +329,17 @@ run "超时: 去掉版本的乐观锁(两个扫描各重发一次)"   $DR 's/\n\
 run "载入: 子行的顺序反了"                        $DR 's/ORDER BY \\"reviewer\\" ASC/ORDER BY \\"reviewer\\" DESC/'
 run "每项(组合命令): 只处理第一项"                 $SDOC 's/for _, it := range items2 \{/for _, it := range items2[:1] {/'
 run "每项(组合命令): 发出的列表少了元素"           $SDOC 's/for _, x := range m\.GetReviewers\(\) \{/for _, x := range m.GetReviewers()[:1] {/'
+# R7: 聚合命令的外壳(runtime/aggexec;docs/design/r7-aggregates.md §7.6)。计数器聚合(specs/counters)的验收抓
+AX=runtime/aggexec/aggexec.go
+AR=runtime/aggexec/replay.go
+run "聚合: 去掉 FOR UPDATE(读的时候不加锁)"          $AX 's/err := tx\.QueryRow\(ctx, LockSQL\(table, keyCol\), key\)/err := tx.QueryRow(ctx, ReadSQL(table, keyCol), key)/'
+run "聚合: 不检查请求编号"                           $AX 's/\tif prev != nil \{\n\t\tif prev\.digest != digest/\tif false && prev != nil {\n\t\tif prev.digest != digest/'
+run "聚合: 业务错误时仍写回状态(version + 1)"        $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n)/$1\t\tif cur != nil { if err := updateRow(ctx, tx, a.Name, a.KeyColumn, key, cur.state, cur.schema, env.Now, cur.version); err != nil { return nil, nil, err } }\n/'
+run "聚合: 业务错误时不记请求编号"                   $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n)\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n/$1/'
+run "聚合: version 不加 1"                           $AX 's/SET state = \$2, version = version \+ 1,/SET state = \$2, version = version,/'
+run "聚合: 业务错误时也发出事件"                     $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n)/$1\t\tif msgs, _, err := c.messages(events); err == nil && len(msgs) > 0 { if _, err := c.Outbox.Write(ctx, tx, msgs...); err != nil { return nil, nil, err } }\n/'
+run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }()})/'
+run "聚合: 业务错误的错误码换掉(→ ABORTED)"         $AX 's/return &Error\{Code: connect\.CodeFailedPrecondition, Reason: reason, Msg: m\}/return &Error{Code: connect.CodeAborted, Reason: reason, Msg: m}/'
+run "聚合: 种子不写进操作记录"                       $AX 's/Seed: env\.Seed, Now: env\.Now, Actor: env\.Actor, RulesVersion/Seed: 0, Now: env.Now, Actor: env.Actor, RulesVersion/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short

@@ -33,8 +33,9 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		consumers = append(consumers, &consume.Consumer{Queue: "cart.order.cancelled", Handler: h.RestoreCancelledCart, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.cancelled", Versions: []int{1}}}})
 	}
-	// 聚合命令(R7): 纯函数的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
-	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()})
+	// 聚合命令(R7): 纯函数和重放的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
+	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()},
+		server.Service{Path: aggexec.ReplayTestPath, Handler: aggexec.ReplayTestHandler(deps.Pool)})
 	deps.Workers.Go("aggregate cleanup", func(ctx context.Context) error { return aggexec.RunCleanup(ctx, deps.Pool) })
 	return append(out, messaging(deps, consumers)...)
 }

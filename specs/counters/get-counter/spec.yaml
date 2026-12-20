@@ -21,7 +21,8 @@ pattern:
         package: internal/rules/counter
         state: Counter
         new: New
-        schema: 1
+        migrate: Migrate
+        schema: 2
         max_bytes: 1024
         reasons:
             - LIMIT_REACHED
@@ -53,14 +54,60 @@ pattern:
               now: "2025-12-31T15:00:00Z"
               seed: 0
               error: NOT_FOUND
+            - name: 结构版本 1 的状态 → 先迁移再算视图
+              before:
+                adds: 1
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 4
+              request:
+                counter_id: c1
+              now: "2025-12-31T15:00:00Z"
+              seed: 0
+              view:
+                notes: 1
+                value: 4
+              before_schema: 1
+        migrate_examples:
+            - name: 掷过骰子 → 点数和时刻合成一个对象
+              from: 1
+              old:
+                adds: 3
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              new:
+                adds: 3
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 4
+                notes:
+                    - a
+                value: 10
+            - name: 没掷过 → 没有 last_roll
+              from: 1
+              old:
+                adds: 1
+                value: 5
+              new:
+                adds: 1
+                value: 5
 datasource:
     table: ""
     filters: {}
     columns: []
     sql: ""
-behavior: []
+behavior:
+    - when: 要读的计数器还不存在(从来没有被加减、复制或掷过骰子)
+      then: 返回「找不到」错误,不返回值、备注个数和版本
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 读一个还没有的计数器(例如 counter_id = none)时,应该报「找不到」,还是当作值 0、备注 0 个、版本 0 返回?
+      decision: 报「找不到」(保持例子的写法)

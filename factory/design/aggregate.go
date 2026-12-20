@@ -10,6 +10,8 @@ package design
 //	    初始: counter.New                        # func(aggregate.Env) 状态
 //	    结构版本: 1
 //	    迁移: counter.Migrate                    # 结构版本 > 1 必须写: func(旧版本号 int, 旧状态的 JSON []byte) (状态, error)
+//	    迁移例子:                                # 结构版本 > 1 必须写(每个旧的结构版本至少一个): 旧的状态 → 迁移之后
+//	      - { 说明: …, 结构版本: 1, 旧: { … }, 新: { … } }
 //	    视图: counter.View                       # 聚合命令的响应里的视图(可选): func(状态, aggregate.Env) 视图
 //	    大小上限: 4KB
 //	    原因码: [ LIMIT_REACHED ]
@@ -51,16 +53,20 @@ type AggDecl struct {
 	Schema, MaxBytes   int
 	Reasons            []string
 	Line               int
+	MigrateExamples    []spec.AggMigrateExample // R7-3
 }
 
 // AggregateKeys: 聚合.yaml 里一种聚合可以写的键(design-language.md 由注册表生成)。
 func AggregateKeys() []string {
-	return []string{"说明", "键", "状态", "初始", "结构版本", "迁移", "视图", "大小上限", "原因码"}
+	return []string{"说明", "键", "状态", "初始", "结构版本", "迁移", "迁移例子", "视图", "大小上限", "原因码"}
 }
+
+// MigrateCaseKeys: 迁移例子可以写的键。
+func MigrateCaseKeys() []string { return []string{"说明", "结构版本", "旧", "新"} }
 
 // AggregateCaseKeys: 聚合命令 / 聚合读取的用例可以写的键。
 func AggregateCaseKeys() []string {
-	return []string{"说明", "之前", "输入", "参考", "种子", "现在", "登录者", "结果", "视图", "错误", "之后", "发出"}
+	return []string{"说明", "之前", "之前结构版本", "输入", "参考", "种子", "现在", "登录者", "结果", "视图", "错误", "之后", "发出"}
 }
 
 var (
@@ -152,6 +158,10 @@ func loadAggregates(dir string) (map[string]*AggDecl, error) {
 		if d.Schema > 1 && d.Migrate == "" {
 			e.add(a.Line, "%s: 结构版本 %d > 1,要写 迁移(旧版本的状态 → 当前的状态)", where, d.Schema)
 		}
+		d.MigrateExamples = migrateExamples(e, a.Val, where, d.Schema)
+		if d.Migrate == "" && len(d.MigrateExamples) > 0 {
+			e.add(a.Line, "%s: 写了 迁移例子,但没有 迁移", where)
+		}
 		if m := reSize.FindStringSubmatch(str(a.Val, "大小上限")); m == nil {
 			e.add(a.Line, "%s: 大小上限 写成 64KB / 512B / 1MB(状态的 JSON 的大小;超过 → STATE_TOO_LARGE)", where)
 		} else {
@@ -178,6 +188,51 @@ func loadAggregates(dir string) (map[string]*AggDecl, error) {
 	return out, nil
 }
 
+// migrateExamples: 迁移例子(R7-3)。结构版本 > 1 时每个旧的结构版本(1 … 当前 - 1)至少一个。
+func migrateExamples(e *errs, decl *yaml.Node, where string, schema int) []spec.AggMigrateExample {
+	n := get(decl, "迁移例子")
+	var out []spec.AggMigrateExample
+	seen := map[int]bool{}
+	if n != nil {
+		if n.Kind != yaml.SequenceNode {
+			e.add(n.Line, "%s: 迁移例子 写成列表: - { 说明, 结构版本: 旧的, 旧: {…}, 新: {…} }", where)
+			return nil
+		}
+		for _, c := range n.Content {
+			checkKeys(e, c, where+" 的迁移例子", MigrateCaseKeys()...)
+			x := spec.AggMigrateExample{Name: str(c, "说明")}
+			if x.Name == "" {
+				e.add(c.Line, "%s 的迁移例子: 缺少 说明", where)
+			}
+			v, err := strconv.Atoi(str(c, "结构版本"))
+			if err != nil || v < 1 || v >= schema {
+				e.add(c.Line, "%s 的迁移例子 %q: 结构版本 = 旧的版本(1 ~ %d)", where, x.Name, schema-1)
+			}
+			x.From, seen[v] = v, true
+			for _, kd := range []struct {
+				key string
+				dst *any
+			}{{"旧", &x.Old}, {"新", &x.New}} {
+				vn := get(c, kd.key)
+				if vn == nil {
+					e.add(c.Line, "%s 的迁移例子 %q: 缺少 %s", where, x.Name, kd.key)
+					continue
+				}
+				if *kd.dst, err = jsonValue(vn); err != nil {
+					e.add(vn.Line, "%s 的迁移例子 %q 的 %s: %v", where, x.Name, kd.key, err)
+				}
+			}
+			out = append(out, x)
+		}
+	}
+	for v := 1; v < schema; v++ {
+		if !seen[v] {
+			e.add(decl.Line, "%s: 结构版本 %d → %d 要写 迁移例子(旧的状态 → 迁移之后;结构版本: %d)", where, v, schema, v)
+		}
+	}
+	return out
+}
+
 // funcIn: "包名.函数" → 函数名(包名必须是这个聚合的规则包)。
 func funcIn(alias, v string) (string, error) {
 	pkg, name, ok := strings.Cut(v, ".")
@@ -198,6 +253,7 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	}
 	p.KeyColumn, p.KeyType, p.Package, p.External, p.State, p.New, p.Migrate = d.KeyColumn, d.KeyType, d.Package, d.External, d.State, d.New, d.Migrate
 	p.Schema, p.MaxBytes, p.Reasons, p.TimeZone = d.Schema, d.MaxBytes, d.Reasons, c.d.TZ
+	p.MigrateExamples = d.MigrateExamples
 	if name, err := funcIn(d.Alias, p.Func); err != nil {
 		e.add(1, "函数: %v", err)
 	} else {
@@ -288,7 +344,11 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	}
 	resp := &message{Name: a.Name + "Response", Desc: a.Desc}
 	if p.Kind != "message" { // 消息处理器: 没有响应(空的 Response)
-		resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: "聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)"})
+		desc := "聚合的版本(每次写回 + 1)"
+		if p.Kind == "view" && p.Create { // 不存在时: 初始 → 版本 0;报错 → 找不到(版本不会是 0)
+			desc = "聚合的版本(每次写回 + 1;不存在 = 0,视图是初始状态的)"
+		}
+		resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: desc})
 	}
 	if p.Kind == "command" {
 		resp.Fields = append(resp.Fields, &field{Name: "result", Type: "string", kind: "string", Desc: "纯函数的结果(JSON;类型 = 规则包的 " + d.Alias + " 里的结果类型)"})
@@ -343,6 +403,17 @@ func (c *ctx) aggregateExamples(a *API, d *AggDecl, req *message, p *spec.Aggreg
 			x.Before = v
 		} else if b == nil {
 			e.add(n.Line, "%s: 要写 之前(聚合之前的状态,或者 不存在)", where)
+		}
+		if v := str(n, "之前结构版本"); v != "" { // 旧的结构版本的状态: 执行器先迁移(R7-3)
+			k, err := strconv.Atoi(v)
+			switch {
+			case err != nil || k < 1 || k > d.Schema:
+				e.add(n.Line, "%s 的 之前结构版本: 1 ~ %d(聚合 %s 的结构版本)", where, d.Schema, d.Name)
+			case x.Before == nil:
+				e.add(n.Line, "%s: 之前 不存在 时不写 之前结构版本", where)
+			case k < d.Schema:
+				x.BeforeSchema = k
+			}
 		}
 		if in := get(n, "输入"); in != nil {
 			r, err := c.request(req, in)

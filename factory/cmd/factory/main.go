@@ -133,6 +133,8 @@ func main() {
 		err = cmdStateMigration(args)
 	case "upgrade":
 		err = cmdUpgrade(args)
+	case "agg":
+		err = cmdAgg(args)
 	default:
 		usage()
 	}

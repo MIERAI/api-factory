@@ -234,6 +234,8 @@ type Aggregate struct {
 	Refs  []AggRef `json:"refs,omitempty"`
 	Emits []string `json:"emits,omitempty"`
 	Dedup string   `json:"dedup,omitempty"`
+	// R7-3: 迁移函数的例子(聚合.yaml)
+	MigrateExamples []AggMigrateExample `json:"migrate_examples,omitempty"`
 }
 
 // AggRef: 一个参考(§3.4)。Table: Columns[i] = Inputs[i];Ref: 另一种聚合(Inputs[0] = 键,View = 它的视图函数)。
@@ -264,6 +266,16 @@ type AggExample struct {
 	Emits     []AggEmitted   `json:"emits,omitempty"`
 	// EmitsSet: 例子写了 发出(空 = 一条都没有);没写 = 不检查
 	EmitsSet bool `json:"emits_set,omitempty"`
+	// BeforeSchema: 之前的状态的结构版本(0 = 当前;R7-3)
+	BeforeSchema int `json:"before_schema,omitempty"`
+}
+
+// AggMigrateExample: 迁移函数的一个例子(旧的结构版本 From 的状态 Old → 迁移之后 New;JSON 的样子)。
+type AggMigrateExample struct {
+	Name string `json:"name"`
+	From int    `json:"from"`
+	Old  any    `json:"old"`
+	New  any    `json:"new"`
 }
 
 // AggEmitted: 例子里发出的一条消息。

@@ -21,7 +21,8 @@ pattern:
         package: internal/rules/counter
         state: Counter
         new: New
-        schema: 1
+        migrate: Migrate
+        schema: 2
         max_bytes: 1024
         reasons:
             - LIMIT_REACHED
@@ -48,9 +49,31 @@ pattern:
                 value: 13
               after:
                 adds: 2
-                last_roll: 3
-                rolled_at: "2026-12-20T10:00:00+09:00"
+                last_roll:
+                    at: "2026-12-20T10:00:00+09:00"
+                    points: 3
                 value: 13
+            - name: 结构版本 1 的状态 → 先迁移,再掷(写回的是版本 2)
+              before:
+                adds: 1
+                last_roll: 4
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              request:
+                counter_id: c1
+                sides: 6
+              now: "2026-12-20T01:00:00Z"
+              seed: 42
+              result:
+                rolled: 3
+                value: 13
+              after:
+                adds: 2
+                last_roll:
+                    at: "2026-12-20T10:00:00+09:00"
+                    points: 3
+                value: 13
+              before_schema: 1
             - name: 不存在 → 找不到
               request:
                 counter_id: none
@@ -70,6 +93,32 @@ pattern:
               seed: 7
               error: LIMIT_REACHED
               unchanged: true
+        migrate_examples:
+            - name: 掷过骰子 → 点数和时刻合成一个对象
+              from: 1
+              old:
+                adds: 3
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              new:
+                adds: 3
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 4
+                notes:
+                    - a
+                value: 10
+            - name: 没掷过 → 没有 last_roll
+              from: 1
+              old:
+                adds: 1
+                value: 5
+              new:
+                adds: 1
+                value: 5
 datasource:
     table: ""
     filters: {}
@@ -77,7 +126,7 @@ datasource:
     sql: ""
 behavior:
     - when: 掷出的点数
-      then: 1 ~ 面数,由这次请求的随机种子决定(aggregate.Env.Rand)
+      then: 1 ~ 面数,由这次请求的随机种子决定(aggregate.Env.Rand);记下点数和时刻(last_roll 的 points、at)
     - when: 加了之后超过 1000
       then: 拒绝(LIMIT_REACHED)
     - when: 掷出的点数

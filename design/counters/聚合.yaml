@@ -1,11 +1,23 @@
 # 聚合的声明(R7 §6.1)。状态是规则包里的普通 Go 结构体,存成 JSON。
 聚合:
   counters:
-    说明: 一个计数器(值、备注、最后一次随机加的点数)
+    说明: 一个计数器(值、备注、最后一次掷骰子的点数和时刻)
     键: { counter_id: { 类型: 文本 } }
     状态: counter.Counter              # 项目里的规则包 internal/rules/counter
     初始: counter.New
-    结构版本: 1
+    # 结构版本 2(R7-3): 最后一次掷骰子的点数和时刻合成一个对象 last_roll: { points, at }
+    #   (版本 1 是两个字段 last_roll: 点数 / rolled_at: 时刻)。读到版本 1 的状态 → 先 counter.Migrate,写回时是版本 2
+    结构版本: 2
+    迁移: counter.Migrate
+    迁移例子:
+      - 说明: 掷过骰子 → 点数和时刻合成一个对象
+        结构版本: 1
+        旧: { value: 10, adds: 3, notes: [a], last_roll: 4, rolled_at: "2026-12-19T09:00:00+09:00" }
+        新: { value: 10, adds: 3, notes: [a], last_roll: { points: 4, at: "2026-12-19T09:00:00+09:00" } }
+      - 说明: 没掷过 → 没有 last_roll
+        结构版本: 1
+        旧: { value: 5, adds: 1 }
+        新: { value: 5, adds: 1 }
     视图: counter.View
     大小上限: 1KB                       # 备注多了会超过 → STATE_TOO_LARGE
     原因码: [ LIMIT_REACHED, BELOW_ZERO, SOURCE_NOT_FOUND, SAME_COUNTER ]

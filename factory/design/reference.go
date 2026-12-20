@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/MIERAI/api-factory/runtime/aggexec"
+
 	"apifactory/factory/cells"
 	"apifactory/factory/constraints"
 	"apifactory/factory/exits"
@@ -254,15 +256,25 @@ func aggregateReference(w func(string, ...any), code func([]string) string) {
 	w("纯函数只能用 `runtime/aggregate`(`Env`: 现在 / 随机 / 登录者;`Reject`: 业务拒绝);闸门禁止 浮点、crypto、reflect、unsafe 和 I/O(⚖️ A3)。\n\n")
 	w("**聚合的声明** `design/<领域>/聚合.yaml`(每种聚合可以写: %s):\n\n", code(AggregateKeys()))
 	w("```yaml\n聚合:\n  counters:\n    键: { counter_id: { 类型: 文本 } }   # 文本 / 整数64\n    状态: counter.Counter               # 项目里的 internal/rules/counter;项目外的包写完整的导入路径\n")
-	w("    初始: counter.New\n    结构版本: 1                          # > 1 要写 迁移: counter.Migrate\n    视图: counter.View                   # 可选: 命令的响应里带视图\n    大小上限: 1KB\n    原因码: [ LIMIT_REACHED, BELOW_ZERO ]\n```\n\n")
+	w("    初始: counter.New\n    结构版本: 2                          # > 1 要写 迁移 和 迁移例子\n")
+	w("    迁移: counter.Migrate                # func(旧的结构版本 int, 旧状态的 JSON []byte) (Counter, error)\n")
+	w("    迁移例子:                            # 每个旧的结构版本至少一个(%s;生成迁移函数的单元测试)\n", strings.Join(MigrateCaseKeys(), " / "))
+	w("      - { 说明: 点数和时刻合成一个对象, 结构版本: 1, 旧: { value: 1, last_roll: 4, rolled_at: \"2026-12-19T09:00:00+09:00\" }, 新: { value: 1, last_roll: { points: 4, at: \"2026-12-19T09:00:00+09:00\" } } }\n")
+	w("    视图: counter.View                   # 可选: 命令的响应里带视图\n    大小上限: 1KB\n    原因码: [ LIMIT_REACHED, BELOW_ZERO ]\n```\n\n")
 	w("```yaml\n种类: 聚合命令\n聚合: counters\n键: 输入.counter_id              # 或 登录者\n不存在时: 新建                  # 或 报错\n函数: counter.Add               # func(Counter, AddInput, aggregate.Env) (Counter, AddResult, []aggregate.Event, error)\n")
 	w("输入:\n  counter_id: { 类型: 文本,   必填: 是, 长度: 1~32 }\n  by:         { 类型: 整数32, 必填: 是, 范围: \"-100~100\" }\n```\n\n")
 	w("- 请求 = `request_id`(工厂加的,客户端生成的 UUID,必填 ⚖️ A5)+ 输入;输入按设计稿的名字做成 JSON 解到规则包的输入类型(未知的键 = 错误)。响应 = `version` + `result`(结果的 JSON)+ `view`(有视图时)\n")
 	w("- 同一个请求编号重发 → 返回第一次的响应(业务拒绝 / STATE_TOO_LARGE 也一样),不再执行;同一个编号、不同的请求 → `FAILED_PRECONDITION`(REQUEST_ID_REUSED)\n")
 	w("- 错误: 不存在 + `报错` → `NOT_FOUND`;`aggregate.Reject(原因码)` → `FAILED_PRECONDITION`(原因码必须在 `原因码` 里声明,没声明的 = `INTERNAL`);状态超过大小上限 → `FAILED_PRECONDITION`(STATE_TOO_LARGE);纯函数 panic / 返回别的 error / 状态解不开 / 结构版本比代码新 → `INTERNAL`,什么都不写\n")
 	w("- `种类: 聚合读取`: `函数` = 视图函数(`func(状态, aggregate.Env) 视图`),`不存在时: 初始 / 报错`(不写 = 报错);响应 = `version` + `view`\n")
-	w("- 用例(%s): `之前`(状态的 JSON,或 `不存在`)、`种子`(随机的种子)、`登录者`、`结果` / `视图`(写出来的键)、`错误`(原因码 / STATE_TOO_LARGE / `找不到`)、`之后`(完整的状态,或 `不变`)。", code(AggregateCaseKeys()))
-	w("工厂用用例生成纯函数的单元测试,并经过服务器验收;另外自动跑: 状态差分(参考模型 = 同一个纯函数;键 新 / 已有,请求编号 新 / 重发 / 冲突)、每一步的故障注入、并发(同一个编号 8 次、同一个键 N 个编号、不同的键不互相等)\n")
+	w("- 用例(%s): `之前`(状态的 JSON,或 `不存在`)、`之前结构版本`(R7-3: 之前 是旧的结构版本的状态 → 执行器先迁移,写回的是当前的版本;不写 = 当前)、`种子`(随机的种子)、`登录者`、`结果` / `视图`(写出来的键)、`错误`(原因码 / STATE_TOO_LARGE / `找不到`)、`之后`(完整的状态,或 `不变`)。", code(AggregateCaseKeys()))
+	w("工厂用用例生成纯函数的单元测试,并经过服务器验收;另外自动跑: 状态差分(参考模型 = 同一个纯函数;键 新 / 已有 / 旧的结构版本,请求编号 新 / 重发 / 冲突;")
+	w("每个请求之后比较聚合表、请求编号、outbox 和**操作记录的每一行**: 输入、参考的值、种子、现在、登录者、结构版本、状态摘要、响应摘要、事件、快照)、")
+	w("每一步的故障注入、并发(同一个编号 8 次、同一个键 N 个编号、不同的键不互相等、别的事务锁着这一行时请求排队 = 悲观锁)\n")
+	w("- 确定性(R7-3, r7-aggregates.md §7.4): 每个用例(单元测试和验收各自)执行 20 次,新状态、结果、视图、事件、拒绝逐字节相同(抓 map 的遍历顺序、`env.Rand()` 以外的随机来源)。")
+	w("`现在` 精确到微秒(和操作记录一样),时区 = 领域的时区(UTC 的领域 = UTC,不是进程的本地时区)\n")
+	w("- 重放(R7-3, §6.4): 状态差分、故障注入、并发之后,每份聚合从操作记录的起点重放(纯函数用记录里的输入、参考的值、种子、现在),每一步的状态摘要、响应摘要、事件和最后的表都要一致;")
+	w("有参考的命令先删掉参考的数据再重放一次(重放不重新读参考)。线上用 `factory agg replay`(下面)\n")
 	w("- 测试用的环境变量: `FACTORY_TEST_SEED=1` 时请求头 `X-Factory-Seed` 固定随机的种子(生产不认);`FACTORY_ACTOR_HEADER` = 网关写登录者的请求头名(不设置 = 没有登录者)\n")
 	w("- `参考`(R7-2,最多 %d 个): `{ 名字: { 表: t, 键: { 列: 输入.x }, 找不到时: 报错 原因码 | 空 } }`(键 = 表的主键 / 唯一键的全部列)或 `{ 聚合: n, 键: 输入.x, 视图: 包.函数, 找不到时: … }`。", exits.AggMaxRefs)
 	w("锁之后、纯函数之前按键读(不加锁),`{名字: 值 | null}` 交给纯函数的第 3 个参数(`func(状态, 输入, 参考, aggregate.Env)`),同时写进操作记录;找不到 + 报错 = 业务拒绝(纯函数不执行)。表的参考 = 整行(`to_jsonb`)。用例写 `参考: { 名字: 值 }`(没写的 = 找不到)\n")
@@ -271,6 +283,13 @@ func aggregateReference(w func(string, ...any), code func([]string) string) {
 	w("- `种类: 聚合消息处理`(R7-2): `收到: 类型`、`聚合`、`键: 消息.x`(文本的键可以用整数的字段)、`不存在时`、`函数`(输入 = 消息的 data)、`去重: 消息.x`(同一个值只执行一次: 请求编号 = 它的 UUID 化;R4 按消息 id 的去重照旧)。")
 	w("业务拒绝 = 确认 + 业务结果 `rejected:原因码`;不存在 + 报错 / 同一个去重值不同的内容 = 毒消息;规则的 bug = 重试(用完进死信)。用例的 `输入` = 消息的 data\n")
 	w("- 还不支持: 枚举 / 列表 / 小数的输入、UUID 的键;一条消息对多份聚合(要知道「哪些购物车含有这个商品」= 普通的表 + 查询)\n")
+	w("\n**重放** `factory [--project DIR] agg replay [--db URL] [--from N] [--any-rules] [--json] <聚合> <键>`(R7-3): 编译项目的服务器(规则 = 现在的代码),")
+	w("用它的子命令 `agg-replay`(只读事务)从操作记录(`factory_agg_ops`: 版本 1 和每 %d 个版本存一份快照;每一条有输入、参考的值、种子、现在、登录者、规则的版本、状态摘要、响应摘要、事件)", aggexec.SnapshotEvery)
+	w("重放一份聚合,报告第一处不一致(哪个版本、哪个 API、哪个请求编号、状态 / 响应 / 事件),最后和表里的状态比较。")
+	w("起点 = 最近的快照(`--from N`: 版本 N 或更早的最近一份;`--from 1` = 从头)。记录的规则版本和现在的不同 → 停在那里;`--any-rules` = 继续。退出码 0 一致 / 1 不一致 / 2 错误。用途:\n\n")
+	w("- 查问题: 「这份聚合怎么变成现在这样」—— 重放到哪一步不一样,就是哪个请求\n")
+	w("- 换规则之前的回归: 新的规则在旧的记录上重放(`--any-rules`),第一处不一致 = 新规则改变了结果的第一个请求\n")
+	w("- 确定性的线上抽查: 同一个规则版本的记录重放必须一致;不一致 = 规则不确定,或者有人不经过执行器改了表\n")
 }
 
 // machineReference: 状态机(R5)的一节。

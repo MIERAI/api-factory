@@ -24,6 +24,10 @@
         result: 2
         version: 1
         view: 3
+    CounterAddedV1:
+        by: 2
+        counter_id: 1
+        value: 3
     CounterCopiedV1:
         counter_id: 1
         from_id: 2

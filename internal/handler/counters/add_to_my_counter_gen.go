@@ -10,6 +10,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/aggexec"
+	"github.com/MIERAI/api-factory/runtime/message"
+	"github.com/MIERAI/api-factory/runtime/outbox"
 
 	countersv1 "apifactory/gen/factory/counters/v1"
 	counterrules "apifactory/internal/rules/counter"
@@ -23,7 +25,13 @@ func addToMyCounterInput(m *countersv1.AddToMyCounterRequest) map[string]any {
 }
 
 // aggAddToMyCounter: 聚合 counters 的命令(纯函数 counter.Add;不存在时新建)。
-var aggAddToMyCounter = aggexec.NewCommand("AddToMyCounter", aggCounters, counterrules.Add, true, aggexec.ViewFunc(counterrules.View))
+var aggAddToMyCounter = aggexec.NewCommand("AddToMyCounter", aggCounters, counterrules.Add, true, aggexec.ViewFunc(counterrules.View)).WithEmits(outbox.NewWriter("factory"), map[string]aggexec.Emit{
+	"counter.added": {Kind: message.Event, Version: 1, Subject: "counter_id", Fields: []aggexec.Field{
+		{Name: "counter_id", Type: "string", Required: true},
+		{Name: "by", Type: "integer", Required: false},
+		{Name: "value", Type: "int64", Required: false},
+	}},
+})
 
 // AddToMyCounter 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 func (h *Handler) AddToMyCounter(ctx context.Context, req *connect.Request[countersv1.AddToMyCounterRequest]) (*connect.Response[countersv1.AddToMyCounterResponse], error) {

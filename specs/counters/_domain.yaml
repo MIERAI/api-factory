@@ -7,3 +7,5 @@ review_decisions:
       decision: 保持现在的行为(共用)
     - question: 登录者的 ID 超过 32 个字符时(例如用邮箱登录),AddToMyCounter 照样能新建和修改这个计数器,但 GetCounter 的 counter_id 最长 32,读不到它。这样可以吗?
       decision: 保持现在的行为
+    - question: 登录者的 ID 超过 64 个字符时(例如很长的邮箱),计数器可以加减,但 counter.added 的「计数器」最长只能 64 个字符,这个消息发不出去。这时整个请求应该怎么处理?
+      decision: 放宽消息的长度(改设计)

@@ -436,10 +436,9 @@ func callMigrate[S any](fn func(int, []byte) (S, error), from int, old []byte) (
 
 // envOf: 这个请求的环境(现在 = 请求开始的时刻,领域时区;种子;登录者)。
 func envOf(ctx context.Context, loc *time.Location) (aggregate.Env, error) {
-	now := clock.Now(ctx)
-	if loc != nil {
-		now = now.In(loc)
-	}
+	// 微秒: 操作记录的 now 是 timestamptz(微秒),重放(§6.4)用记录里的值,纯函数看到的必须是同一个时刻
+	now := clock.Now(ctx).Truncate(time.Microsecond)
+	now = inZone(now, loc)
 	seed, err := seedOf(ctx)
 	if err != nil {
 		return aggregate.Env{}, err
@@ -456,6 +455,14 @@ func seedOf(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	return binary.BigEndian.Uint64(b[:]), nil
+}
+
+// inZone: 现在 → 领域时区(nil = UTC)。不能用进程的本地时区: 同一个请求在别的机器上重放(§6.4)要得到同一个 Env.Now。
+func inZone(t time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		return t.UTC()
+	}
+	return t.In(loc)
 }
 
 func inputDigest(api string, in []byte) string {
