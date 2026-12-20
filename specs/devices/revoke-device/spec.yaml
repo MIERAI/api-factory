@@ -45,6 +45,8 @@ behavior:
       then: 作废(作废的时间 = 现在,原因 1),revoked = 是
     - when: 已经作废了、别人的、不存在
       then: 什么都不改,revoked = 否(不区分)
+    - when: 自己的、还有效的设备,即使是这个用户最后一个有效设备
+      then: 照样作废(作废的时间 = 现在,原因 1),revoked = 是;之后这个用户没有有效设备,要登录只能重新建号
 acceptance:
     fixtures:
         user_devices:
@@ -121,4 +123,6 @@ acceptance:
           after:
             unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: '用户只剩一个有效设备时(例: U1 只有 D1 有效),能不能把这最后一个也作废?作废之后这个用户就没有任何设备能登录了'
+      decision: '保持现在的行为: 最后一个也可以作废'

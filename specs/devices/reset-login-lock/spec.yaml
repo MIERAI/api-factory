@@ -64,6 +64,8 @@ behavior:
       then: 不改;审计记录照样写(was_locked = 否)
     - when: user_id 在 device_users 里不存在
       then: '和没有锁定记录一样: 不改,unlocked = 否,审计记录照样写(was_locked = 否)'
+    - when: 判断要不要解锁时
+      then: '只看 login_locks 里这个用户的行,不管 device_users 里有没有这个用户: login_locks 没有这一行 → 不改,unlocked = 否,审计记录照样写(was_locked = 否);有这一行且 locked_until 有值 → 照常解锁,unlocked = 是(A1 的规则改成「login_locks 里没有这个用户的行」)'
 acceptance:
     fixtures:
         lock_resets:
@@ -160,3 +162,5 @@ logic_examples: []
 review_decisions:
     - question: '运营输错了用户编号(device_users 里根本没有这个用户,例: U9),是照常返回成功并写审计记录,还是报「找不到用户」?'
       decision: '保持现在的行为: 不存在的用户也当作没有记录'
+    - question: 'login_locks 里有这个用户的锁定记录、但 device_users 里没有这个用户时(例: 例子里的 U1,准备数据的 device_users 是空的),运营解除是照常解锁,还是按 A1 的规则当作「不改」?'
+      decision: '保持现在的行为: 只看 login_locks,不看 device_users'

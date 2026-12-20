@@ -10,3 +10,11 @@
     回答: "保持现在的行为: 不存在的用户也当作没有记录"
     补充规则: { 情况: "user_id 在 device_users 里不存在", 结果: "和没有锁定记录一样: 不改,unlocked = 否,审计记录照样写(was_locked = 否)" }
     来自: "ResetLoginLock 的审查 2026-12-20 20261220-104001-claude-devices.reset-login-lock"
+
+  - 问题: "login_locks 里有这个用户的锁定记录、但 device_users 里没有这个用户时(例: 例子里的 U1,准备数据的 device_users 是空的),运营解除是照常解锁,还是按 A1 的规则当作「不改」?"
+    位置: "业务规则(A1 带来的「user_id 在 device_users 里不存在」)/ 操作 解锁 / 例子「锁着 → 解锁」(U1)"
+    选项: ["保持现在的行为: 只看 login_locks,不看 device_users", "改设计: device_users 里不存在就一律不改"]
+    问题编号: ["20261220-104232-claude-devices.reset-login-lock#F1"]
+    回答: "保持现在的行为: 只看 login_locks,不看 device_users"
+    补充规则: { 情况: "判断要不要解锁时", 结果: "只看 login_locks 里这个用户的行,不管 device_users 里有没有这个用户: login_locks 没有这一行 → 不改,unlocked = 否,审计记录照样写(was_locked = 否);有这一行且 locked_until 有值 → 照常解锁,unlocked = 是(A1 的规则改成「login_locks 里没有这个用户的行」)" }
+    来自: "ResetLoginLock 的审查 2026-12-20 20261220-104232-claude-devices.reset-login-lock"
