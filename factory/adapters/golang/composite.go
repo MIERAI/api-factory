@@ -72,6 +72,18 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 		return "env.ID", nil
 	case "actor": // 登录者(handler 开头从 ctx 取出: me)
 		return "me", nil
+	case "operator": // 运营者(G5;handler 开头从 ctx 取出: opr)
+		return "opr", nil
+	case "flag": // 操作名.已更新 / 操作名.新建(G5): 执行到这个操作时才知道
+		i, ok := cg.idx[x.Ref]
+		if !ok {
+			return "", fmt.Errorf("command: %s is not an op", x.Ref)
+		}
+		v := "updated"
+		if x.Name == "新建" {
+			v = "created"
+		}
+		return fmt.Sprintf("txn.Later(func() any { return %s%d })", v, i), nil
 	case "gen": // 生成.名字(G2): 这次尝试的码(变量 gen<名字>)
 		return genVar(x.Name), nil
 	case "digest", "sign": // 摘要 / 签名摘要(G2): 在 Go 里算
@@ -156,6 +168,13 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("txn.Cmp(%q, %s, %s)", x.Op, a, b), nil
+	case "isnull", "notnull": // 列 为空 / 列 不为空(G5)
+		a, err := cg.expr(x.Args[0])
+		if err != nil {
+			return "", err
+		}
+		fn := map[string]string{"isnull": "IsNull", "notnull": "IsNotNull"}[x.Op]
+		return fmt.Sprintf("txn.%s(%s)", fn, a), nil
 	case "and":
 		var parts []string
 		for _, a := range x.Args {
@@ -176,7 +195,7 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 
 func (cg *cmdGen) col(v ir.CommandVal) (string, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "go", "gen", "digest", "sign", "now_add":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "go", "gen", "digest", "sign", "now_add":
 		x, err := cg.value(v.Expr)
 		if err != nil {
 			return "", err
@@ -308,8 +327,8 @@ func genComposite(g *genCtx) (string, error) {
 	hasEach := false
 	for i, op := range cmd.Ops {
 		cg.item = nil
-		if op.Each != "" && (op.Only != "" || op.Skip) {
-			return "", fmt.Errorf("op %s: 每项 的操作不支持 仅当 / 不满足: 跳过", op.Name)
+		if op.Each != "" && (op.Only != "" || op.Skip || op.NotFoundSkip) {
+			return "", fmt.Errorf("op %s: 每项 的操作不支持 仅当 / 不满足: 跳过 / 找不到时: 跳过", op.Name)
 		}
 		if op.Each != "" {
 			hasEach = true
@@ -345,6 +364,10 @@ func genComposite(g *genCtx) (string, error) {
 		}
 		if o.Created {
 			res = append(res, fmt.Sprintf("%s: created%d,", goCamelCase(f.Name), n))
+			continue
+		}
+		if o.Updated { // G5: 更新 是否真的更新了
+			res = append(res, fmt.Sprintf("%s: updated%d,", goCamelCase(f.Name), n))
 			continue
 		}
 		goType, _ := goOfSQL(o.Type)
@@ -383,6 +406,11 @@ func genComposite(g *genCtx) (string, error) {
 		g.use("errors", "")
 		b.WriteString("\tme := actor.From(ctx)\n\tif me == \"\" {\n\t\treturn nil, connect.NewError(connect.CodeUnauthenticated, errors.New(\"no signed-in user\"))\n\t}\n")
 	}
+	if cmd.UsesOperator() { // 运营者(G5): 运行库认证的运营(访问: 运营 已经检查过;这里再挡一次别的调用方)
+		g.use(runtimeModule+"/actor", "")
+		g.use("errors", "")
+		b.WriteString("\tp := actor.PrincipalFrom(ctx)\n\tif p.Level != actor.Operator {\n\t\treturn nil, connect.NewError(connect.CodePermissionDenied, errors.New(\"operator only\"))\n\t}\n\topr := p.ID\n")
+	}
 	if hk := hotKeyLine(g.api); hk != "" { // 热键监控(同时抢: 不确定;docs/design/hotspots.md §5)
 		g.use("github.com/MIERAI/api-factory/runtime/metrics", "")
 		g.use("fmt", "")
@@ -392,12 +420,14 @@ func genComposite(g *genCtx) (string, error) {
 	for _, v := range vars {
 		fmt.Fprintf(&b, "\t%s\n", v)
 	}
-	for _, p := range pre {
-		fmt.Fprintf(&b, "\t%s\n", p)
+	if len(cmd.Gens) == 0 { // 生成(G2)的码: 组装值的语句要在每次尝试生成码之后(见下面的循环)
+		for _, p := range pre {
+			fmt.Fprintf(&b, "\t%s\n", p)
+		}
 	}
-	onlyOps := map[string]bool{} // 仅当 的操作可能没有执行: 后面不能引用它的返回值(值是空的)
+	onlyOps := map[string]bool{} // 仅当 / 找不到时: 跳过 的操作可能没有执行: 后面不能引用它的返回值(值是空的)
 	for _, op := range cmd.Ops {
-		if op.Only != "" && op.Each == "" {
+		if (op.Only != "" || op.NotFoundSkip) && op.Each == "" {
 			onlyOps[op.Name] = true
 		}
 	}
@@ -414,17 +444,17 @@ func genComposite(g *genCtx) (string, error) {
 		}
 	}
 	for _, o := range cmd.Outputs {
-		if onlyOps[o.Op] {
+		if onlyOps[o.Op] && !o.Created && !o.Updated {
 			return "", fmt.Errorf("output %s: %s 有 仅当(可能没有执行),不能输出它的返回值", o.Field, o.Op)
 		}
 	}
 	flow := false // 仅当 / 不满足: 跳过(B4): 按顺序一个个执行(和消息处理器同样的写法)
 	for _, op := range cmd.Ops {
-		if op.Each == "" && (op.Only != "" || op.Skip) {
+		if op.Each == "" && (op.Only != "" || op.Skip || op.NotFoundSkip || op.Updated) {
 			flow = true
 		}
 		if op.Updated {
-			fmt.Fprintf(&b, "\tvar updated%d bool // %s: 真的更新了(仅当 用)\n", idx[op.Name], op.Name)
+			fmt.Fprintf(&b, "\tvar updated%d bool // %s: 真的更新了(仅当 / 输出 / 值 用)\n", idx[op.Name], op.Name)
 		}
 	}
 	if hasEach || flow { // 每项(R5): 一个事务里按顺序执行,连续的同一个 每项 的操作 = 一个循环
@@ -493,6 +523,12 @@ func genComposite(g *genCtx) (string, error) {
 		for _, x := range cmd.Gens {
 			decl = append(decl, genVar(x.Name))
 			gen = append(gen, fmt.Sprintf("\t\tif %s, err = secret.Code(ctx, %q, %d, attempt); err != nil {\n\t\t\treturn nil, connect.NewError(connect.CodeInternal, err)\n\t\t}\n", genVar(x.Name), x.Name, x.Len))
+			if x.Prefix != "" { // G5: 固定的前缀
+				gen = append(gen, fmt.Sprintf("\t\t%s = %q + %s\n", genVar(x.Name), x.Prefix, genVar(x.Name)))
+			}
+		}
+		for _, p := range pre { // 可以不传的输入的值(G5 之前: 在生成码之前组装,值里的码是空的)
+			gen = append(gen, "\t\t"+strings.ReplaceAll(p, "\n", "\n\t")+"\n")
 		}
 		fmt.Fprintf(&b, "\tvar %s string // 生成的码: 原文只进响应,不进数据库 / 日志\n\tvar err error\n\tfor attempt := 0; attempt < secret.Attempts; attempt++ {\n%s\t\tif err = %s; txn.ReasonOf(err) != txn.Unique {\n\t\t\tbreak\n\t\t}\n\t}\n\tif err != nil {\n\t\treturn nil, writeError(err)\n\t}\n",
 			strings.Join(decl, ", "), strings.Join(gen, ""), run)
@@ -514,13 +550,29 @@ func flowOp(op ir.CommandOp, n int, lit string, idx map[string]int) string {
 		fmt.Fprintf(&b, "%sif %s%d { // 仅当 %s.%s\n", ind, flag, idx[op.Only], op.Only, op.OnlyFlag)
 		ind += "\t"
 	}
+	var skip, why []string // 不是错误的原因: 不满足: 跳过 / 找不到时: 跳过(G5)
+	if op.Skip {
+		skip, why = append(skip, "txn.Unmet"), append(why, "条件不成立")
+	}
+	if op.NotFoundSkip {
+		skip, why = append(skip, "txn.NotFound"), append(why, "找不到")
+	}
+	note := strings.Join(why, " / ") + ": 跳过"
+	notSkip := "true"
+	if len(skip) > 0 {
+		var cs []string
+		for _, r := range skip {
+			cs = append(cs, "txn.ReasonOf(err) != "+r)
+		}
+		notSkip = strings.Join(cs, " && ")
+	}
 	switch {
-	case op.Skip && op.Updated:
-		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err == nil {\n%s\tupdated%d = true\n%s} else if txn.ReasonOf(err) != txn.Unmet { // 条件不成立: 跳过\n%s\treturn err\n%s}\n",
-			ind, lit, ind, ind, n, ind, ind, ind)
-	case op.Skip:
-		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil && txn.ReasonOf(err) != txn.Unmet { // 条件不成立: 跳过\n%s\treturn err\n%s}\n",
-			ind, lit, ind, ind, ind)
+	case len(skip) > 0 && op.Updated:
+		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err == nil {\n%s\tupdated%d = true\n%s} else if %s { // %s\n%s\treturn err\n%s}\n",
+			ind, lit, ind, ind, n, ind, notSkip, note, ind, ind)
+	case len(skip) > 0:
+		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil && %s { // %s\n%s\treturn err\n%s}\n",
+			ind, lit, ind, notSkip, note, ind, ind)
 	default:
 		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil {\n%s\treturn err\n%s}\n", ind, lit, ind, ind, ind)
 		if op.Updated {

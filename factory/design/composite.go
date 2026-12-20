@@ -126,6 +126,8 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		e.add(1, "%v", err)
 	}
 	tables := map[string]string{} // 操作名 → 表
+	kinds := map[string]string{}  // 操作名 → 种类(G5: 操作名.已更新 / 操作名.新建)
+	maybe := map[string]bool{}    // 可能没有执行的操作(仅当 / 找不到时: 跳过): 后面不能引用它的列
 	blockOf := map[string]int{}   // 每项 的操作 → 循环(第一个操作的下标 + 1;0 = 不在循环里)
 	block := 0
 	for i := range cmd.Ops {
@@ -186,8 +188,8 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 				if b := blockOf[ref]; b != 0 && b != curBlock {
 					return "", fmt.Errorf("%s.%s: %s 是 每项 的操作(每个元素一次),只能在同一个 每项 里引用", ref, col, ref)
 				}
-				if col == exits.CreatedWord {
-					return "", fmt.Errorf("%s.新建 只能用于输出(仅当 在 R4)", ref)
+				if maybe[ref] {
+					return "", fmt.Errorf("%s.%s: %s 可能没有执行(仅当 / 找不到时: 跳过),不能引用它的列(可以写 %s.%s)", ref, col, ref, ref, exits.UpdatedWord)
 				}
 				cc, ok := c.column(rt, col)
 				if !ok {
@@ -199,6 +201,21 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			Item:    opItem,
 			RefEnum: c.refEnum(tables),
 			Env:     handler,
+			Flag: func(ref, flag string) error { // G5: 值里的 操作名.已更新 / 操作名.新建
+				if handler {
+					return fmt.Errorf("%s.%s 只能写在请求的组合命令里", ref, flag)
+				}
+				k, ok := kinds[ref]
+				switch {
+				case !ok:
+					return fmt.Errorf("%s.%s: %s 不是前面的操作", ref, flag, ref)
+				case blockOf[ref] != 0:
+					return fmt.Errorf("%s.%s: %s 是 每项 的操作(每个元素一次)", ref, flag, ref)
+				case flag == exits.UpdatedWord && k != "update", flag == exits.CreatedWord && k != "insert_idempotent":
+					return fmt.Errorf("%s.%s: 已更新 只用于 更新,新建 只用于 幂等新建", ref, flag)
+				}
+				return nil
+			},
 			Gen: func(name string) bool {
 				genUsed[name] = gens[name]
 				return gens[name]
@@ -310,6 +327,7 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 				if err == nil {
 					s2 := sc
 					s2.Column = colType
+					s2.Flag = nil // 条件里不能写 操作名.已更新(写在值里)
 					err = command.Resolve(tree, s2, "", "", "")
 				}
 				if err != nil {
@@ -347,10 +365,22 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		if op.Skip && op.Kind != "update" {
 			e.add(1, "%s: 不满足: 跳过 只能用于 更新", where)
 		}
+		if op.NotFoundSkip { // G5
+			switch {
+			case handler:
+				e.add(1, "%s: 找不到时: 跳过 只能用在请求的组合命令里(消息处理器: 找不到 = 毒消息)", where)
+			case op.Kind != "update" && op.Kind != "delete":
+				e.add(1, "%s: 找不到时: 跳过 只能用于 更新 / 删除", where)
+			case op.Each != "":
+				e.add(1, "%s: 每项 的操作不能写 找不到时: 跳过", where)
+			}
+		}
 		if _, dup := tables[op.Name]; dup {
 			e.add(1, "%s: 操作名重复", where)
 		}
 		tables[op.Name] = op.Table
+		kinds[op.Name] = op.Kind
+		maybe[op.Name] = op.NotFoundSkip || (!handler && op.Only != "")
 		blockOf[op.Name] = curBlock
 	}
 	for _, em := range cmd.Emit { // 发出: 每项 的操作的返回值不能用(哪一个元素?)
@@ -408,6 +438,15 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			continue
 		case col == exits.CreatedWord:
 			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Created: true})
+			continue
+		case col == exits.UpdatedWord && kind != "update":
+			e.add(o.Line, "输出 %s: 来自 %s: 已更新 只有 更新 有", o.Name, o.From)
+			continue
+		case col == exits.UpdatedWord: // G5: 是否真的更新了(找不到 / 条件不成立 + 跳过 = 否)
+			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Updated: true})
+			continue
+		case maybe[ref]:
+			e.add(o.Line, "输出 %s: 来自 %s: %s 可能没有执行(仅当 / 找不到时: 跳过),只能输出 %s.%s", o.Name, o.From, ref, ref, exits.UpdatedWord)
 			continue
 		}
 		if _, ok := c.column(tables[ref], col); !ok {
@@ -471,7 +510,7 @@ func (c *ctx) compositeFields(a *API, e *errs) []*field {
 			out = append(out, f)
 			continue
 		}
-		if src.Created {
+		if src.Created || src.Updated {
 			f.Type, f.kind = "bool", "bool"
 			out = append(out, f)
 			continue

@@ -13,6 +13,7 @@ import (
 	"apifactory/gen/factory/buddies/v1/buddiesv1connect"
 	"apifactory/gen/factory/catalog/v1/catalogv1connect"
 	"apifactory/gen/factory/counters/v1/countersv1connect"
+	"apifactory/gen/factory/devices/v1/devicesv1connect"
 	"apifactory/gen/factory/invites/v1/invitesv1connect"
 	"apifactory/gen/factory/jobs/v1/jobsv1connect"
 	"apifactory/gen/factory/ledger/v1/ledgerv1connect"
@@ -27,6 +28,7 @@ import (
 	buddieshandler "apifactory/internal/handler/buddies"
 	cataloghandler "apifactory/internal/handler/catalog"
 	countershandler "apifactory/internal/handler/counters"
+	deviceshandler "apifactory/internal/handler/devices"
 	inviteshandler "apifactory/internal/handler/invites"
 	jobshandler "apifactory/internal/handler/jobs"
 	ledgerhandler "apifactory/internal/handler/ledger"
@@ -78,6 +80,10 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := countershandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := countersv1connect.NewCounterServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh, Access: countershandler.Access})
+	}
+	{
+		path, h := devicesv1connect.NewDeviceServiceHandler(deviceshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
+		out = append(out, server.Service{Path: path, Handler: h, Access: deviceshandler.Access})
 	}
 	{
 		path, h := invitesv1connect.NewInviteServiceHandler(inviteshandler.New(q, deps.Pager, deps.Shards, tx), opts...)

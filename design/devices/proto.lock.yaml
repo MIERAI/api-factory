@@ -1,0 +1,18 @@
+# 由设计编译器维护,不要手改。proto 的字段编号对外发布后不能变: 只追加,删掉的字段编号保留(reserved)
+字段编号:
+    RegisterDeviceRequest:
+        label: 1
+    RegisterDeviceResponse:
+        device_id: 2
+        token: 3
+        user_id: 1
+    ResetLoginLockRequest:
+        reason: 2
+        user_id: 1
+    ResetLoginLockResponse:
+        audit_id: 2
+        unlocked: 1
+    RevokeDeviceRequest:
+        device_id: 1
+    RevokeDeviceResponse:
+        revoked: 1

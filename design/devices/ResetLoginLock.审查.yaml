@@ -1,0 +1,28 @@
+# ============================================================================
+# 审查记录: 这个文件由工厂写入,不用自己写(factory answer)。
+# ============================================================================
+问答:
+
+  - 问题: "运营输错了用户编号(device_users 里根本没有这个用户,例: U9),是照常返回成功并写审计记录,还是报「找不到用户」?"
+    位置: "输入 user_id / 操作 解锁 的「找不到时: 跳过」/ 例子「没有记录」(U9)"
+    选项: ["保持现在的行为: 不存在的用户也当作没有记录", "不存在的用户 → 找不到用户"]
+    问题编号: ["20261220-104001-claude-devices.reset-login-lock#F2"]
+    回答: "保持现在的行为: 不存在的用户也当作没有记录"
+    补充规则: { 情况: "user_id 在 device_users 里不存在", 结果: "和没有锁定记录一样: 不改,unlocked = 否,审计记录照样写(was_locked = 否)" }
+    来自: "ResetLoginLock 的审查 2026-12-20 20261220-104001-claude-devices.reset-login-lock"
+
+  - 问题: "login_locks 里有这个用户的锁定记录、但 device_users 里没有这个用户时(例: 例子里的 U1,准备数据的 device_users 是空的),运营解除是照常解锁,还是按 A1 的规则当作「不改」?"
+    位置: "业务规则(A1 带来的「user_id 在 device_users 里不存在」)/ 操作 解锁 / 例子「锁着 → 解锁」(U1)"
+    选项: ["保持现在的行为: 只看 login_locks,不看 device_users", "改设计: device_users 里不存在就一律不改"]
+    问题编号: ["20261220-104232-claude-devices.reset-login-lock#F1"]
+    回答: "保持现在的行为: 只看 login_locks,不看 device_users"
+    补充规则: { 情况: "判断要不要解锁时", 结果: "只看 login_locks 里这个用户的行,不管 device_users 里有没有这个用户: login_locks 没有这一行 → 不改,unlocked = 否,审计记录照样写(was_locked = 否);有这一行且 locked_until 有值 → 照常解锁,unlocked = 是(A1 的规则改成「login_locks 里没有这个用户的行」)" }
+    来自: "ResetLoginLock 的审查 2026-12-20 20261220-104232-claude-devices.reset-login-lock"
+
+  - 问题: "业务规则里还留着 A1 的原文「user_id 在 device_users 里不存在 → 不改,unlocked = 否」,而 A2 已经决定「只看 login_locks」。按 A1 原文,例子里的 U1(device_users 是空的)应该不改;按 A2,U1 照常解锁。A1 这条要改成哪种写法?"
+    位置: "业务规则「user_id 在 device_users 里不存在」(A1)/ 业务规则「判断要不要解锁时」(A2)/ 例子「锁着 → 解锁」(U1)"
+    选项: ["把 A1 那条改成按 login_locks 判断(和 A2 一致)", "把 A1 那条收窄成两张表都没有"]
+    问题编号: ["20261220-104417-claude-devices.reset-login-lock#F1"]
+    回答: "把 A1 那条改成按 login_locks 判断(和 A2 一致)"
+    补充规则: { 情况: "login_locks 里没有这个用户的行(不管 device_users 里有没有这个用户)", 结果: "不改,unlocked = 否,审计记录照样写(was_locked = 否)" }
+    来自: "ResetLoginLock 的审查 2026-12-20 20261220-104417-claude-devices.reset-login-lock"

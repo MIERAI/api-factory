@@ -20,6 +20,7 @@ import (
 //   - "+" / "-": Args[0] ± Args[1];"*": Args[0] × Args[1](R5: 数量 × 单价)
 //   - "cast": Args[0]::Name(参数的类型: 两边都是参数的乘法,Postgres 推不出参数的类型)
 //   - "=" / "<>" / "<" / "<=" / ">" / ">=": 比较(任一边为空 → 不确定 → 条件不成立)
+//   - "isnull" / "notnull": Args[0] 为空 / 不为空(G5: 条件里的 列 为空)
 //   - "and": 全部成立
 type Expr struct {
 	Op    string
@@ -46,6 +47,10 @@ func T(x *Expr, typ string) *Expr { return &Expr{Op: "cast", Name: typ, Args: []
 
 // Cmp: 比较(op = "=" / "<>" / "<" / "<=" / ">" / ">=")。
 func Cmp(op string, a, b *Expr) *Expr { return &Expr{Op: op, Args: []*Expr{a, b}} }
+
+// IsNull / IsNotNull: x 为空 / 不为空(G5)。
+func IsNull(x *Expr) *Expr    { return &Expr{Op: "isnull", Args: []*Expr{x}} }
+func IsNotNull(x *Expr) *Expr { return &Expr{Op: "notnull", Args: []*Expr{x}} }
 
 // And: 全部成立。
 func And(xs ...*Expr) *Expr { return &Expr{Op: "and", Args: xs} }
@@ -102,6 +107,19 @@ func sqlExpr(b *strings.Builder, x *Expr, args *[]any) error {
 			return err
 		}
 		b.WriteString(")")
+	case x.Op == "isnull" || x.Op == "notnull":
+		if len(x.Args) != 1 {
+			return fmt.Errorf("txn: %s needs 1 operand, got %d", x.Op, len(x.Args))
+		}
+		b.WriteString("(")
+		if err := sqlExpr(b, x.Args[0], args); err != nil {
+			return err
+		}
+		if x.Op == "isnull" {
+			b.WriteString(" IS NULL)")
+		} else {
+			b.WriteString(" IS NOT NULL)")
+		}
 	case x.Op == "and":
 		if len(x.Args) == 0 {
 			return errors.New("txn: and without operands")
@@ -135,5 +153,5 @@ func isCond(x *Expr) bool {
 		}
 		return len(x.Args) > 0
 	}
-	return cmpOps[x.Op]
+	return cmpOps[x.Op] || x.Op == "isnull" || x.Op == "notnull"
 }

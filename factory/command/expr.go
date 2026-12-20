@@ -24,6 +24,12 @@ package command
 //	现在 + 24 小时               现在 ± 时长(秒 / 分钟 / 小时 / 天;在 Go 里算好,不进 SQL)
 //
 // 摘要的值只能是 输入 / 生成 / 登录者 / 项 / '文本'(都是请求开始时就知道的值,在 Go 里算)。
+//
+// G5(docs/design/g5-small-writes.md): 账号类写接口用到的小补充(请求的组合命令)。
+//
+//	列 为空 / 列 不为空          条件里的一项(这一行的列)
+//	操作名.已更新 / 操作名.新建    前面的更新真的更新了 / 幂等新建真的插入了(布尔;写进布尔的列,例: 审计记录)
+//	运营者                        运营的标识(认证器给的;只能用在 访问: 运营 的 API)
 
 import (
 	"fmt"
@@ -41,6 +47,26 @@ const InputPrefix = "输入."
 const (
 	ActorWord  = "登录者"
 	ActorInput = "$actor"
+)
+
+// OperatorWord: 表达式里的运营的标识(G5)。OperatorInput: 参考模型的输入里运营的标识的键(没有 = TestOperator)。
+// TestOperator: 验收以运营调用时的标识(请求头 X-Factory-Operator 的值)。
+const (
+	OperatorWord  = "运营者"
+	OperatorInput = "$operator"
+	TestOperator  = "factory-test"
+)
+
+// NullWords: 条件里的 列 为空 / 列 不为空(G5)。
+const (
+	IsNullWord    = "为空"
+	IsNotNullWord = "不为空"
+)
+
+// 操作名.已更新 / 操作名.新建: 前面的操作的结果(布尔,G5)。
+const (
+	FlagUpdated = "已更新"
+	FlagCreated = "新建"
 )
 
 // R4(消息处理器,docs/design/r4-events-messages.md §5)的写法:
@@ -120,6 +146,14 @@ func (p *exprParser) cmp() (*ir.CmdExpr, error) {
 		return nil, err
 	}
 	op := p.peek()
+	if op == IsNullWord || op == IsNotNullWord { // 列 为空 / 列 不为空(G5)
+		p.pos++
+		kind := "isnull"
+		if op == IsNotNullWord {
+			kind = "notnull"
+		}
+		return &ir.CmdExpr{Op: kind, Args: []*ir.CmdExpr{a}}, nil
+	}
 	if !cmpWords[op] {
 		if op == "" {
 			return nil, fmt.Errorf("条件不完整: 需要 比较(= <> < <= > >=)")
@@ -271,6 +305,8 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		return &ir.CmdExpr{Op: "sign", Name: args[0].Name, Args: args[1:], Type: "text"}, nil
 	case t == ActorWord:
 		return &ir.CmdExpr{Op: "actor", Type: "text"}, nil
+	case t == OperatorWord:
+		return &ir.CmdExpr{Op: "operator", Type: "text"}, nil
 	case strings.HasPrefix(t, "'"):
 		return &ir.CmdExpr{Op: "const", Value: strings.ReplaceAll(t[1:len(t)-1], "''", "'"), Type: "text"}, nil
 	case isNumberTok(t):
@@ -323,6 +359,9 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		op, col, _ := strings.Cut(t, ".")
 		if !isIdent(op) || !isIdent(col) {
 			return nil, fmt.Errorf("%q: 引用前面的操作写成 操作名.列", t)
+		}
+		if col == FlagUpdated || col == FlagCreated { // 操作名.已更新 / 操作名.新建(G5): 布尔
+			return &ir.CmdExpr{Op: "flag", Ref: op, Name: col, Type: "bool"}, nil
 		}
 		return &ir.CmdExpr{Op: "ref", Ref: op, Name: col}, nil
 	case isIdent(t):
@@ -438,9 +477,11 @@ type Scope struct {
 	Item    func(name string) (typ string, err error)
 	RefEnum func(op, col string) (table string, ok bool)
 	Env     bool
-	Actor   bool // 可以写 登录者(请求的命令;消息处理 / 状态机没有)
+	Actor   bool // 可以写 登录者 / 运营者(请求的命令;消息处理 / 状态机没有。哪种访问级别由设计编译器检查)
 	// G2: 生成.名字 有没有声明(nil = 不能写 生成.;消息处理 / 状态机没有)
 	Gen func(name string) bool
+	// G5: 操作名.已更新 / 操作名.新建 能不能写(nil = 不能;请求的组合命令的值)
+	Flag func(op, flag string) error
 }
 
 // Resolve: 给树加上类型(Type),名字 → 列 / 枚举的值;want = 这个值要写进的列的类型("" = 条件)。
@@ -468,6 +509,17 @@ func resolveCond(x *ir.CmdExpr, sc Scope) error {
 				return err
 			}
 		}
+		return nil
+	case x.Op == "isnull" || x.Op == "notnull": // 列 为空 / 列 不为空(G5): 这一行的列
+		a := x.Args[0]
+		if a.Op != "name" || sc.Column == nil {
+			return fmt.Errorf("为空 / 不为空 写在这一行的列的后面(例: revoked_at 为空)")
+		}
+		t, ok := sc.Column(a.Name)
+		if !ok {
+			return fmt.Errorf("%s 不是表 %s 的列", a.Name, sc.Table)
+		}
+		a.Op, a.Type = "col", t
 		return nil
 	case cmpWords[x.Op]:
 		a, b := x.Args[0], x.Args[1]
@@ -513,7 +565,7 @@ func resolveCond(x *ir.CmdExpr, sc Scope) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("条件要写成比较(= <> < <= > >=),多个用 并且 连接")
+	return fmt.Errorf("条件要写成比较(= <> < <= > >=)或者 列 为空 / 列 不为空,多个用 并且 连接")
 }
 
 // typeHint: 不依赖另一边就能决定的类型(常量 / 枚举的值名 → "")。
@@ -542,8 +594,10 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 			return "", fmt.Errorf("项.%s: 没有 每项(项. 只能用在 每项 的操作里)", x.Name)
 		}
 		return sc.Item(x.Name)
-	case "env", "actor", "gen", "digest", "sign":
+	case "env", "actor", "operator", "gen", "digest", "sign":
 		return "text", nil
+	case "flag":
+		return "bool", nil
 	case "now", "now_add":
 		return "timestamptz", nil
 	case "+", "-", "*":
@@ -635,6 +689,21 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 		}
 		x.Type = "text"
 		return "text", nil
+	case "operator":
+		if !sc.Actor {
+			return "", fmt.Errorf("%s 只能用在请求的命令里(消息处理 / 状态机没有调用方)", OperatorWord)
+		}
+		x.Type = "text"
+		return "text", nil
+	case "flag":
+		if sc.Flag == nil {
+			return "", fmt.Errorf("%s.%s 只能写在请求的组合命令的值里", x.Ref, x.Name)
+		}
+		if err := sc.Flag(x.Ref, x.Name); err != nil {
+			return "", err
+		}
+		x.Type = "bool"
+		return "bool", nil
 	case "null":
 		if want == "" {
 			return "", fmt.Errorf("空 只能作为值(写进列)")
@@ -862,6 +931,14 @@ func Format(x *ir.CmdExpr) string {
 		return EnvPrefix + x.Name
 	case "actor":
 		return ActorWord
+	case "operator":
+		return OperatorWord
+	case "flag":
+		return x.Ref + "." + x.Name
+	case "isnull":
+		return Format(x.Args[0]) + " " + IsNullWord
+	case "notnull":
+		return Format(x.Args[0]) + " " + IsNotNullWord
 	case "null":
 		return "空"
 	case "if":

@@ -220,7 +220,7 @@ func (e *progEnv) load() error {
 			continue
 		}
 		walkExpr(op.Cond, func(x *ir.CmdExpr) {
-			if (x.Op == "=" || x.Op == "<>") && x.Args[0].Op == "col" && x.Args[1].Op == "input" {
+			if (x.Op == "=" || x.Op == "<>") && len(x.Args) == 2 && x.Args[0].Op == "col" && x.Args[1].Op == "input" {
 				bind(op.Table, x.Args[0].Name, x.Args[1])
 			}
 		})
@@ -345,6 +345,12 @@ func (e *progEnv) load() error {
 				perm = append(perm, x+entityKeys)
 			}
 		}
+		loneUnique := map[string]bool{} // 一列的唯一约束、请求不写的文本列: 值域很小,不加区分的话大部分行被唯一约束拒绝
+		for _, u := range ct.Uniques {
+			if len(u) == 1 && byCol[t][u[0]] == nil && ct.Col(u[0]).Type == "text" && !contains(ct.PK, u[0]) {
+				loneUnique[u[0]] = true
+			}
+		}
 		for i := 0; i < n; i++ {
 			row := map[string]any{}
 			if !generated {
@@ -378,6 +384,9 @@ func (e *progEnv) load() error {
 				}
 				if p := h.pools[c.Name]; len(p) > 0 && (c.NotNull || e.rnd.Intn(4) > 0) {
 					row[c.Name] = p[e.rnd.Intn(len(p))]
+				}
+				if v, ok := row[c.Name].(string); ok && loneUnique[c.Name] { // 单独的唯一键(请求不写的文本列,例: 凭证的摘要): 每行不同
+					row[c.Name] = fmt.Sprintf("%s-%d", v, i)
 				}
 			}
 			_ = h.insertRaw(row) // 违反约束的被拒绝: 跳过
@@ -536,7 +545,11 @@ func (e *progEnv) sample() map[string]any {
 				}
 				target = findRow(ts, key)
 			case len(keyIns) > 0 && len(ts.Rows) > 0 && e.rnd.Intn(100) < 65:
-				target = ts.Rows[e.rnd.Intn(len(ts.Rows))]
+				rows := ts.Rows
+				if nn := nullRows(ts.Rows, op.Cond); len(nn) > 0 && e.rnd.Intn(2) == 0 { // 列 为空 / 不为空(G5): 一半挑满足它的行
+					rows = nn // (前面的请求把空值填掉以后,别的子句不满足的请求也还造得出)
+				}
+				target = rows[e.rnd.Intn(len(rows))]
 				for _, k := range keyIns {
 					n, _ := reqName(k.Expr)
 					v := rawOf(target[k.Column])
@@ -594,6 +607,13 @@ func (e *progEnv) sample() map[string]any {
 					if c := e.condCandidates(name, op, target); len(c) > 0 {
 						set(name, c[e.rnd.Intn(len(c))])
 					}
+				}
+				if col := actorCondCol(op.Cond); col != "" && target != nil && target[col] != nil { // 条件 列 = 登录者(G5): 六成是这一行的人,四成是别人
+					v := rawOf(target[col])
+					if e.rnd.Intn(100) < 40 {
+						v = e.otherActor(fmt.Sprint(v))
+					}
+					set(ActorKey, v)
 				}
 			}
 		case "insert", "insert_idempotent":
@@ -694,11 +714,59 @@ func reqName(x *ir.CmdExpr) (string, bool) {
 	return "", false
 }
 
-// actorFor: 一个登录者: ~70% 是现有的行里写着的人(登录者写进去的列),否则新的人。
+// nullRows: 满足条件里全部 列 为空 / 列 不为空 的子句的行(条件里没有这种子句 = nil)。
+func nullRows(rows []command.Row, c *ir.CmdExpr) []command.Row {
+	var checks []*ir.CmdExpr
+	walkExpr(c, func(x *ir.CmdExpr) {
+		if (x.Op == "isnull" || x.Op == "notnull") && len(x.Args) == 1 && x.Args[0].Op == "col" {
+			checks = append(checks, x)
+		}
+	})
+	if len(checks) == 0 {
+		return nil
+	}
+	var out []command.Row
+	for _, r := range rows {
+		ok := true
+		for _, x := range checks {
+			ok = ok && (r[x.Args[0].Name] == nil) == (x.Op == "isnull")
+		}
+		if ok {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// actorCondCol: 条件里 列 = 登录者 的这一行的列(只看 =: 自己的行才能改;<> 是「不能对自己」,照旧随机)。没有 = ""。
+func actorCondCol(c *ir.CmdExpr) string {
+	col := ""
+	walkExpr(c, func(x *ir.CmdExpr) {
+		if x.Op == "=" && len(x.Args) == 2 && col == "" {
+			a, b := x.Args[0], x.Args[1]
+			if b.Op == "col" {
+				a, b = b, a
+			}
+			if a.Op == "col" && b.Op == "actor" {
+				col = a.Name
+			}
+		}
+	})
+	return col
+}
+
+// actorFor: 一个登录者: ~70% 是现有的行里写着的人(登录者写进去的列 / 条件里 列 = 登录者 的列),否则新的人。
 func (e *progEnv) actorFor() string {
 	var have []string
 	for _, op := range e.ops {
 		ts := e.state.Tables[op.Table]
+		if col := actorCondCol(op.Cond); col != "" && ts != nil {
+			for _, r := range ts.Rows {
+				if s := fmt.Sprint(rawOf(r[col])); r[col] != nil && s != "" {
+					have = append(have, s)
+				}
+			}
+		}
 		for _, v := range append(append([]ir.CommandVal{}, op.Key...), op.Values...) {
 			if v.Expr == nil || v.Expr.Op != "actor" || ts == nil {
 				continue
@@ -913,7 +981,7 @@ func (e *progEnv) clauseHit(req map[string]any, a progAim) bool {
 	j := a.clause - 1
 	only := slices.Clone(e.ops)
 	only[a.op].Cond = cond.Args[j]
-	if r := e.runOps(e.state.Clone(), only, req); !(r.Failed == a.op && r.Outcome == command.Unmet) {
+	if r := e.runOps(e.state.Clone(), only, req); !hits(r, progAim{a.op, command.Unmet, 0}) { // 不满足: 跳过 的操作也算(G5)
 		return false
 	}
 	rest := slices.Clone(e.ops)
@@ -1001,6 +1069,10 @@ func hits(r command.ProgResult, a progAim) bool {
 		return r.Outcome == command.Invalid
 	case command.Unmet: // 不满足: 跳过 的操作: 没有执行、行在(Row = 现在的行)
 		if len(r.Ops) > a.op && !r.Ops[a.op].Ran && r.Ops[a.op].Row != nil {
+			return true
+		}
+	case command.NotFound: // 找不到时: 跳过(G5): 没有执行、行不在
+		if len(r.Ops) > a.op && r.Ops[a.op].Missing {
 			return true
 		}
 	}
@@ -1238,6 +1310,13 @@ func (e *progEnv) compareOutputs(want command.ProgResult, got map[string]any) []
 			gb := present && fmt.Sprint(v) == "true"
 			if gb != want.Ops[j].Created {
 				out = append(out, fmt.Sprintf("响应.%s(新建): 模型 %v,服务器 %v", f.Name, want.Ops[j].Created, gb))
+			}
+			continue
+		}
+		if o.Updated { // G5: 是否真的更新了
+			gb := present && fmt.Sprint(v) == "true"
+			if gb != want.Ops[j].Ran {
+				out = append(out, fmt.Sprintf("响应.%s(已更新): 模型 %v,服务器 %v", f.Name, want.Ops[j].Ran, gb))
 			}
 			continue
 		}
@@ -1576,6 +1655,9 @@ func (e *progEnv) diff() []Result {
 			if !o.Ran && o.Row != nil && e.ops[k].Skip { // 不满足: 跳过
 				counts[progAim{k, command.Unmet, 0}]++
 			}
+			if o.Missing { // 找不到时: 跳过(G5)
+				counts[progAim{k, command.NotFound, 0}]++
+			}
 			if e.ops[k].Kind == "insert_idempotent" && o.Ran {
 				if o.Created {
 					counts[progAim{k, command.Created, 0}]++
@@ -1893,7 +1975,7 @@ func (e *progEnv) createdOf(got map[string]any) bool {
 // sameOutputs: 两个回答的输出(除了 新建)相同吗。
 func (e *progEnv) sameOutputs(a, b map[string]any) string {
 	for i, o := range e.outputs() {
-		if o.Created || o.Gen != "" { // 生成的码: 每个请求不同
+		if o.Created || o.Updated || o.Gen != "" { // 生成的码: 每个请求不同;已更新: 只有一个请求真的更新
 			continue
 		}
 		n := e.api.Response.Fields[i].Name
