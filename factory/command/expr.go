@@ -15,9 +15,19 @@ package command
 // 列 = 这个操作的表(update 的对象)的列,值是更新之前的(和 SQL 一样)。操作名.列 = 前面的操作的返回值。
 // 空值: 运算的任一边为空 → 空;比较的任一边为空 → 不成立(条件不满足)。
 // 只有加减和比较(没有乘除、函数、或者): 写接口的条件几乎都是"够不够"(余额、库存)和"状态是不是 X"。
+//
+// G2(docs/design/g2-random-digest.md): 随机码和摘要(组合命令)。
+//
+//	生成.名字                    API 的 生成: 里声明的随机码(文本;一个请求一个值,原文只进响应)
+//	摘要(值)                     SHA-256 的十六进制
+//	签名摘要(密钥名, 值, …)       HMAC-SHA256 的十六进制(密钥 = 环境变量 密钥名 / 密钥名_FILE;值用 | 连起来)
+//	现在 + 24 小时               现在 ± 时长(秒 / 分钟 / 小时 / 天;在 Go 里算好,不进 SQL)
+//
+// 摘要的值只能是 输入 / 生成 / 登录者 / 项 / '文本'(都是请求开始时就知道的值,在 Go 里算)。
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -41,6 +51,9 @@ const (
 //	如果 条件 则 值 否则 值   条件只用 输入 / 项 / 常量(例: 模拟支付 如果 消息.amount <= 100000 则 SUCCEEDED 否则 FAILED)
 //	空          空值(只能写进可以为空的列;如果 的分支里用)
 const (
+	GenPrefix     = "生成."
+	DigestWord    = "摘要"
+	SignWord      = "签名摘要"
 	MessagePrefix = "消息."
 	ItemPrefix    = "项."
 	EnvPrefix     = "信封."
@@ -133,9 +146,63 @@ func (p *exprParser) value() (*ir.CmdExpr, error) {
 		if err != nil {
 			return nil, err
 		}
+		if y.Op == "dur" { // 现在 ± 时长(G2): 折叠成一个值(在 Go 里算)
+			if x.Op != "now" && x.Op != "now_add" {
+				return nil, fmt.Errorf("时长只能写在 现在 + / - 的后面")
+			}
+			n, _ := strconv.ParseInt(y.Value, 10, 64)
+			if op == "-" {
+				n = -n
+			}
+			if x.Op == "now_add" {
+				m, _ := strconv.ParseInt(x.Value, 10, 64)
+				n += m
+			}
+			x = &ir.CmdExpr{Op: "now_add", Value: strconv.FormatInt(n, 10), Type: "timestamptz"}
+			continue
+		}
 		x = &ir.CmdExpr{Op: op, Args: []*ir.CmdExpr{x, y}}
 	}
 	return x, nil
+}
+
+// durUnits: 时长的单位 → 秒。
+var durUnits = map[string]int64{"秒": 1, "分钟": 60, "小时": 3600, "天": 86400}
+
+// durTok: "24小时"(连写)→ 秒。
+func durTok(t string) (int64, bool) {
+	for u, k := range durUnits {
+		if n, ok := strings.CutSuffix(t, u); ok && n != "" && isNumberTok(n) && !strings.Contains(n, ".") {
+			v, err := strconv.ParseInt(n, 10, 64)
+			return v * k, err == nil
+		}
+	}
+	return 0, false
+}
+
+// args: ( 值 { , 值 } )
+func (p *exprParser) args(fn string) ([]*ir.CmdExpr, error) {
+	if p.peek() != "(" {
+		return nil, fmt.Errorf("%s 写成 %s(值, …)", fn, fn)
+	}
+	p.pos++
+	var out []*ir.CmdExpr
+	for {
+		v, err := p.value()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+		switch p.peek() {
+		case ",":
+			p.pos++
+			continue
+		case ")":
+			p.pos++
+			return out, nil
+		}
+		return nil, fmt.Errorf("%s(…): 缺少 )", fn)
+	}
 }
 
 // product: 项 { "*" 项 }(R5)。
@@ -161,9 +228,47 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		return nil, fmt.Errorf("不完整: 缺少值")
 	}
 	p.pos++
+	if n, ok := durTok(t); ok { // 24小时(连写)
+		return &ir.CmdExpr{Op: "dur", Value: strconv.FormatInt(n, 10)}, nil
+	}
 	switch {
+	case isNumberTok(t) && durUnits[p.peek()] > 0: // 24 小时
+		u := p.peek()
+		p.pos++
+		if strings.Contains(t, ".") {
+			return nil, fmt.Errorf("时长写整数(%s %s)", t, u)
+		}
+		n, err := strconv.ParseInt(t, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("时长 %s: %v", t, err)
+		}
+		return &ir.CmdExpr{Op: "dur", Value: strconv.FormatInt(n*durUnits[u], 10)}, nil
 	case t == "现在" || t == "now()":
 		return &ir.CmdExpr{Op: "now"}, nil
+	case strings.HasPrefix(t, GenPrefix):
+		name := strings.TrimPrefix(t, GenPrefix)
+		if !isIdent(name) {
+			return nil, fmt.Errorf("%q: 生成. 后面写 生成: 里的名字", t)
+		}
+		return &ir.CmdExpr{Op: "gen", Name: name, Type: "text"}, nil
+	case t == DigestWord:
+		args, err := p.args(DigestWord)
+		if err != nil {
+			return nil, err
+		}
+		if len(args) != 1 {
+			return nil, fmt.Errorf("摘要(值) 只有一个值(几个值一起用 签名摘要)")
+		}
+		return &ir.CmdExpr{Op: "digest", Args: args, Type: "text"}, nil
+	case t == SignWord:
+		args, err := p.args(SignWord)
+		if err != nil {
+			return nil, err
+		}
+		if len(args) < 2 || args[0].Op != "name" {
+			return nil, fmt.Errorf("签名摘要 写成 签名摘要(密钥名, 值, …)(密钥名 = 环境变量的名字)")
+		}
+		return &ir.CmdExpr{Op: "sign", Name: args[0].Name, Args: args[1:], Type: "text"}, nil
 	case t == ActorWord:
 		return &ir.CmdExpr{Op: "actor", Type: "text"}, nil
 	case strings.HasPrefix(t, "'"):
@@ -290,6 +395,15 @@ func lexExpr(src string) ([]string, error) {
 		case r == '=' || r == '+' || r == '-' || r == '*' || r == '×':
 			out = append(out, string(r))
 			i++
+		case r == '(' || r == '（':
+			out = append(out, "(")
+			i++
+		case r == ')' || r == '）':
+			out = append(out, ")")
+			i++
+		case r == ',' || r == '，' || r == '、':
+			out = append(out, ",")
+			i++
 		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_':
 			j := i
 			for j < len(rs) && (unicode.IsLetter(rs[j]) || unicode.IsDigit(rs[j]) || rs[j] == '_' || rs[j] == '.') {
@@ -325,6 +439,8 @@ type Scope struct {
 	RefEnum func(op, col string) (table string, ok bool)
 	Env     bool
 	Actor   bool // 可以写 登录者(请求的命令;消息处理 / 状态机没有)
+	// G2: 生成.名字 有没有声明(nil = 不能写 生成.;消息处理 / 状态机没有)
+	Gen func(name string) bool
 }
 
 // Resolve: 给树加上类型(Type),名字 → 列 / 枚举的值;want = 这个值要写进的列的类型("" = 条件)。
@@ -426,9 +542,9 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 			return "", fmt.Errorf("项.%s: 没有 每项(项. 只能用在 每项 的操作里)", x.Name)
 		}
 		return sc.Item(x.Name)
-	case "env", "actor":
+	case "env", "actor", "gen", "digest", "sign":
 		return "text", nil
-	case "now":
+	case "now", "now_add":
 		return "timestamptz", nil
 	case "+", "-", "*":
 		ta, err := typeHint(x.Args[0], sc)
@@ -589,6 +705,55 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 	case "now":
 		x.Type = "timestamptz"
 		return "timestamptz", nil
+	case "now_add":
+		if sc.Gen == nil {
+			return "", fmt.Errorf("现在 ± 时长 只能用在请求的组合命令里")
+		}
+		x.Type = "timestamptz"
+		return "timestamptz", nil
+	case "dur":
+		return "", fmt.Errorf("时长只能写在 现在 + / - 的后面")
+	case "gen":
+		if sc.Gen == nil {
+			return "", fmt.Errorf("生成.%s 只能用在请求的组合命令里", x.Name)
+		}
+		if !sc.Gen(x.Name) {
+			return "", fmt.Errorf("生成.%s: 没有声明(写在 生成: 里,例: 生成: { %s: { 随机码: 12 } })", x.Name, x.Name)
+		}
+		x.Type = "text"
+		return "text", nil
+	case "digest", "sign":
+		if sc.Gen == nil {
+			return "", fmt.Errorf("摘要 / 签名摘要 只能用在请求的组合命令里")
+		}
+		what := DigestWord
+		if x.Op == "sign" {
+			what = SignWord
+			if !EnvName(x.Name) {
+				return "", fmt.Errorf("签名摘要 的密钥名 %s 要写成环境变量的名字(大写英文字母、数字、_,字母开头)", x.Name)
+			}
+		}
+		s2 := sc
+		s2.Column = nil // 摘要的值在 Go 里算: 不能用这一行的列
+		for _, a := range x.Args {
+			switch a.Op {
+			case "input", "gen", "actor", "item", "env", "const":
+			default:
+				return "", fmt.Errorf("%s 的值只能写 输入 / 生成 / 登录者 / 项 / '文本'(不是 %s)", what, Format(a))
+			}
+			if a.Op == "const" && a.Type != "text" {
+				return "", fmt.Errorf("%s 的常量写成 '文本'", what)
+			}
+			t, err := resolveValue(a, s2, "text", "", "")
+			if err != nil {
+				return "", err
+			}
+			if t != "text" {
+				return "", fmt.Errorf("%s 的值要是文本(%s 是 %s)", what, Format(a), t)
+			}
+		}
+		x.Type = "text"
+		return "text", nil
 	case "+", "-":
 		ta, err := resolveValue(x.Args[0], sc, want, "", "")
 		if err != nil {
@@ -707,6 +872,29 @@ func Format(x *ir.CmdExpr) string {
 		return x.Name
 	case "now":
 		return "now()"
+	case "now_add":
+		n, _ := strconv.ParseInt(x.Value, 10, 64)
+		if n < 0 {
+			return "now() - " + strconv.FormatInt(-n, 10) + " 秒"
+		}
+		return "now() + " + strconv.FormatInt(n, 10) + " 秒"
+	case "dur":
+		return x.Value + " 秒"
+	case "gen":
+		return GenPrefix + x.Name
+	case "digest", "sign":
+		var parts []string
+		if x.Op == "sign" {
+			parts = append(parts, x.Name)
+		}
+		for _, a := range x.Args {
+			parts = append(parts, Format(a))
+		}
+		w := DigestWord
+		if x.Op == "sign" {
+			w = SignWord
+		}
+		return w + "(" + strings.Join(parts, ", ") + ")"
 	case "const":
 		if x.Type == "text" {
 			return "'" + strings.ReplaceAll(x.Value, "'", "''") + "'"
@@ -724,6 +912,23 @@ func Format(x *ir.CmdExpr) string {
 	}
 	return "?"
 }
+
+// EnvName: 环境变量的名字(大写英文字母、数字、_,字母开头)。
+func EnvName(s string) bool {
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// Gens / Signs: 表达式里用到的 生成.名字 / 签名摘要 的密钥名。
+func Gens(x *ir.CmdExpr) []string  { return collect(x, "gen") }
+func Signs(x *ir.CmdExpr) []string { return collect(x, "sign") }
 
 // InputNames / Refs / Cols: 表达式里用到的请求字段 / 前面的操作的返回值 / 这一行的列。
 func InputNames(x *ir.CmdExpr) []string { return collect(x, "input") }

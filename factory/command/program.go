@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/MIERAI/api-factory/runtime/secret"
 
 	"apifactory/factory/ir"
 )
@@ -40,6 +43,62 @@ type ProgResult struct {
 	Reason  string
 	Ops     []OpResult
 	Detail  string
+	Gens    map[string]any // G2: 生成的码(最后一次的;输出 来自 生成.名字)
+}
+
+// EvalValue: 一个不看行的值(输入 / 生成 / 登录者 / 常量 / 摘要 …)在输入 in 上的值(验收: 摘要的键的准备数据)。
+func EvalValue(x *ir.CmdExpr, in Inputs, now any) (any, error) {
+	return (&evalCtx{in: in, now: now}).eval(x)
+}
+
+// DigestInput: 摘要 / 签名摘要 的值里正好一个输入、其他是常量 → 那个输入的名字(验收按原文找行)。
+func DigestInput(x *ir.CmdExpr) (string, bool) {
+	if x == nil || (x.Op != "digest" && x.Op != "sign") {
+		return "", false
+	}
+	name := ""
+	for _, a := range x.Args {
+		switch {
+		case a.Op == "input" && name == "":
+			name = a.Name
+		case a.Op == "const":
+		default:
+			return "", false
+		}
+	}
+	return name, name != ""
+}
+
+// GenInputPrefix: 参考模型的输入里 生成.名字 的值的键($gen.名字;不是请求字段)。
+const GenInputPrefix = "$gen."
+
+// GenCode: 第 attempt 次的 生成.名字 的值(n 个字符)。验收: 种子确定的码(secret.CodeFromSeed)/ 不知道 = Gen。
+type GenCode func(name string, n, attempt int) any
+
+// RunGen: 有 生成 的组合命令(G2): 码放进输入($gen.名字)执行;唯一约束冲突 → 换下一次的码,整个事务重来
+// (最多 secret.Attempts 次,和生成的代码一样)。没有 生成 = Run。
+func (s *State) RunGen(ops []ir.CommandOp, gens []ir.Gen, in Inputs, now any, code GenCode) ProgResult {
+	if len(gens) == 0 {
+		return s.Run(ops, in, now)
+	}
+	var r ProgResult
+	for attempt := 0; attempt < secret.Attempts; attempt++ {
+		in2 := Inputs{}
+		for k, v := range in {
+			in2[k] = v
+		}
+		vals := map[string]any{}
+		for _, g := range gens {
+			vals[g.Name] = code(g.Name, g.Len, attempt)
+			in2[GenInputPrefix+g.Name] = vals[g.Name]
+		}
+		r = s.Run(ops, in2, now)
+		r.Gens = vals
+		if r.Outcome != Unique {
+			return r
+		}
+	}
+	return r
 }
 
 // ProgCode: 结果 → 错误码。
@@ -298,6 +357,37 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 		return Canon(x.Type, v)
 	case "env":
 		return ec.env, nil
+	case "gen": // 生成.名字(G2): 调用方放进输入的码(RunGen)
+		v, ok := ec.in[GenInputPrefix+x.Name]
+		if !ok {
+			return nil, fmt.Errorf("生成.%s: no value (RunGen)", x.Name)
+		}
+		return v, nil
+	case "digest", "sign": // 摘要 / 签名摘要(G2): 参考模型用测试的密钥(服务器在 FACTORY_TEST_SEED=1 时也用它)
+		parts := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			v, err := ec.eval(a)
+			if err != nil {
+				return nil, err
+			}
+			if isGen(v) {
+				return NewGen(), nil // 不知道的码 → 不知道的摘要
+			}
+			if v != nil {
+				parts[i] = fmt.Sprint(v) // 空 = ""(生成的代码: proto 的文本没传 = "")
+			}
+		}
+		if x.Op == "digest" {
+			return secret.Digest(parts[0]), nil
+		}
+		return secret.SignWith(secret.TestKey(x.Name), parts...), nil
+	case "now_add": // 现在 ± 时长(G2)
+		t, err := time.Parse(time.RFC3339Nano, fmt.Sprint(ec.now))
+		if err != nil {
+			return nil, fmt.Errorf("now %v: %w", ec.now, err)
+		}
+		n, _ := strconv.ParseInt(x.Value, 10, 64)
+		return Canon("timestamptz", t.Add(time.Duration(n)*time.Second))
 	case "actor": // 登录者: 验收的请求的 $actor(服务器: 运行库认证的登录者)
 		s, _ := ec.in[ActorInput].(string)
 		if s == "" {

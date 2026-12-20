@@ -195,6 +195,8 @@ type Command struct {
 
 	Ops    []CommandOp  `yaml:"ops,omitempty"`
 	Output []OutputFrom `yaml:"output,omitempty"`
+	// G2(docs/design/g2-random-digest.md): 生成 = 请求开始时生成的随机码(组合命令;值 / 输出用 生成.名字)
+	Gens []Gen `yaml:"gens,omitempty"`
 
 	// R4(docs/design/r4-events-messages.md): 消息。
 	//   Emit: 组合命令的 发出(操作全部成功时,同一个事务里写进 outbox)
@@ -325,8 +327,15 @@ type ColExpr struct {
 	Expr   string `yaml:"expr"`
 }
 
-// OutputFrom: 响应字段 ← 操作的返回值(Column = 那个操作的表的列;Created = 幂等新建的 是否新建)。
+// Gen: 生成的随机码(Crockford base32,Len 个字符)。
+type Gen struct {
+	Name string `yaml:"name"`
+	Len  int    `yaml:"len"`
+}
+
+// OutputFrom: 响应字段 ← 操作的返回值(Column = 那个操作的表的列;Created = 幂等新建的 是否新建;Gen = 生成的码)。
 type OutputFrom struct {
+	Gen     string `yaml:"gen,omitempty"`
 	Field   string `yaml:"field"`
 	Op      string `yaml:"op"`
 	Column  string `yaml:"column,omitempty"`
@@ -572,6 +581,8 @@ type Case struct {
 	// Actor: 调用方(登录者的标识;"$anonymous" = 没有登录,"$operator" = 运营)。验收执行器发测试的请求头
 	// X-Factory-Actor / X-Factory-Operator(服务器只在 FACTORY_TEST_ACTOR=1 时认)。不写 = 按 API 的访问级别的默认
 	Actor string `yaml:"actor,omitempty"`
+	// Seed: 随机的种子(X-Factory-Seed;有 生成 的组合命令: 不写 = 1,用例里的码是确定的)
+	Seed string `yaml:"seed,omitempty"`
 	// After: 命令的用例: 请求之后的数据(命令工厂;只看响应验证不了写操作)。每个用例从 fixtures 的状态开始
 	After *After `yaml:"after,omitempty"`
 	// Emitted: 写进 outbox 的消息(R4: 有 发出 的命令 / 消息处理器的用例必须写;[] = 什么都不发)

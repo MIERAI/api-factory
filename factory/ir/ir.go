@@ -8,6 +8,7 @@ package ir
 
 import (
 	"encoding/json"
+	"sort"
 
 	"apifactory/factory/core"
 	"fmt"
@@ -195,6 +196,8 @@ type Command struct {
 	// 组合命令(R3-2,Op = command): 按顺序执行的写操作 + 响应字段的来源。上面的单个操作的字段不用
 	Ops     []CommandOp  `json:"ops,omitempty"`
 	Outputs []CommandOut `json:"outputs,omitempty"`
+	// G2(docs/design/g2-random-digest.md): 生成 = 请求开始时生成的随机码(操作的值 / 输出用 生成.名字)
+	Gens []Gen `json:"gens,omitempty"`
 	// R4: 发出(组合命令)/ 收到、每项、结果(消息处理器,Op = message)/ 用到的契约(docs/design/r4-events-messages.md)
 	Emits     []CommandEmit   `json:"emits,omitempty"`
 	Receive   *Contract       `json:"receive,omitempty"`
@@ -204,6 +207,38 @@ type Command struct {
 	Contracts []Contract      `json:"contracts,omitempty"` // 发出的消息的契约
 	// R5: 状态机(Op = machine;docs/design/r5-state-machines.md)
 	Machine *Machine `json:"machine,omitempty"`
+}
+
+// SignKeys: 组合命令的 签名摘要 用到的密钥名(排好序,不重复;G2)。
+func (c *Command) SignKeys() []string {
+	if c == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var walk func(x *CmdExpr)
+	walk = func(x *CmdExpr) {
+		if x == nil {
+			return
+		}
+		if x.Op == "sign" {
+			seen[x.Name] = true
+		}
+		for _, a := range x.Args {
+			walk(a)
+		}
+	}
+	for _, op := range c.Ops {
+		for _, v := range append(append([]CommandVal{}, op.Key...), op.Values...) {
+			walk(v.Expr)
+		}
+		walk(op.Cond)
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // IsAggregate: 聚合命令 / 聚合读取(R7)。
@@ -572,8 +607,15 @@ type CmdExpr struct {
 	Args   []*CmdExpr `json:"args,omitempty"`
 }
 
-// CommandOut: 组合命令的响应字段 ← 操作的返回值(Column)或 是否新建(Created)。
+// Gen: 生成的一个随机码(Crockford base32,Len 个字符)。
+type Gen struct {
+	Name string `json:"name"`
+	Len  int    `json:"len"`
+}
+
+// CommandOut: 组合命令的响应字段 ← 操作的返回值(Column)或 是否新建(Created)或 生成的码(Gen;文本)。
 type CommandOut struct {
+	Gen     string `json:"gen,omitempty"`
 	Field   string `json:"field"`
 	Op      string `json:"op"`
 	Table   string `json:"table"`
@@ -643,7 +685,7 @@ func (x *CmdExpr) UsesNow() bool {
 	if x == nil {
 		return false
 	}
-	if x.Op == "now" {
+	if x.Op == "now" || x.Op == "now_add" {
 		return true
 	}
 	for _, a := range x.Args {

@@ -694,7 +694,7 @@ func loadAPI(path string) (*API, error) {
 				checkKeys(e, x, "用例", AggregateCaseKeys()...)
 				continue
 			}
-			checkKeys(e, x, "用例", "说明", "输入", "消息", "结果", "现在", "登录者", "错误", "之后", "发出", "超时")
+			checkKeys(e, x, "用例", "说明", "输入", "消息", "结果", "现在", "登录者", "种子", "错误", "之后", "发出", "超时")
 		}
 	}
 	if c := get(root, "计算例子"); c != nil {

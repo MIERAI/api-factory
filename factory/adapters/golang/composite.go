@@ -72,6 +72,29 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 		return "env.ID", nil
 	case "actor": // 登录者(handler 开头从 ctx 取出: me)
 		return "me", nil
+	case "gen": // 生成.名字(G2): 这次尝试的码(变量 gen<名字>)
+		return genVar(x.Name), nil
+	case "digest", "sign": // 摘要 / 签名摘要(G2): 在 Go 里算
+		g.use(runtimeModule+"/secret", "")
+		var parts []string
+		if x.Op == "sign" {
+			parts = append(parts, strconv.Quote(x.Name))
+		}
+		for _, a := range x.Args {
+			v, err := cg.value(a)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, v)
+		}
+		if x.Op == "digest" {
+			return "secret.Digest(" + parts[0] + ")", nil
+		}
+		return "secret.MustSign(" + strings.Join(parts, ", ") + ")", nil
+	case "now_add": // 现在 ± 时长(G2)
+		g.use(runtimeModule+"/clock", "")
+		g.use("time", "")
+		return fmt.Sprintf("clock.Now(ctx).Add(%s * time.Second)", x.Value), nil
 	case "null":
 		return "nil", nil
 	case "go": // 状态机的生成器自己组装的值(Go 的表达式;不出现在 IR 里)
@@ -153,7 +176,7 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 
 func (cg *cmdGen) col(v ir.CommandVal) (string, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "go":
+	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "go", "gen", "digest", "sign", "now_add":
 		x, err := cg.value(v.Expr)
 		if err != nil {
 			return "", err
@@ -313,6 +336,10 @@ func genComposite(g *genCtx) (string, error) {
 	for i, o := range cmd.Outputs {
 		f := &out.Fields[i]
 		n := idx[o.Op]
+		if o.Gen != "" { // 生成的码: 原文只在这次的响应里
+			res = append(res, fmt.Sprintf("%s: %s,", goCamelCase(f.Name), genVar(o.Gen)))
+			continue
+		}
 		if o.Created {
 			res = append(res, fmt.Sprintf("%s: created%d,", goCamelCase(f.Name), n))
 			continue
@@ -334,8 +361,20 @@ func genComposite(g *genCtx) (string, error) {
 	}
 
 	var b strings.Builder
+	var run string                             // 执行写操作的表达式(返回 error)
+	if keys := cmd.SignKeys(); len(keys) > 0 { // 签名摘要 的密钥: 服务器启动时检查(读不到 = 不启动)
+		g.use(runtimeModule+"/secret", "")
+		var qs []string
+		for _, k := range keys {
+			qs = append(qs, strconv.Quote(k))
+		}
+		fmt.Fprintf(&b, "func init() { secret.Require(%s) }\n\n", strings.Join(qs, ", "))
+	}
 	fmt.Fprintf(&b, "// %s %s\nfunc (h *Handler) %s(ctx context.Context, req *connect.Request[%s]) (*connect.Response[%s], error) {\n\tm := req.Msg\n",
 		g.api.Method, g.api.Summary, g.api.Method, g.pbType(in), g.pbType(out))
+	if len(in.Fields) == 0 { // 没有输入(例: 只用 登录者 和 生成 的码)
+		b.WriteString("\t_ = m\n")
+	}
 	if cmd.UsesActor() { // 登录者: 运行库认证的(访问: 登录者 已经检查过;这里再挡一次没有登录者的调用)
 		g.use(runtimeModule+"/actor", "")
 		g.use("errors", "")
@@ -399,21 +438,36 @@ func genComposite(g *genCtx) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "\tif err := h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n%s%s\t}); err != nil {\n\t\treturn nil, writeError(err)\n\t}\n", body.String(), emit)
+		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n%s%s\t})", body.String(), emit)
 	} else if len(cmd.Emits) > 0 { // 发出(R4): 写操作和 outbox 同一个事务(message.go)
 		emit, err := cg.emits(cmd.Emits, "\t\t")
 		if err != nil {
 			return "", err
 		}
 		g.use("github.com/jackc/pgx/v5", "")
-		fmt.Fprintf(&b, "\tif err := h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n\t\tif err := txn.RunIn(ctx, tx,\n%s\n\t\t); err != nil {\n\t\t\treturn err\n\t\t}\n%s\t}); err != nil {\n\t\treturn nil, writeError(err)\n\t}\n",
+		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n\t\tif err := txn.RunIn(ctx, tx,\n%s\n\t\t); err != nil {\n\t\t\treturn err\n\t\t}\n%s\t})",
 			strings.Join(ops, "\n"), emit)
 	} else {
-		fmt.Fprintf(&b, "\tif err := h.tx.Run(ctx,\n%s\n\t); err != nil {\n\t\treturn nil, writeError(err)\n\t}\n", strings.Join(ops, "\n"))
+		run = fmt.Sprintf("h.tx.Run(ctx,\n%s\n\t)", strings.Join(ops, "\n"))
+	}
+	if len(cmd.Gens) == 0 {
+		fmt.Fprintf(&b, "\tif err := %s; err != nil {\n\t\treturn nil, writeError(err)\n\t}\n", run)
+	} else { // 生成(G2): 每次尝试新的码;唯一约束冲突(码撞了)→ 整个事务用下一个码重来,最多 secret.Attempts 次
+		g.use(runtimeModule+"/secret", "")
+		var decl, gen []string
+		for _, x := range cmd.Gens {
+			decl = append(decl, genVar(x.Name))
+			gen = append(gen, fmt.Sprintf("\t\tif %s, err = secret.Code(ctx, %q, %d, attempt); err != nil {\n\t\t\treturn nil, connect.NewError(connect.CodeInternal, err)\n\t\t}\n", genVar(x.Name), x.Name, x.Len))
+		}
+		fmt.Fprintf(&b, "\tvar %s string // 生成的码: 原文只进响应,不进数据库 / 日志\n\tvar err error\n\tfor attempt := 0; attempt < secret.Attempts; attempt++ {\n%s\t\tif err = %s; txn.ReasonOf(err) != txn.Unique {\n\t\t\tbreak\n\t\t}\n\t}\n\tif err != nil {\n\t\treturn nil, writeError(err)\n\t}\n",
+			strings.Join(decl, ", "), strings.Join(gen, ""), run)
 	}
 	fmt.Fprintf(&b, "\treturn connect.NewResponse(&%s{\n%s\n\t}), nil\n}\n", g.pbType(out), strings.Join(res, "\n"))
 	return g.header(b.String()), nil
 }
+
+// genVar: 生成.名字 的变量。
+func genVar(name string) string { return "gen" + goCamelCase(name) }
 
 // compositeEnum: 表.列 的枚举映射(组合命令写多张表: 不按 API 的表查;newGenCtx 按 表.列 登记)。
 func (g *genCtx) compositeEnum(table, column string) (*enumMapping, error) {

@@ -731,6 +731,41 @@
     "cases": []
   },
   {
+    "id": "invites.issue-invite",
+    "method": "IssueInvite",
+    "summary": "发一个邀请码(24 小时有效、只能用一次),返回码的原文",
+    "path": "/factory.invites.v1.InviteService/IssueInvite",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "发一个码 → 响应里是原文,数据库里是摘要(种子 1 → 确定的码;测试的密钥)",
+        "request": {},
+        "response": {
+          "code": "6TK6S6JQW210",
+          "expires_at": "2026-12-21T01:00:00Z"
+        }
+      }
+    ]
+  },
+  {
+    "id": "invites.redeem-invite",
+    "method": "RedeemInvite",
+    "summary": "用一个邀请码,返回发码的人",
+    "path": "/factory.invites.v1.InviteService/RedeemInvite",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "期限之内、没用过 → 用掉",
+        "request": {
+          "code": "QWERTY234567"
+        },
+        "response": {
+          "owner_id": "user-1"
+        }
+      }
+    ]
+  },
+  {
     "id": "jobs.create-job",
     "method": "CreateJob",
     "summary": "登记一个新的任务,返回登记的任务(含数据库生成的创建时间)",

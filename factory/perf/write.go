@@ -21,12 +21,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/MIERAI/api-factory/runtime/secret"
 	"github.com/MIERAI/api-factory/runtime/txn"
 	"github.com/jackc/pgx/v5"
 
@@ -637,6 +639,32 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return typed(&x.Value, x.Type)
 	case "now":
 		return time.Now(), nil
+	case "now_add": // 现在 ± 时长(G2)
+		n, _ := strconv.ParseInt(x.Value, 10, 64)
+		return time.Now().Add(time.Duration(n) * time.Second), nil
+	case "gen": // 生成.名字(G2): 这一次执行的随机码(同一次执行里同一个值)
+		k := command.GenInputPrefix + x.Name
+		if v, ok := r.env.inputs[k]; ok {
+			return v, nil
+		}
+		v := secret.CodeFromSeed(rand.Uint64(), x.Name, 26, 0)
+		r.env.inputs[k] = v
+		return v, nil
+	case "digest", "sign": // 摘要 / 签名摘要(G2;测试的密钥)
+		parts := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			v, err := r.value(a)
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				parts[i] = fmt.Sprint(v)
+			}
+		}
+		if x.Op == "digest" {
+			return secret.Digest(parts[0]), nil
+		}
+		return secret.SignWith(secret.TestKey(x.Name), parts...), nil
 	case "env":
 		return r.env.env, nil
 	case "actor": // 登录者: 按键 / 条件绑定到行的 = 那一行的人(bindInputs);否则固定一个
@@ -751,7 +779,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if":
+	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "gen", "digest", "sign", "now_add":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}

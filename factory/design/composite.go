@@ -110,6 +110,17 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			}
 		}
 	}
+	gens := map[string]bool{} // 生成(G2): 名字 → 声明了
+	for _, g := range cmd.Gens {
+		switch {
+		case !isGenName(g.Name):
+			e.add(1, "生成 %s: 名字写英文字母、数字、_(字母开头)", g.Name)
+		case gens[g.Name]:
+			e.add(1, "生成 %s: 名字重复", g.Name)
+		}
+		gens[g.Name] = true
+	}
+	genUsed := map[string]bool{}
 	uniques, err := compiler.UniqueKeys()
 	if err != nil {
 		e.add(1, "%v", err)
@@ -188,6 +199,10 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			Item:    opItem,
 			RefEnum: c.refEnum(tables),
 			Env:     handler,
+			Gen: func(name string) bool {
+				genUsed[name] = gens[name]
+				return gens[name]
+			},
 			Enum: func(table, col, name string) (string, bool) {
 				tt := c.d.Tables[table]
 				if tt == nil || tt.ColEnum[col] == "" {
@@ -358,12 +373,21 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			e.add(in.Line, "输入 %s: 没有操作用到它", in.Name)
 		}
 	}
-	// 输出: 来自 操作名.列 / 操作名.新建
+	// 输出: 来自 操作名.列 / 操作名.新建 / 生成.名字
 	cmd.Output = nil
 	for _, o := range a.Outputs {
 		ref, col, ok := strings.Cut(o.From, ".")
 		if !ok {
-			e.add(o.Line, "输出 %s: 组合命令的输出要写 来自: 操作名.列(或 操作名.新建)", o.Name)
+			e.add(o.Line, "输出 %s: 组合命令的输出要写 来自: 操作名.列(或 操作名.新建 / 生成.名字)", o.Name)
+			continue
+		}
+		if ref+"." == command.GenPrefix { // 生成的码(G2): 原文只出现在这次的响应里
+			if !gens[col] {
+				e.add(o.Line, "输出 %s: 来自 %s: 生成 里没有 %s", o.Name, o.From, col)
+				continue
+			}
+			genUsed[col] = true
+			cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Gen: col})
 			continue
 		}
 		var kind string
@@ -392,6 +416,33 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		}
 		cmd.Output = append(cmd.Output, spec.OutputFrom{Field: o.Name, Op: ref, Column: col})
 	}
+	for _, g := range cmd.Gens {
+		if !genUsed[g.Name] {
+			e.add(1, "生成 %s: 没有操作 / 输出用到它", g.Name)
+		}
+	}
+	if len(cmd.Gens) > 0 {
+		genOut := false
+		for _, o := range cmd.Output {
+			genOut = genOut || o.Gen != ""
+		}
+		if !genOut { // 码只在响应里出现一次: 没有输出 = 谁都拿不到原文
+			e.add(1, "生成: 组合命令要把生成的码写进输出(来自: 生成.名字;数据库只存摘要)")
+		}
+	}
+}
+
+// isGenName: 生成 的名字(英文字母、数字、_,字母开头)。
+func isGenName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_' || i > 0 && r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // compositeFields: 组合命令的响应字段(类型 = 来源的列;新建 = 布尔)。
@@ -415,6 +466,11 @@ func (c *ctx) compositeFields(a *API, e *errs) []*field {
 			e.add(o.Line, "输出 %s: 组合命令的输出不写 类型(= 来源的列的类型)", o.Name)
 		}
 		f := &field{Name: o.Name, Desc: o.Desc}
+		if src.Gen != "" { // 生成的码: 文本
+			f.Type, f.kind = "string", "string"
+			out = append(out, f)
+			continue
+		}
 		if src.Created {
 			f.Type, f.kind = "bool", "bool"
 			out = append(out, f)

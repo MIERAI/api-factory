@@ -1,0 +1,64 @@
+# ============================================================================
+# RedeemInvite: 用邀请码(组合命令;按码的签名摘要找,期限之内、没用过才能用)
+# ============================================================================
+API: RedeemInvite
+说明: 用一个邀请码,返回发码的人
+背景: 随机码和摘要的样例(docs/design/g2-random-digest.md)。请求里是码的原文,按签名摘要找;过期、用过 → 不能用
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+
+输入:
+  code: { 类型: 文本, 必填: 是, 长度: 8~32, 说明: 邀请码(原文) }
+
+操作:
+  - 码:
+      更新: invites
+      键: { code_digest: "签名摘要(INVITE_KEY, 'invite-v1', 输入.code)" }
+      设置: { uses: uses + 1, used_by: 登录者, used_at: 现在 }
+      条件: "expires_at > 现在 并且 uses = 0"
+      不满足: INVITE_EXPIRED_OR_USED
+      找不到时: "invite not found"
+
+输出:
+  owner_id: { 说明: 发码的人, 来自: 码.owner_id }
+
+业务规则:
+  - 情况: 码在期限之内、没用过
+    结果: 用过的次数 1,记下用码的人和时间,返回发码的人
+  - 情况: 码过期了(现在 >= 期限),或者已经用过
+    结果: 前提不满足(INVITE_EXPIRED_OR_USED),什么都不改
+  - 情况: 码不存在(或者写错了)
+    结果: 找不到
+
+例子:
+  现在: "2026-12-20 10:00"
+  登录者: user-2
+  准备数据:
+    invites:
+      - { code_digest: 1b6cecda373d07871291c1b6704f29e33431c67e34fd2451452bc862695e3f4c, owner_id: user-1, created_at: "2026-12-20 09:00", expires_at: "2026-12-21 09:00", uses: 0 }
+      - { code_digest: e50d6830d519d9cda3d38dea6856aa8d6981d41796ccb5763b156534ff03eb95, owner_id: user-1, created_at: "2026-12-19 09:00", expires_at: "2026-12-20 09:00", uses: 0 }
+      - { code_digest: 9859fffc466b36a9288f77d5ee6b7131780cdfe3a3ad83ba8733e63f5118ebcf, owner_id: user-3, created_at: "2026-12-20 08:00", expires_at: "2026-12-21 08:00", uses: 1, used_by: user-4, used_at: "2026-12-20 08:30" }
+  用例:
+    - 说明: 期限之内、没用过 → 用掉
+      输入: { code: QWERTY234567 }
+      结果: { owner_id: user-1 }
+      之后:
+        invites:
+          - { code_digest: 1b6cecda373d07871291c1b6704f29e33431c67e34fd2451452bc862695e3f4c, uses: 1, used_by: user-2, used_at: "2026-12-20 10:00" }
+          - { code_digest: e50d6830d519d9cda3d38dea6856aa8d6981d41796ccb5763b156534ff03eb95, uses: 0 }
+          - { code_digest: 9859fffc466b36a9288f77d5ee6b7131780cdfe3a3ad83ba8733e63f5118ebcf, uses: 1, used_by: user-4 }
+    - 说明: 过期了 → 前提不满足,不改
+      输入: { code: ZXCVBN234567 }
+      错误: INVITE_EXPIRED_OR_USED
+      之后: 不变
+    - 说明: 已经用过 → 前提不满足,不改
+      输入: { code: MNBVCX765432 }
+      错误: INVITE_EXPIRED_OR_USED
+      之后: 不变
+    - 说明: 码写错了 → 找不到
+      输入: { code: QWERTY234568 }
+      错误: 找不到
+      之后: 不变
