@@ -69,6 +69,10 @@ behavior:
       then: 新建用户(U + 16 个字符)和设备凭证(D + 16 个字符;凭证 = tk1. + 52 个字符,库里只存 SHA-256)
     - when: 生成的编号撞上了已有的
       then: 工厂换一组码重来(最多 3 次)
+    - when: 用例「建用户、发凭证」
+      then: 用种子 1 生成编号和凭证;期待值不变
+    - when: 同一个 App 重复调用(包括超时后重试)
+      then: 每次都新建一个用户和一个设备凭证;没收到响应的那次留下的用户不会再被使用,由后续的清理处理
 acceptance:
     fixtures:
         device_users:
@@ -87,6 +91,7 @@ acceptance:
                 user_id: UMRJBDAN312QPMM7A
           steps: []
           now: "2026-12-20T01:00:00Z"
+          seed: "1"
           after:
             tables:
                 device_users:
@@ -124,4 +129,8 @@ acceptance:
                       token_digest: 763341bdaee9add98bbea28bf13761e4287e61e60c82778fa24c0588eea50bbc
                       user_id: UH58TN98060VR7YPF
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: '用例 1 的说明里写了「种子 1」,但没有像用例 2 那样写 `种子: 1`(机器格式里这个用例没有种子)。期待的 UMRJBDAN312QPMM7A / DCXTQRCKFYYAKHN75 / tk1.891V… 是按种子 1 算出来的吗?'
+      decision: 期待值按种子 1 算(补上种子)
+    - question: App 第一次打开时发出了请求,但因为网络超时没收到响应,于是又发了一次。这时候应该再建一个新用户和新凭证吗?
+      decision: 保持现在的行为(每次都新建)

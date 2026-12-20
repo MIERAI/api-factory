@@ -44,6 +44,7 @@ API: RegisterDevice
       - { user_id: U0000000000000001, created_at: "2026-12-01 09:00" }
   用例:
     - 说明: 建用户、发凭证 → 响应里是原文,库里是摘要(种子 1)
+      种子: 1
       输入: { label: phone }
       结果: { user_id: UMRJBDAN312QPMM7A, device_id: DCXTQRCKFYYAKHN75, token: tk1.891VHGM877D6AHR1EPYSQ2P47R4DBCGZNHSNF0F86PYB17M628RF }
       之后:

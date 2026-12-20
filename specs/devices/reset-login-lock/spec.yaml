@@ -62,6 +62,8 @@ behavior:
       then: 失败次数清零、解锁;审计记录 was_locked = 是
     - when: 没有锁着、没有记录
       then: 不改;审计记录照样写(was_locked = 否)
+    - when: user_id 在 device_users 里不存在
+      then: '和没有锁定记录一样: 不改,unlocked = 否,审计记录照样写(was_locked = 否)'
 acceptance:
     fixtures:
         lock_resets:
@@ -155,4 +157,6 @@ acceptance:
                     - failures: 2
                       user_id: U2
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: '运营输错了用户编号(device_users 里根本没有这个用户,例: U9),是照常返回成功并写审计记录,还是报「找不到用户」?'
+      decision: '保持现在的行为: 不存在的用户也当作没有记录'

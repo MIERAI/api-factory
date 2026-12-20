@@ -28,4 +28,6 @@ entities:
         policy: mutable
         columns: {}
         invariants: []
-review_decisions: []
+review_decisions:
+    - question: '锁定已经到期、但 locked_until 还留着的用户(例: 现在 10:00,locked_until = 09:30,failures = 5),运营解除时算不算「锁着」?'
+      decision: '保持现在的行为: 有值就算锁着(包括已经到期的)'
