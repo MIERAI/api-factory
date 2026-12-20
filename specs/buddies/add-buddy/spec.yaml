@@ -125,6 +125,14 @@ behavior:
       then: BUDDY_UNAVAILABLE,什么都不写
     - when: 对方不存在
       then: 找不到
+    - when: 已经是好友,但对方已注销
+      then: BUDDY_UNAVAILABLE,什么都不写(不返回以前的时间)
+    - when: 已经是好友,而且任何一边已经有 500 个好友
+      then: 成功,什么都不改,返回以前的时间,added = 否(上限只在真的新加时检查)
+    - when: 登录者自己已注销,或者不在会员里
+      then: 照常加好友(只检查对方)
+    - when: 登录者或对方已经有 500 个好友
+      then: 都返回 BUDDY_LIMIT
 acceptance:
     fixtures:
         buddy_counts:
@@ -252,4 +260,12 @@ acceptance:
           after:
             unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: m-1 和 m-4 已经是好友,之后 m-4 注销了;m-1 再加一次 m-4(例如重试),应该返回成功(以前的时间),还是 BUDDY_UNAVAILABLE?
+      decision: '保持现在: 对方已注销优先'
+    - question: m-1 和 m-5 已经是好友,m-5 正好有 500 个好友;m-1 再加一次 m-5,应该返回成功,还是 BUDDY_LIMIT?
+      decision: '保持现在: 已经是好友时不看上限'
+    - question: 登录者自己已经注销(members 里 state = 2),或者在 members 里根本没有,这时还能加好友吗?
+      decision: '保持现在: 不检查登录者'
+    - question: 自己的好友满 500 和对方的好友满 500,都返回同一个 BUDDY_LIMIT。调用方需要区分是哪一边满了吗?
+      decision: '保持现在: 同一个原因'
