@@ -16,7 +16,7 @@ API: RollCounter
 
 业务规则:
   - 情况: 掷出的点数
-    结果: 1 ~ 面数,由这次请求的随机种子决定(aggregate.Env.Rand)
+    结果: 1 ~ 面数,由这次请求的随机种子决定(aggregate.Env.Rand);记下点数和时刻(last_roll 的 points、at)
   - 情况: 加了之后超过 1000
     结果: 拒绝(LIMIT_REACHED)
 
@@ -28,7 +28,15 @@ API: RollCounter
       种子: 42
       现在: "2026-12-20 10:00"
       结果: { rolled: 3, value: 13 }
-      之后: { value: 13, adds: 2, last_roll: 3, rolled_at: "2026-12-20T10:00:00+09:00" }
+      之后: { value: 13, adds: 2, last_roll: { points: 3, at: "2026-12-20T10:00:00+09:00" } }
+    - 说明: 结构版本 1 的状态 → 先迁移,再掷(写回的是版本 2)
+      之前: { value: 10, adds: 1, last_roll: 4, rolled_at: "2026-12-19T09:00:00+09:00" }
+      之前结构版本: 1
+      输入: { counter_id: c1, sides: 6 }
+      种子: 42
+      现在: "2026-12-20 10:00"
+      结果: { rolled: 3, value: 13 }
+      之后: { value: 13, adds: 2, last_roll: { points: 3, at: "2026-12-20T10:00:00+09:00" } }
     - 说明: 不存在 → 找不到
       之前: 不存在
       输入: { counter_id: none, sides: 6 }

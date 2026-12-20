@@ -8,6 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/MIERAI/api-factory/runtime/aggexec"
+	"github.com/MIERAI/api-factory/runtime/message"
+	"github.com/MIERAI/api-factory/runtime/outbox"
 
 	countersv1 "apifactory/gen/factory/counters/v1"
 	counterrules "apifactory/internal/rules/counter"
@@ -25,7 +27,13 @@ func addToCounterInput(m *countersv1.AddToCounterRequest) map[string]any {
 }
 
 // aggAddToCounter: 聚合 counters 的命令(纯函数 counter.Add;不存在时新建)。
-var aggAddToCounter = aggexec.NewCommand("AddToCounter", aggCounters, counterrules.Add, true, aggexec.ViewFunc(counterrules.View))
+var aggAddToCounter = aggexec.NewCommand("AddToCounter", aggCounters, counterrules.Add, true, aggexec.ViewFunc(counterrules.View)).WithEmits(outbox.NewWriter("factory"), map[string]aggexec.Emit{
+	"counter.added": {Kind: message.Event, Version: 1, Subject: "counter_id", Fields: []aggexec.Field{
+		{Name: "counter_id", Type: "string", Required: true},
+		{Name: "by", Type: "integer", Required: false},
+		{Name: "value", Type: "int64", Required: false},
+	}},
+})
 
 // AddToCounter 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
 func (h *Handler) AddToCounter(ctx context.Context, req *connect.Request[countersv1.AddToCounterRequest]) (*connect.Response[countersv1.AddToCounterResponse], error) {

@@ -27,6 +27,16 @@ service CounterService {
   rpc RollCounter(RollCounterRequest) returns (RollCounterResponse);
 }
 
+// 消息 counter.added v1 的 data(一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出))
+message CounterAddedV1 {
+  // 计数器(AddToMyCounter = 登录者)
+  string counter_id = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+  // 加的数
+  optional int32 by = 2 [(buf.validate.field).int32.gte = -100, (buf.validate.field).int32.lte = 100];
+  // 加了之后的值
+  optional int64 value = 3 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000];
+}
+
 // 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
 message AddToCounterRequest {
   // 请求编号(客户端生成的 UUID;同一个请求重发时不变: 处理过的请求返回第一次的响应,不再执行)

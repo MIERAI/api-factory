@@ -1,5 +1,14 @@
 # counters 拥有的消息契约(事件 = counters 发出)。工厂生成 contracts/<type>.v<N>.json
 消息:
+  counter.added:
+    种类: 事件
+    版本: 1
+    主体: counter_id
+    说明: 一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出)
+    字段:
+      counter_id: { 类型: 文本,   必填: 是, 长度: 1~64,    说明: 计数器(AddToMyCounter = 登录者) }
+      by:         { 类型: 整数32, 必填: 否, 范围: "-100~100", 说明: 加的数 }
+      value:      { 类型: 整数64, 必填: 否, 范围: "0~1000",  说明: 加了之后的值 }
   counter.copied:
     种类: 事件
     版本: 1

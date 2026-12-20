@@ -138,9 +138,7 @@ func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 	a := c.Aggregate
 	out := ApplyResult{Schema: a.Schema}
 	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
-	if a.Location != nil {
-		env.Now = env.Now.In(a.Location)
-	}
+	env.Now = inZone(env.Now, a.Location)
 	if r.RefView != "" {
 		for _, ref := range c.Refs {
 			if ref.Name == r.RefView && ref.view != nil {
@@ -229,9 +227,7 @@ func (v *View[S]) Apply(r ApplyRequest) ApplyResult {
 	a := v.Aggregate
 	out := ApplyResult{Schema: a.Schema}
 	env := aggregate.Env{Now: r.Now, Seed: r.Seed, Actor: r.Actor}
-	if a.Location != nil {
-		env.Now = env.Now.In(a.Location)
-	}
+	env.Now = inZone(env.Now, a.Location)
 	var s S
 	if r.State == nil {
 		s = a.New(env)

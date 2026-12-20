@@ -22,3 +22,8 @@ API: GetCounter
       之前: 不存在
       输入: { counter_id: none }
       错误: 找不到
+    - 说明: 结构版本 1 的状态 → 先迁移再算视图
+      之前: { value: 4, adds: 1, notes: [a], last_roll: 4, rolled_at: "2026-12-19T09:00:00+09:00" }
+      之前结构版本: 1
+      输入: { counter_id: c1 }
+      结果: { value: 4, notes: 1 }

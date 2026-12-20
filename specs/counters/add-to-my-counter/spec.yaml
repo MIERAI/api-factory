@@ -14,6 +14,34 @@ pattern:
     page_size:
         default: 0
         max: 0
+    command:
+        emit:
+            - type: counter.added
+              values: []
+        contracts:
+            - type: counter.added
+              kind: event
+              version: 1
+              subject: counter_id
+              desc: 一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出)
+              proto: CounterAddedV1
+              fields:
+                - name: counter_id
+                  type: 文本
+                  required: true
+                  desc: 计数器(AddToMyCounter = 登录者)
+                  rules:
+                    长度: 1~64
+                - name: by
+                  type: 整数32
+                  desc: 加的数
+                  rules:
+                    范围: -100~100
+                - name: value
+                  type: 整数64
+                  desc: 加了之后的值
+                  rules:
+                    范围: 0~1000
     aggregate:
         name: counters
         key_column: counter_id
@@ -21,7 +49,8 @@ pattern:
         package: internal/rules/counter
         state: Counter
         new: New
-        schema: 1
+        migrate: Migrate
+        schema: 2
         max_bytes: 1024
         reasons:
             - LIMIT_REACHED
@@ -34,6 +63,8 @@ pattern:
         create: true
         func: Add
         view: View
+        emits:
+            - counter.added
         examples:
             - name: 自己的计数器
               request:
@@ -46,6 +77,51 @@ pattern:
               after:
                 adds: 1
                 value: 7
+              emits:
+                - type: counter.added
+                  data:
+                    by: 7
+                    counter_id: user-1
+                    value: "7"
+              emits_set: true
+            - name: 减到负数 → 拒绝,不变,不发出
+              before:
+                adds: 1
+                value: 3
+              request:
+                by: -4
+              now: "2026-12-20T01:00:00Z"
+              seed: 0
+              actor: user-1
+              error: BELOW_ZERO
+              unchanged: true
+              emits_set: true
+        migrate_examples:
+            - name: 掷过骰子 → 点数和时刻合成一个对象
+              from: 1
+              old:
+                adds: 3
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              new:
+                adds: 3
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 4
+                notes:
+                    - a
+                value: 10
+            - name: 没掷过 → 没有 last_roll
+              from: 1
+              old:
+                adds: 1
+                value: 5
+              new:
+                adds: 1
+                value: 5
 datasource:
     table: ""
     filters: {}
@@ -54,6 +130,8 @@ datasource:
 behavior:
     - when: 上限、下限、加 0
       then: 和 AddToCounter 相同(同一个纯函数 counter.Add):恰好 1000 / 恰好 0 可以,超过 → LIMIT_REACHED / BELOW_ZERO(不存在时减也拒绝,不新建);加 0 也算一次修改
+    - when: 加成功
+      then: 发出 counter.added(计数器 = 登录者);拒绝时不发出
 acceptance:
     fixtures: {}
     cases: []

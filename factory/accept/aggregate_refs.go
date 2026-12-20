@@ -92,7 +92,7 @@ func (e *aggEnv) pureExample(ex ir.AggExample) (bool, string) {
 	now, _ := time.Parse(time.RFC3339Nano, ex.Now)
 	ar := aggexec.ApplyRequest{API: e.api.Method, Input: json.RawMessage(e.input(ex.Request)), Now: now, Seed: ex.Seed, Actor: ex.Actor}
 	if ex.Before != nil {
-		ar.State = jsonOf(ex.Before)
+		ar.State, ar.Schema = jsonOf(ex.Before), ex.BeforeSchema
 	}
 	if ex.Refs != nil {
 		ar.Refs = jsonOf(ex.Refs)
@@ -100,6 +100,12 @@ func (e *aggEnv) pureExample(ex ir.AggExample) (bool, string) {
 	res, err := e.applyReq(ar)
 	if err != nil {
 		return false, err.Error()
+	}
+	// 确定性(§7.4): 同一个例子再执行 DeterminismRuns - 1 次,测试入口的结果逐字节相同(map 的遍历顺序、遗漏的随机来源)
+	if msg, err := e.deterministic(ar); err != nil {
+		return false, err.Error()
+	} else if msg != "" {
+		return false, msg
 	}
 	if res.Internal != "" {
 		return false, "纯函数: " + res.Internal
@@ -285,7 +291,11 @@ func (e *aggEnv) ensureAggRefRows(key string) error {
 	}
 	var state any
 	for _, x := range e.x.Examples {
-		for _, v := range []any{x.Before, x.After} {
+		before := x.Before
+		if x.BeforeSchema > 0 { // 旧的结构版本的状态: 不当成当前版本的放
+			before = nil
+		}
+		for _, v := range []any{before, x.After} {
 			if state == nil && v != nil {
 				state = v
 			}
@@ -299,11 +309,9 @@ func (e *aggEnv) ensureAggRefRows(key string) error {
 		if k == "" || k == key || e.rows[k] != nil {
 			continue
 		}
-		st := jsonOf(state)
-		if err := e.put(k, st, 1, e.x.Schema); err != nil {
+		if err := e.putNew(k, jsonOf(state), e.x.Schema); err != nil {
 			return err
 		}
-		e.rows[k] = &aggRow{state: st, version: 1, schema: e.x.Schema}
 	}
 	return nil
 }

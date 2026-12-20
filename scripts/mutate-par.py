@@ -68,6 +68,8 @@ def scope(path):
         d = f"specs/{m.group(1)}"
     elif (m := re.match(r"internal/handler/(\w+)/(\w+)_gen\.go$", path)):
         d = f"specs/{m.group(1)}/{m.group(2).replace('_', '-')}"
+    elif path.startswith("runtime/aggexec/"):  # 聚合命令的外壳(R7): 计数器聚合的验收(工厂仓库里聚合只有 counters)
+        d = "specs/counters"
     else:
         return None
     return d if os.path.isdir(os.path.join(ROOT, d)) else None

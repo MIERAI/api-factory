@@ -192,13 +192,16 @@ func aggregateIR(s *spec.Spec, api *ir.API) error {
 	}
 	for _, e := range a.Examples {
 		ex := ir.AggExample{Name: e.Name, Before: e.Before, Request: e.Request, Now: e.Now, Seed: e.Seed, Actor: e.Actor,
-			Result: e.Result, View: e.View, Error: e.Error, After: e.After, Unchanged: e.Unchanged, Refs: e.Refs, EmitsSet: e.EmitsSet}
+			Result: e.Result, View: e.View, Error: e.Error, After: e.After, Unchanged: e.Unchanged, Refs: e.Refs, EmitsSet: e.EmitsSet, BeforeSchema: e.BeforeSchema}
 		for _, m := range e.Emits {
 			ex.Emits = append(ex.Emits, ir.AggEmitted{Type: m.Type, Data: m.Data})
 		}
 		x.Examples = append(x.Examples, ex)
 	}
 	x.Emits, x.Dedup = a.Emits, a.Dedup
+	for _, m := range a.MigrateExamples {
+		x.MigrateExamples = append(x.MigrateExamples, ir.AggMigrateExample{Name: m.Name, From: m.From, Old: m.Old, New: m.New})
+	}
 	for _, r := range a.Refs {
 		xr := ir.AggRef{Name: r.Name, Table: r.Table, Columns: r.Columns, Inputs: r.Inputs, View: r.View, Missing: r.Missing}
 		for _, in := range r.Inputs {

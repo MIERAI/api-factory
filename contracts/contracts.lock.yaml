@@ -80,6 +80,14 @@ account.settled.v1:
     - name: transfer_id
       type: 整数64
       required: true
+counter.added.v1:
+    - name: counter_id
+      type: 文本
+      required: true
+    - name: by
+      type: 整数32
+    - name: value
+      type: 整数64
 counter.copied.v1:
     - name: counter_id
       type: 文本
