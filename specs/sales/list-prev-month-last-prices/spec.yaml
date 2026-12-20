@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListPrevMonthLastPrices
     owner: sales-team
     risk_level: low
+    access: public
     description: 旧システムの月次売価レポートの置き換え。日付は旧システムに合わせて整数 YYYYMMDD のまま(リクエストもレスポンスも)。 「前月」= 基準日の 1 か月前の日が属する月(3/31 → 2 月。月末の扱いは Postgres と同じ)。 スナップショットの表には取込のバグで存在しない日付(20260230 など)が混ざることがあり、そういう行はどの月にも入らない
 pattern:
     kind: list_all

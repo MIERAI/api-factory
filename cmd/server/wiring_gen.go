@@ -51,7 +51,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := approvalshandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := approvalsv1connect.NewApprovalServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: approvalshandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.review.approved", Handler: h.DocumentReviewOnReviewApproved, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "review.approved", Versions: []int{1}}}})
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.review.rejected", Handler: h.DocumentReviewOnReviewRejected, Exec: tx, Broker: deps.AMQP,
@@ -62,21 +62,21 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	}
 	{
 		path, h := catalogv1connect.NewCatalogServiceHandler(cataloghandler.New(q, deps.Pager, deps.Shards), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: cataloghandler.Access})
 	}
 	{
 		h := countershandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := countersv1connect.NewCounterServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: countershandler.Access})
 	}
 	{
 		path, h := jobsv1connect.NewJobServiceHandler(jobshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: jobshandler.Access})
 	}
 	{
 		h := ledgerhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := ledgerv1connect.NewLedgerServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: ledgerhandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.debit", Handler: h.DebitAccounts, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.debit", Versions: []int{1}}}})
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.account.opened", Handler: h.RecordAccountOpened, Exec: tx, Broker: deps.AMQP,
@@ -88,27 +88,27 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	}
 	{
 		path, h := logisticsv1connect.NewLogisticServiceHandler(logisticshandler.New(q, deps.Pager, deps.Shards), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: logisticshandler.Access})
 	}
 	{
 		path, h := receiptsv1connect.NewReceiptServiceHandler(receiptshandler.New(q, deps.Pager, deps.Shards), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: receiptshandler.Access})
 	}
 	{
 		path, h := runsv1connect.NewRunServiceHandler(runshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: runshandler.Access})
 	}
 	{
 		path, h := salesv1connect.NewSaleServiceHandler(saleshandler.New(q, deps.Pager, deps.Shards), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: saleshandler.Access})
 	}
 	{
 		path, h := schedulesv1connect.NewScheduleServiceHandler(scheduleshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: scheduleshandler.Access})
 	}
 	{
 		path, h := shopv1connect.NewShopServiceHandler(shophandler.New(q, deps.Pager, deps.Shards), opts...)
-		out = append(out, server.Service{Path: path, Handler: h})
+		out = append(out, server.Service{Path: path, Handler: h, Access: shophandler.Access})
 	}
 	// 聚合命令(R7): 纯函数和重放的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
 	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()},

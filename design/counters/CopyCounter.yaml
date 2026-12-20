@@ -3,6 +3,7 @@ API: CopyCounter
 背景: 聚合命令的中立样例(R7-2)——参考另一份聚合(按键读它的视图,不加锁)、发出事件(和写回同一个事务进 outbox)
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 聚合命令
 聚合: counters

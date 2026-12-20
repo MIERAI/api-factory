@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/ListFailedJobs
     owner: platform-team
     risk_level: low
+    access: public
     description: 運用画面の「失敗した任務」。再実行するかどうかを人が判断する
 pattern:
     kind: list_keyset

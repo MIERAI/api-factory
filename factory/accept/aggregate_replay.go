@@ -56,7 +56,7 @@ func (e *aggEnv) deterministic(ar aggexec.ApplyRequest) (string, error) {
 
 func (e *aggEnv) applyRaw(ar aggexec.ApplyRequest) ([]byte, error) {
 	b, _ := json.Marshal(ar)
-	resp, err := http.Post(e.base+aggexec.TestPath, "application/json", bytes.NewReader(b))
+	resp, err := postTest(e.base+aggexec.TestPath, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func (e *aggEnv) replayKeys(keys []string, noTable bool, label string) []string 
 
 func (e *aggEnv) replay(key string, opt aggexec.ReplayOptions) (*aggexec.ReplayReport, error) {
 	b, _ := json.Marshal(aggexec.ReplayTestRequest{Aggregate: e.x.Name, Key: key, Options: opt})
-	resp, err := http.Post(e.base+aggexec.ReplayTestPath, "application/json", bytes.NewReader(b))
+	resp, err := postTest(e.base+aggexec.ReplayTestPath, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}

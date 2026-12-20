@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListDiscountedSales
     owner: sales-team
     risk_level: low
+    access: public
     description: 値引きの多い店舗の確認。値引き額が空や 0 の店舗は対象外
 pattern:
     kind: list_keyset

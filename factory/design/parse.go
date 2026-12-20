@@ -339,6 +339,7 @@ type API struct {
 	Background string
 	Owner      string
 	Risk       string // low / medium / high
+	Access     string // 访问: public / signed_in / operator(spec 的写法;消息处理 / 状态机没有)
 	Kind       string // get_by_id / list_keyset / compute / custom
 	Source     string // 表
 	UseColumns []string
@@ -477,6 +478,35 @@ type Behavior struct{ When, Then string }
 
 var risks = map[string]string{"低": "low", "中": "medium", "高": "high"}
 
+// accessLevels: 访问(docs/design/runtime-auth.md)→ spec 的写法(运行库的 actor.Level 的名字)。
+var accessLevels = map[string]string{"公开": "public", "登录者": "signed_in", "运营": "operator"}
+
+// AccessNames: 访问 能写的值(参考文档用)。
+func AccessNames() []string { return []string{"公开", "登录者", "运营"} }
+
+// handlerKinds: 没有 HTTP 接口的种类(消息进来,不是请求): 不写 访问。
+var handlerKinds = map[string]bool{"message": true, "aggregate_message": true, "machine": true}
+
+// parseAccess: 访问 必须写(默认拒绝: 没写 = 编译错误);消息处理 / 状态机不能写。
+func parseAccess(e *errs, root *yaml.Node, kind string) string {
+	v := str(root, "访问")
+	if handlerKinds[kind] {
+		if v != "" {
+			e.add(root.Line, "访问: 消息处理 / 状态机没有 HTTP 接口,不写 访问")
+		}
+		return ""
+	}
+	if v == "" {
+		e.add(root.Line, "缺少 访问(公开 / 登录者 / 运营): 谁能调用这个 API。没写 = 拒绝(默认拒绝)")
+		return ""
+	}
+	lv, ok := accessLevels[v]
+	if !ok {
+		e.add(root.Line, "访问 只能是 公开 / 登录者 / 运营(现在是 %q)", v)
+	}
+	return lv
+}
+
 func loadAPI(path string) (*API, error) {
 	root, err := readYAML(path)
 	if err != nil {
@@ -513,6 +543,7 @@ func loadAPI(path string) (*API, error) {
 	if a.Risk, ok = risks[str(root, "风险")]; !ok {
 		e.add(root.Line, "风险 只能是 低 / 中 / 高")
 	}
+	a.Access = parseAccess(e, root, a.Kind)
 	a.Hot, a.Load = parseHot(e, root)
 	a.Lookups = parseLookups(e, get(root, "关联"), "关联")
 	for _, p := range pairs(get(root, "嵌套")) {
@@ -791,7 +822,7 @@ func (r tableReader) Encoding(line int, name, enc string) {
 
 // TopKeys: 设计稿顶层的键(所有种类共用;各种类另外的键在出口的注册表里)。
 func TopKeys() []string {
-	return []string{"API", "说明", "背景", "负责人", "风险", "种类", "数据来源", "关联", "嵌套", "子聚合", "输入", "输入之间的规则", "固定条件", "派生参数",
+	return []string{"API", "说明", "背景", "负责人", "风险", "访问", "种类", "数据来源", "关联", "嵌套", "子聚合", "输入", "输入之间的规则", "固定条件", "派生参数",
 		"输出", "输出行名", "输出列表名", "业务规则", "例子", "计算例子", "同时抢", "负载"}
 }
 

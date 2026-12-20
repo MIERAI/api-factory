@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListUnclosedSales
     owner: sales-team
     risk_level: low
+    access: public
     description: 締め処理の漏れを確認する画面。締め日(closed_on)が空の日 = 未締め。1 店で 1 か月分を超えることは想定しない
 pattern:
     kind: list_all

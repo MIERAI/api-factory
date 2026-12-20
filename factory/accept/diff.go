@@ -288,7 +288,7 @@ func (e *diffEnv) collect() {
 // invalid: 请求按 proto 的校验规则(protovalidate,和服务器同一套规则)是否不合法。
 // 随机请求会违反输入之间的规则(例如 created_after < created_before),这时期待 INVALID_ARGUMENT。
 func (e *diffEnv) invalid(req map[string]any) (bool, error) {
-	b, err := json.Marshal(withoutNow(req))
+	b, err := json.Marshal(withoutMeta(req))
 	if err != nil {
 		return false, err
 	}

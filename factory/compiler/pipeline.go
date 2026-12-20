@@ -101,7 +101,9 @@ func buildPipeline(s *spec.Spec, lib *cells.Library, cols []string, filters []re
 	}
 	parts.Filters = append(parts.Filters, derived...)
 	for _, w := range s.Datasource.Where { // 固定条件: 和筛选一样作用在来源的列上
-		e, err := where.ParseOpt(w, WhereTypes(view.tables[table]), whereOpt(s, table))
+		opt := whereOpt(s, table)
+		opt.Actor = true // 数据来源的固定条件: 可以写 登录者
+		e, err := where.ParseOpt(w, WhereTypes(view.tables[table]), opt)
 		if err != nil {
 			return nil, err
 		}

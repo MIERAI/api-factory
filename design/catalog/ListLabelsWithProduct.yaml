@@ -8,6 +8,7 @@ API: ListLabelsWithProduct
   カテゴリが見つからない(削除済み・論理削除・未設定を含む)商品のラベルは、カテゴリ名なしで出す
 负责人: catalog-team
 风险: 中
+访问: 公开
 
 种类: 多条
 数据来源: product_label

@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/ListJobs
     owner: platform-team
     risk_level: low
+    access: public
     description: 管理画面的任务一览。数据量大
 pattern:
     kind: list_keyset

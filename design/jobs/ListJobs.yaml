@@ -6,6 +6,7 @@ API: ListJobs
 背景: 管理画面的任务一览。数据量大
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: jobs

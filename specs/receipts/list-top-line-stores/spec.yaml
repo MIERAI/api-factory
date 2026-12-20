@@ -5,6 +5,7 @@ api:
     rpc: factory.receipts.v1.ReceiptService/ListTopLineStores
     owner: receipts-team
     risk_level: low
+    access: public
     description: 日次のランキング表示。明細から直接集計する(日別の集計表を待たない)。金額は十进制のまま合計する(浮動小数にしない)
 pattern:
     kind: top_n

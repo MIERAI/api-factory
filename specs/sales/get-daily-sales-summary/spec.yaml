@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/GetDailySalesSummary
     owner: sales-team
     risk_level: medium
+    access: public
     description: 日次の本部ダッシュボード。金額は十进制のまま正確に集計する(浮動小数の誤差を出さない)
 pattern:
     kind: compute

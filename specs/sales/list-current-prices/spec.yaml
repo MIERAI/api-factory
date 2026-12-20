@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListCurrentPrices
     owner: sales-team
     risk_level: medium
+    access: public
     description: 売価は適用開始日ごとに登録される。商品ごとに 適用開始日 <= 基準日 の中で最も新しいものが基準日の売価。商品数が多いのでページで返す
 pattern:
     kind: list_keyset

@@ -6,6 +6,7 @@ API: SubmitDocument
 背景: 状态机 DocumentReview 的开始。写进去了 review.request 就一定发出,没写进去(参数错误、数据库失败)就一定不发
 负责人: platform-team
 风险: 中
+访问: 公开
 
 种类: 组合命令
 

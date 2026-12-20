@@ -6,6 +6,7 @@ API: ListCategorySales
 背景: 部門別の売上分析。部門名は大文字・小文字を区別する(Food と food は別の部門)。部門は未分類を含めて 1 店あたり 100 行以下の前提
 负责人: receipts-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: sales_lines

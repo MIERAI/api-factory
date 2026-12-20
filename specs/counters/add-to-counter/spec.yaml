@@ -5,6 +5,7 @@ api:
     rpc: factory.counters.v1.CounterService/AddToCounter
     owner: platform-team
     risk_level: low
+    access: public
     description: 聚合命令的中立样例(新建、业务拒绝、大小上限)
 pattern:
     kind: aggregate_command

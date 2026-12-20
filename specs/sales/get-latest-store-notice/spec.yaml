@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/GetLatestStoreNotice
     owner: sales-team
     risk_level: low
+    access: public
     description: 店舗端末の起動画面。お知らせは変更のたびに版が増える表で、現在の値(最新の版)を使う。削除・論理削除されたお知らせは出さない。 掲載日が今日(日本の日付)より後のお知らせ(掲載予約)と、掲載日がない・存在しない日付のお知らせは出さない。お知らせがなければ空(エラーにしない)
 pattern:
     kind: top_n

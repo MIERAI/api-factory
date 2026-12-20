@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListStoreSalesByPeriod
     owner: sales-team
     risk_level: low
+    access: public
     description: 店舗の売上推移画面。期間は必須で最大 2 か月の想定。売上のある日が 62 日分を超えるとエラー(期間を短くしてもらう)。 期間の長さそのものは制限しない(売上のない日が多ければ 2 か月を超える期間でも返る)
 pattern:
     kind: list_all

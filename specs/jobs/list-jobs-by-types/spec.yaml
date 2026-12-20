@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/ListJobsByTypes
     owner: platform-team
     risk_level: low
+    access: public
     description: 运维画面一次看几种任务类型
 pattern:
     kind: list_keyset

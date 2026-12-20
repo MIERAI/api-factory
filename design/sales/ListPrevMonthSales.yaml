@@ -7,6 +7,7 @@ API: ListPrevMonthSales
   1 か月前に同じ日がなければその月の末日)。期間はリクエストに含めず、基準日から計算する
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: daily_sales

@@ -9,6 +9,7 @@ API: ListProductCosts
   存在しない日付(20260230 など)の改定は使わない。今日 = 日本の日付
 负责人: catalog-team
 风险: 中
+访问: 公开
 
 种类: 多条
 数据来源: product_master

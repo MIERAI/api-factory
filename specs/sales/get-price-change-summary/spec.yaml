@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/GetPriceChangeSummary
     owner: sales-team
     risk_level: medium
+    access: public
     description: 売価変更の前日チェック画面。件数のバランスと、変化の大きすぎる指示がないかを見る
 pattern:
     kind: compute

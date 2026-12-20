@@ -328,7 +328,7 @@ func apiSkeleton(s *spec.Spec, md protoreflect.MethodDescriptor, cat *catalog) (
 	api := ir.API{
 		ID: s.ID(), SpecPath: s.Path, Domain: p.Domain(),
 		ProtoPackage: p.ProtoPackage, Service: p.Service, Method: p.Method,
-		Summary: summary(md), Pattern: s.PatternKind(), Table: s.Datasource.Table,
+		Summary: summary(md), Access: s.API.Access, Pattern: s.PatternKind(), Table: s.Datasource.Table,
 		Request:  convMessage(md.Input(), 0),
 		Response: convMessage(md.Output(), 0),
 		Query: ir.Query{

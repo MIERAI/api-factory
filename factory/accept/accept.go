@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,6 +77,7 @@ func Run(ctx context.Context, baseURL, fixturesDB string, plan *ir.Plan, specs [
 	}
 	defer d.close()
 
+	registerAccess(plan) // 调用方的默认(按 API 的访问级别): auth.go
 	apis := map[string]*ir.API{}
 	for i := range plan.APIs {
 		apis[plan.APIs[i].ID] = &plan.APIs[i]
@@ -305,6 +305,9 @@ func runCase(url string, c spec.Case, out *ir.Message) (bool, string) {
 		if _, ok := req[NowKey]; !ok && c.Now != "" {
 			req[NowKey] = c.Now
 		}
+		if _, ok := req[ActorKey]; !ok && c.Actor != "" {
+			req[ActorKey] = c.Actor
+		}
 		ok, detail, got := runStep(url, req, st.Expect, out)
 		if len(steps) > 1 {
 			detail = fmt.Sprintf("step %d: %s", i+1, detail)
@@ -318,16 +321,6 @@ func runCase(url string, c spec.Case, out *ir.Message) (bool, string) {
 	return true, strings.Join(details, " | ")
 }
 
-// withoutNow: 去掉 NowKey 的副本(请求体里不能有它)。
-func withoutNow(req map[string]any) map[string]any {
-	out := make(map[string]any, len(req))
-	for k, v := range req {
-		if k != NowKey {
-			out[k] = v
-		}
-	}
-	return out
-}
 
 // substitute 把 "$prev.<field>" 替换成上一步响应里的值。
 func substitute(req map[string]any, prev map[string]any) (map[string]any, error) {
@@ -348,19 +341,14 @@ func substitute(req map[string]any, prev map[string]any) (map[string]any, error)
 
 func runStep(url string, reqBody map[string]any, expect spec.Expect, out *ir.Message) (bool, string, map[string]any) {
 	now, _ := reqBody[NowKey].(string)
-	if now != "" {
-		reqBody = withoutNow(reqBody)
-	}
-	body, _ := json.Marshal(reqBody)
+	body, _ := json.Marshal(withoutMeta(reqBody))
 	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if now != "" {
 		req.Header.Set(NowHeader, now)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
-	if t := os.Getenv("API_TOKEN"); t != "" { // 部署后的验收: 服务器 AUTH_MODE=token
-		req.Header.Set("Authorization", "Bearer "+t)
-	}
+	setCaller(req.Header, url, reqBody) // 调用方(登录者 / 运营 / 匿名)+ 部署后的验收的 API_TOKEN
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false, err.Error(), nil

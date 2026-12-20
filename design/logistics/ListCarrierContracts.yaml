@@ -9,6 +9,7 @@ API: ListCarrierContracts
   → 切り捨てずに、その業者が入るページの要求をエラーにする
 负责人: logistics-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: carriers

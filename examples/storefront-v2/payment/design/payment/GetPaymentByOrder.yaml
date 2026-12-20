@@ -4,6 +4,7 @@ API: GetPaymentByOrder
 背景: 订单详情页、对账。还没有扣款的订单返回 found = false
 负责人: storefront
 风险: 低
+访问: 公开
 
 种类: 按键取一条
 数据来源: payments

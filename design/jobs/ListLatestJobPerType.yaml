@@ -6,6 +6,7 @@ API: ListLatestJobPerType
 背景: 運用画面の種類別サマリ。種類は数十程度
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: jobs

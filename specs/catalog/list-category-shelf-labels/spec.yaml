@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListCategoryShelfLabels
     owner: catalog-team
     risk_level: low
+    access: public
     description: 棚札の印刷前チェック。カテゴリ・商品・ラベルはどれも変更のたびに行が追加される表(JSON版本)で、すべて現在の値(最新の版)で見る。 棚札 = ラベルコード SHELF のラベル。棚札のない商品も出す(文言が空)。1 カテゴリの商品は 5 件までの運用で、超えるのはデータの誤り → 切り捨てずに、そのカテゴリが入るページの要求をエラーにする
 pattern:
     kind: list_keyset

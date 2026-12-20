@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/GetJobStatus
     owner: platform-team
     risk_level: low
+    access: public
     description: 调用方在提交异步任务后,轮询这个 API 等待任务结束
 pattern:
     kind: get_by_id

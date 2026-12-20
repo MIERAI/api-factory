@@ -4,6 +4,7 @@ api:
   rpc: factory.shop.v1.ShopService/ListOrderItems
   owner: cs-team
   risk_level: low
+  access: public
 pattern:
   kind: list_keyset
   order_by: [line_no]          # order_id 是必填的筛选条件,所以 line_no 在结果里唯一

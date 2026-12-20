@@ -9,6 +9,7 @@ API: ListPrevMonthLastPrices
   スナップショットの表には取込のバグで存在しない日付(20260230 など)が混ざることがあり、そういう行はどの月にも入らない
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: price_snapshots

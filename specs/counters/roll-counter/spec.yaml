@@ -5,6 +5,7 @@ api:
     rpc: factory.counters.v1.CounterService/RollCounter
     owner: platform-team
     risk_level: low
+    access: public
     description: 聚合命令的中立样例(随机、现在、不存在时报错)
 pattern:
     kind: aggregate_command

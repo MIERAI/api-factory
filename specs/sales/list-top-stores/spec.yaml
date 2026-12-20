@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListTopStores
     owner: sales-team
     risk_level: low
+    access: public
     description: ダッシュボードのランキング表示。上位だけ見せればよい(4 位以下は返さない)
 pattern:
     kind: top_n

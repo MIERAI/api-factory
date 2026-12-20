@@ -46,8 +46,9 @@ type API struct {
 	ProtoPackage string            `json:"proto_package"`
 	Service      string            `json:"service"`
 	Method       string            `json:"method"`
-	Summary      string            `json:"summary"` // proto 里 rpc 注释的第一行
-	Pattern      string            `json:"pattern"` // get_by_id / list_keyset / compute / custom
+	Summary      string            `json:"summary"`          // proto 里 rpc 注释的第一行
+	Access       string            `json:"access,omitempty"` // 访问级别 public / signed_in / operator(消息处理器 = 空;docs/design/runtime-auth.md)
+	Pattern      string            `json:"pattern"`          // get_by_id / list_keyset / compute / custom
 	Table        string            `json:"table,omitempty"`
 	Rename       map[string]string `json:"rename,omitempty"` // 响应字段 → 来源的列(输出改名;枚举的映射按来源的列查)
 

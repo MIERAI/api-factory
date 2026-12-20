@@ -5,6 +5,7 @@ api:
     rpc: factory.logistics.v1.LogisticService/ListShipmentPackages
     owner: logistics-team
     risk_level: low
+    access: public
     description: 出荷場の積み込み確認。封緘済みの梱包だけを重い順に積む。1 出荷の封緘済みの梱包は最大 3 個の運用で、それを超える出荷はデータの誤り → 黙って切り捨てず、その出荷が入るページの要求をエラーにして気づかせる(前のページは通常どおり)
 pattern:
     kind: list_keyset

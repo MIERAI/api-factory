@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/DeleteJob
     owner: platform-team
     risk_level: medium
+    access: public
     description: 误登记的任务由登记方撤回。只按 id 删除(不带版本号,撤回不和状态的报告竞争)
 pattern:
     kind: delete

@@ -138,7 +138,7 @@ func (e *machEnv) round(now time.Time, fault int) (roundResult, error) {
 		req["headers"] = map[string]string{"x-factory-fail-after": strconv.Itoa(fault)}
 	}
 	b, _ := json.Marshal(req)
-	resp, err := http.Post(e.msg.base+"/factory.test/timeouts", "application/json", bytes.NewReader(b))
+	resp, err := postTest(e.msg.base+"/factory.test/timeouts", bytes.NewReader(b))
 	if err != nil {
 		return roundResult{}, err
 	}

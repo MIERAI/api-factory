@@ -6,6 +6,7 @@ API: ChangeCartQty
 背景: 购物车画面的数量输入框。单价不变(加的时候的价格)
 负责人: storefront
 风险: 低
+访问: 公开
 
 种类: 聚合命令
 聚合: carts

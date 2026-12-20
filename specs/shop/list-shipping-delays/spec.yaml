@@ -5,6 +5,7 @@ api:
   rpc: factory.shop.v1.ShopService/ListShippingDelays
   owner: logistics-team
   risk_level: low
+  access: public
 pattern:
   kind: list_keyset
   order_by: [ordered_at, id]

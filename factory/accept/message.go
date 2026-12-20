@@ -96,7 +96,7 @@ func (e *msgEnv) envelope(id string, data map[string]any) []byte {
 	r := e.api.Command.Receive
 	body, _ := json.Marshal(map[string]any{
 		"id": id, "type": r.Type, "version": r.Version, "occurred_at": time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339),
-		"source": "factory-accept", "subject": fmt.Sprint(data[r.Subject]), "data": withoutNow(data),
+		"source": "factory-accept", "subject": fmt.Sprint(data[r.Subject]), "data": withoutMeta(data),
 	})
 	return body
 }
@@ -111,7 +111,7 @@ func (e *msgEnv) deliver(body []byte, now string, fault int) (delivered, error) 
 		h[message.HeaderFailAfter] = strconv.Itoa(fault)
 	}
 	b, _ := json.Marshal(consume.TestRequest{Handler: e.queue, Body: string(body), Headers: h})
-	resp, err := http.Post(e.base+consume.TestPath, "application/json", bytes.NewReader(b))
+	resp, err := postTest(e.base+consume.TestPath, bytes.NewReader(b))
 	if err != nil {
 		return delivered{}, err
 	}

@@ -6,6 +6,7 @@ API: ListStoreSalesTotals
 背景: 全店の集計一覧。店舗数が多いのでページ送りする(ページの位置は店舗コード)
 负责人: receipts-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: sales_lines

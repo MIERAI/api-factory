@@ -7,6 +7,7 @@ package schedules
 import (
 	"apifactory/gen/db"
 	"apifactory/gen/factory/schedules/v1/schedulesv1connect"
+	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/paging"
 	"github.com/MIERAI/api-factory/runtime/shard"
 	"github.com/MIERAI/api-factory/runtime/txn"
@@ -20,6 +21,11 @@ type Handler struct {
 	pager  *paging.Pager
 	shards *shard.Router
 	tx     *txn.Executor // 命令(写入)的事务执行器
+}
+
+// Access: 每个接口的访问级别(设计稿的 访问)。运行库在路由之前按它认证、检查;不在这里的接口 = 拒绝。
+var Access = map[string]actor.Level{
+	schedulesv1connect.ScheduleServiceUpdateJobScheduleProcedure: actor.Public,
 }
 
 func New(q *db.Queries, pager *paging.Pager, shards *shard.Router, tx *txn.Executor) *Handler {

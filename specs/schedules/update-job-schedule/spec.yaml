@@ -5,6 +5,7 @@ api:
     rpc: factory.schedules.v1.ScheduleService/UpdateJobSchedule
     owner: platform-team
     risk_level: medium
+    access: public
     description: 运维画面上改定时设置。两个人同时打开同一个设置时,后保存的不能悄悄覆盖先保存的(乐观锁)
 pattern:
     kind: update

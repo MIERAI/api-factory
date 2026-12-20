@@ -363,7 +363,7 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	c.addMessage(resp)
 
 	s := &spec.Spec{SpecVersion: spec.Version}
-	s.API = spec.API{RPC: c.pkg + "." + c.service + "/" + a.Name, Owner: a.Owner, RiskLevel: a.Risk, Description: a.Background}
+	s.API = spec.API{RPC: c.pkg + "." + c.service + "/" + a.Name, Owner: a.Owner, RiskLevel: a.Risk, Access: a.Access, Description: a.Background}
 	s.Pattern = a.Pattern
 	s.Pattern.Kind = a.Kind
 	for _, r := range a.Rules {

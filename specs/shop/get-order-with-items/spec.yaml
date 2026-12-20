@@ -6,6 +6,7 @@ api:
   rpc: factory.shop.v1.ShopService/GetOrderWithItems
   owner: cs-team
   risk_level: low
+  access: public
 pattern:
   kind: compute
 datasource:

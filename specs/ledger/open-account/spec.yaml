@@ -5,6 +5,7 @@ api:
     rpc: factory.ledger.v1.LedgerService/OpenAccount
     owner: platform-team
     risk_level: medium
+    access: public
     description: 别的服务(通知、风控)要知道开了账户。账户写进去了事件就一定会发出,没写进去(重复的账户 id、数据库失败)就一定不发
 pattern:
     kind: command

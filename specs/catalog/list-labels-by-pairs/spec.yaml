@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListLabelsByPairs
     owner: catalog-team
     risk_level: low
+    access: public
     description: 画面に並んだ複数の商品 × ラベルをまとめて 1 回で引く。組ごとに一致するものだけ(商品コードの一覧 × ラベルコードの一覧の掛け合わせではない)
 pattern:
     kind: list_all

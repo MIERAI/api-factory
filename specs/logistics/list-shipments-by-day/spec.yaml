@@ -5,6 +5,7 @@ api:
     rpc: factory.logistics.v1.LogisticService/ListShipmentsByDay
     owner: logistics-team
     risk_level: low
+    access: public
     description: 出荷場の当日一覧。マスタに無いコード(取り込み前の新しい倉庫・業者)でも出荷は表示し、名前は空にする。1 日の出荷は全倉庫で 30 件程度の前提。50 件を超えたら黙って切り捨てずエラー(FAILED_PRECONDITION)にし、倉庫を指定して絞り込んでもらう(件数が恒常的に増えたら一覧(分页)に変える)
 pattern:
     kind: list_all

@@ -6,6 +6,7 @@ API: ListTopStores
 背景: ダッシュボードのランキング表示。上位だけ見せればよい(4 位以下は返さない)
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 前N条
 数据来源: daily_sales

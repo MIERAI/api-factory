@@ -4,6 +4,7 @@ api:
   rpc: factory.shop.v1.ShopService/GetCustomer
   owner: cs-team
   risk_level: low
+  access: public
 pattern:
   kind: get_by_id
   not_found_message: "customer not found: {customer_id}"

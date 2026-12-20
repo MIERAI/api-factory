@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/CreateJob
     owner: platform-team
     risk_level: medium
+    access: public
     description: 提交异步任务的一方先登记任务,再把 id 交给执行方。id 由调用方决定(上游的任务编号)
 pattern:
     kind: insert

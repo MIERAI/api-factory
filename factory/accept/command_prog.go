@@ -746,16 +746,14 @@ func (e *progEnv) call(req map[string]any, now string, fault int) reply {
 
 // postConnect: 发一个请求(Connect 的 HTTP/JSON,加上请求头)。错误时从 ErrorInfo 里取原因码。
 func postConnect(url string, out *ir.Message, req map[string]any, headers map[string]string) reply {
-	body, _ := json.Marshal(withoutNow(req))
+	body, _ := json.Marshal(withoutMeta(req))
 	hr, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	for k, v := range headers {
 		hr.Header.Set(k, v)
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Connect-Protocol-Version", "1")
-	if t := os.Getenv("API_TOKEN"); t != "" {
-		hr.Header.Set("Authorization", "Bearer "+t)
-	}
+	setCaller(hr.Header, url, req)
 	resp, err := http.DefaultClient.Do(hr)
 	if err != nil {
 		return reply{err: err}
