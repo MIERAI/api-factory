@@ -17,6 +17,7 @@ func TestGetCounterExamples(t *testing.T) {
 	for _, ex := range []testkit.AggExample{
 		{Name: "值和备注的个数", Request: "{\"counter_id\":\"c1\"}", Now: "2025-12-31T15:00:00Z", Seed: 0, Actor: "", Error: "", Unchanged: false, Before: "{\"adds\":2,\"notes\":[\"a\",\"b\"],\"value\":8}", View: "{\"notes\":2,\"value\":8}"},
 		{Name: "不存在 → 找不到", Request: "{\"counter_id\":\"none\"}", Now: "2025-12-31T15:00:00Z", Seed: 0, Actor: "", Error: "NOT_FOUND", Unchanged: false},
+		{Name: "结构版本 1 的状态 → 先迁移再算视图", Request: "{\"counter_id\":\"c1\"}", Now: "2025-12-31T15:00:00Z", Seed: 0, Actor: "", Error: "", Unchanged: false, Before: "{\"adds\":1,\"last_roll\":4,\"notes\":[\"a\"],\"rolled_at\":\"2026-12-19T09:00:00+09:00\",\"value\":4}", View: "{\"notes\":1,\"value\":4}", BeforeSchema: 1},
 	} {
 		t.Run(ex.Name, func(t *testing.T) {
 			var m countersv1.GetCounterRequest

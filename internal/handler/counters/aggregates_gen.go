@@ -11,11 +11,11 @@ import (
 	counterrules "apifactory/internal/rules/counter"
 )
 
-// aggCounters: 聚合 counters(状态 counter.Counter,结构版本 1,大小上限 1024 字节)。
+// aggCounters: 聚合 counters(状态 counter.Counter,结构版本 2,大小上限 1024 字节)。
 var aggCounters = &aggexec.Aggregate[counterrules.Counter]{
-	Name: "counters", KeyColumn: "counter_id", Schema: 1, MaxBytes: 1024,
+	Name: "counters", KeyColumn: "counter_id", Schema: 2, MaxBytes: 1024,
 	New:      func(env aggregate.Env) counterrules.Counter { return counterrules.New(env) },
-	Migrate:  nil,
+	Migrate:  counterrules.Migrate,
 	Reasons:  []string{"LIMIT_REACHED", "BELOW_ZERO", "SOURCE_NOT_FOUND", "SAME_COUNTER"},
 	Location: mustLocation("Asia/Tokyo"),
 	Rules:    "apifactory/internal/rules/counter",

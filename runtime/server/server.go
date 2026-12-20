@@ -97,9 +97,15 @@ func loadConfig() (config, error) {
 //
 // 子命令 probe(`/server probe`): 请求本进程 PORT 上的 /readyz,200 → 退出码 0,其他 → 1。distroless 镜像里没有
 // shell / curl,生成的 Dockerfile 用它写 HEALTHCHECK(docker / compose 用;k8s 直接探 /readyz)。
+//
+// 子命令 agg-replay(`/server agg-replay [--from N] [--any-rules] [--json] <聚合> <键>`): 用这个程序里的规则重放一份聚合的
+// 操作记录(DATABASE_URL,只读),报告第一处不一致(aggexec.Replay)。
 func Run(build Builder) {
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		os.Exit(probe(os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "agg-replay" { // 聚合的重放(R7-3 §6.4): factory agg replay 调用
+		os.Exit(aggReplay(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	// 运行时的后台任务(中继、消费循环、选主、超时扫描)没有传 Logger 时用 slog.Default(): 同一个进程的日志都是 JSON

@@ -15,7 +15,8 @@ import (
 // 设计稿的例子直接调用纯函数(和验收的参考模型同一段代码: aggexec 的 Apply)。
 func TestAddToMyCounterExamples(t *testing.T) {
 	for _, ex := range []testkit.AggExample{
-		{Name: "自己的计数器", Request: "{\"by\":7}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "user-1", Error: "", Unchanged: false, Result: "{\"value\":7}", After: "{\"adds\":1,\"value\":7}"},
+		{Name: "自己的计数器", Request: "{\"by\":7}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "user-1", Error: "", Unchanged: false, Result: "{\"value\":7}", After: "{\"adds\":1,\"value\":7}", Emits: "[{\"type\":\"counter.added\",\"data\":{\"by\":7,\"counter_id\":\"user-1\",\"value\":\"7\"}}]"},
+		{Name: "减到负数 → 拒绝,不变,不发出", Request: "{\"by\":-4}", Now: "2026-12-20T01:00:00Z", Seed: 0, Actor: "user-1", Error: "BELOW_ZERO", Unchanged: true, Before: "{\"adds\":1,\"value\":3}", Emits: "[]"},
 	} {
 		t.Run(ex.Name, func(t *testing.T) {
 			var m countersv1.AddToMyCounterRequest

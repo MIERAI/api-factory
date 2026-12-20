@@ -14,6 +14,34 @@ pattern:
     page_size:
         default: 0
         max: 0
+    command:
+        emit:
+            - type: counter.added
+              values: []
+        contracts:
+            - type: counter.added
+              kind: event
+              version: 1
+              subject: counter_id
+              desc: 一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出)
+              proto: CounterAddedV1
+              fields:
+                - name: counter_id
+                  type: 文本
+                  required: true
+                  desc: 计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)
+                  rules:
+                    长度: 1~256
+                - name: by
+                  type: 整数32
+                  desc: 加的数
+                  rules:
+                    范围: -100~100
+                - name: value
+                  type: 整数64
+                  desc: 加了之后的值
+                  rules:
+                    范围: 0~1000
     aggregate:
         name: counters
         key_column: counter_id
@@ -21,7 +49,8 @@ pattern:
         package: internal/rules/counter
         state: Counter
         new: New
-        schema: 1
+        migrate: Migrate
+        schema: 2
         max_bytes: 1024
         reasons:
             - LIMIT_REACHED
@@ -34,6 +63,8 @@ pattern:
         create: true
         func: Add
         view: View
+        emits:
+            - counter.added
         examples:
             - name: 不存在 → 从 0 开始加
               request:
@@ -47,6 +78,13 @@ pattern:
               after:
                 adds: 1
                 value: 5
+              emits:
+                - type: counter.added
+                  data:
+                    by: 5
+                    counter_id: c1
+                    value: "5"
+              emits_set: true
             - name: 加一个数,带备注
               before:
                 adds: 1
@@ -93,6 +131,7 @@ pattern:
               seed: 0
               error: BELOW_ZERO
               unchanged: true
+              emits_set: true
             - name: 备注太多,状态超过大小上限 → STATE_TOO_LARGE,不变
               before:
                 adds: 17
@@ -134,6 +173,67 @@ pattern:
               seed: 0
               error: LIMIT_REACHED
               unchanged: true
+            - name: 结构版本 1 的计数器 → 先迁移,再加
+              before:
+                adds: 1
+                last_roll: 2
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 5
+              request:
+                by: 1
+                counter_id: c1
+              now: "2026-12-20T01:00:00Z"
+              seed: 0
+              result:
+                added: 1
+                value: 6
+              after:
+                adds: 2
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 2
+                value: 6
+              before_schema: 1
+            - name: 结构版本 1 的计数器、被拒绝 → 不迁移、不变
+              before:
+                adds: 1
+                last_roll: 2
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 5
+              request:
+                by: -6
+                counter_id: c1
+              now: "2026-12-20T01:00:00Z"
+              seed: 0
+              error: BELOW_ZERO
+              unchanged: true
+              before_schema: 1
+        migrate_examples:
+            - name: 掷过骰子 → 点数和时刻合成一个对象
+              from: 1
+              old:
+                adds: 3
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              new:
+                adds: 3
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 4
+                notes:
+                    - a
+                value: 10
+            - name: 没掷过 → 没有 last_roll
+              from: 1
+              old:
+                adds: 1
+                value: 5
+              new:
+                adds: 1
+                value: 5
 datasource:
     table: ""
     filters: {}
@@ -146,6 +246,10 @@ behavior:
       then: 拒绝(BELOW_ZERO),计数器不变;恰好 0 可以。计数器不存在时减 = 从 0 减,同样拒绝,不新建
     - when: 加 0
       then: 值不变,修改次数照样加 1(计数器不存在时新建一个值为 0 的)
+    - when: 加成功
+      then: 发出 counter.added(计数器、加的数、加了之后的值);拒绝时不发出
+    - when: 结构版本 1 的计数器(最后一次掷骰子是两个字段)
+      then: 先迁移成版本 2(点数和时刻合成一个对象 last_roll),再加;写回的是版本 2
     - when: 加了之后(含备注)状态超过大小上限
       then: 拒绝(STATE_TOO_LARGE),计数器不变;不带备注的加也一样会被拒绝,备注不会自动删除
 acceptance:

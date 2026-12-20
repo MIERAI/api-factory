@@ -51,7 +51,8 @@ pattern:
         package: internal/rules/counter
         state: Counter
         new: New
-        schema: 1
+        migrate: Migrate
+        schema: 2
         max_bytes: 1024
         reasons:
             - LIMIT_REACHED
@@ -75,7 +76,8 @@ pattern:
               agg_package: internal/rules/counter
               agg_state: Counter
               agg_new: New
-              agg_schema: 1
+              agg_migrate: Migrate
+              agg_schema: 2
               agg_max_bytes: 1024
         emits:
             - counter.copied
@@ -160,6 +162,32 @@ pattern:
                     notes: 0
                     value: 5
               emits_set: true
+        migrate_examples:
+            - name: 掷过骰子 → 点数和时刻合成一个对象
+              from: 1
+              old:
+                adds: 3
+                last_roll: 4
+                notes:
+                    - a
+                rolled_at: "2026-12-19T09:00:00+09:00"
+                value: 10
+              new:
+                adds: 3
+                last_roll:
+                    at: "2026-12-19T09:00:00+09:00"
+                    points: 4
+                notes:
+                    - a
+                value: 10
+            - name: 没掷过 → 没有 last_roll
+              from: 1
+              old:
+                adds: 1
+                value: 5
+              new:
+                adds: 1
+                value: 5
 datasource:
     table: ""
     filters: {}
@@ -178,6 +206,8 @@ behavior:
       then: 值 = 来源的值,修改次数加 1,备注不变;发出 counter.copied(计数器、来源、复制之后的值)
     - when: 来源的值超过这个计数器的上限
       then: 拒绝(LIMIT_REACHED),什么都不变、不发出
+    - when: 复制成功
+      then: 只有值换成来源的值;上限、最近一次掷骰、备注都保持这个计数器原来的(新建的计数器是默认值 / 没有);A1 的上限检查用这个计数器自己的上限
 acceptance:
     fixtures: {}
     cases: []
@@ -185,3 +215,5 @@ logic_examples: []
 review_decisions:
     - question: 计数器 c1 设定了上限(例如 50),来源 c2 的值是 80。这时 CopyCounter 是拒绝,还是照样把 c1 的值改成 80?
       decision: 超过上限就拒绝
+    - question: c2 的上限是 50、最近掷过一次骰子(点数 4);c1 的上限是默认值,也没掷过骰子。把 c2 复制到 c1 之后,c1 的上限和「最近一次掷骰」会变成 c2 的吗?
+      decision: 只复制值(推荐)

@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 	"time"
@@ -18,7 +19,13 @@ type AggExample struct {
 	Unchanged                 bool
 	Refs                      string // 参考的值({名字: 值};没写的参考 = 找不到)
 	Emits                     string // 发出([{type, data}];data 子集比较;"" = 不检查,"[]" = 一条都没有)
+	// BeforeSchema: 之前的状态的结构版本(0 = 当前;旧的 → 先经过迁移函数,R7-3)
+	BeforeSchema int
 }
+
+// DeterminismRuns: 每个例子执行几次(§7.4 确定性: 新状态、结果、视图、事件、拒绝逐字节相同;抓 map 的遍历顺序、
+// 遗漏的随机来源)。
+const DeterminismRuns = 20
 
 // RunAggExample: 直接调用纯函数(aggexec 的 Apply: 和验收的参考模型同一段代码)比较结果。
 // 结果 / 视图 = 子集比较(写出来的键);之后 = 完整比较(JSON 的值相等)。NOT_FOUND 和 STATE_TOO_LARGE 是外壳的事:
@@ -38,12 +45,12 @@ func RunAggExample(t *testing.T, a aggexec.Applier, input map[string]any, ex Agg
 	}
 	req := aggexec.ApplyRequest{Input: in, Now: now, Seed: ex.Seed, Actor: ex.Actor}
 	if ex.Before != "" {
-		req.State, req.Schema = json.RawMessage(ex.Before), 0
+		req.State, req.Schema = json.RawMessage(ex.Before), ex.BeforeSchema
 	}
 	if ex.Refs != "" {
 		req.Refs = json.RawMessage(ex.Refs)
 	}
-	got := a.Apply(req)
+	got := Deterministic(t, func() aggexec.ApplyResult { return a.Apply(req) })
 	if got.Internal != "" {
 		t.Fatalf("the rule failed: %s", got.Internal)
 	}
@@ -143,5 +150,63 @@ func matchEvents(t *testing.T, want string, got json.RawMessage) {
 		if msg := match("emits", w[i].Data, g[i].Data); msg != "" {
 			t.Fatalf("emits[%d] %s: %s (got %s)", i, w[i].Type, msg, got)
 		}
+	}
+}
+
+// Deterministic: f 执行 DeterminismRuns 次,每次的结果(JSON)逐字节相同;返回第一次的结果。
+func Deterministic[T any](t testing.TB, f func() T) T {
+	t.Helper()
+	first := f()
+	want, err := json.Marshal(first)
+	if err != nil {
+		t.Fatalf("determinism: %v", err)
+	}
+	for i := 2; i <= DeterminismRuns; i++ {
+		got, err := json.Marshal(f())
+		if err != nil {
+			t.Fatalf("determinism: %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("not deterministic: run %d of %d differs from run 1 (map iteration order? a random source other than env.Rand()?)\n run 1: %s\n run %d: %s", i, DeterminismRuns, want, i, got)
+		}
+	}
+	return first
+}
+
+// MigrateExample: 迁移函数的一个例子(聚合.yaml 的 迁移例子;旧 / 新 = JSON 的文字)。
+type MigrateExample struct {
+	Name     string
+	From     int    // 旧的结构版本
+	Old, New string // 旧的状态 → 迁移之后的状态(完整比较)
+}
+
+// RunMigrateExample: 直接调用迁移函数,结果 = 新(JSON 的值相等),重复执行逐字节相同。
+func RunMigrateExample[S any](t *testing.T, migrate func(from int, old []byte) (S, error), ex MigrateExample) {
+	t.Helper()
+	type out struct {
+		State json.RawMessage `json:"state,omitempty"`
+		Err   string          `json:"err,omitempty"`
+	}
+	got := Deterministic(t, func() out {
+		s, err := migrate(ex.From, []byte(ex.Old))
+		if err != nil {
+			return out{Err: err.Error()}
+		}
+		b, err := json.Marshal(s)
+		if err != nil {
+			return out{Err: err.Error()}
+		}
+		return out{State: b}
+	})
+	if got.Err != "" {
+		t.Fatalf("migration from schema %d failed: %s", ex.From, got.Err)
+	}
+	var want, have any
+	if err := json.Unmarshal([]byte(ex.New), &want); err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	_ = json.Unmarshal(got.State, &have)
+	if msg := equalJSON("new", want, have); msg != "" {
+		t.Fatalf("migrated state: %s\n got %s", msg, got.State)
 	}
 }

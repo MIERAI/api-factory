@@ -117,6 +117,16 @@ type Aggregate struct {
 	Dedup string   `yaml:"dedup,omitempty"`
 	// Examples: 例子(之前 → 输入 → 结果 / 错误 + 之后)。纯函数的单元测试和经过服务器的验收都用它
 	Examples []AggExample `yaml:"examples,omitempty"`
+	// MigrateExamples: 聚合.yaml 的 迁移例子(旧的结构版本的状态 → 迁移之后;R7-3)
+	MigrateExamples []AggMigrateExample `yaml:"migrate_examples,omitempty"`
+}
+
+// AggMigrateExample: 迁移函数的一个例子(旧 / 新 = JSON 的样子)。
+type AggMigrateExample struct {
+	Name string `yaml:"name" json:"name"`
+	From int    `yaml:"from" json:"from"` // 旧的结构版本
+	Old  any    `yaml:"old" json:"old"`
+	New  any    `yaml:"new" json:"new"`
 }
 
 // AggRef: 一个参考。Table(表: Columns = 主键 / 唯一键的列,Inputs = 对应的输入字段)或者 Aggregate(另一种聚合: Inputs[0] = 键的输入,
@@ -162,6 +172,8 @@ type AggExample struct {
 	Refs      map[string]any `yaml:"refs,omitempty"`      // 参考的值(R7-2;没写的参考 = 找不到)
 	Emits     []AggEmitted   `yaml:"emits,omitempty"`     // 发出(R7-2)
 	EmitsSet  bool           `yaml:"emits_set,omitempty"` // 写了 发出(空 = 一条都没有);没写 = 不检查
+	// BeforeSchema: 之前的状态的结构版本(0 = 当前;旧的 → 执行器先迁移;R7-3)
+	BeforeSchema int `yaml:"before_schema,omitempty"`
 }
 
 // Command: 命令工厂的一个写操作(R3-1: 新建 / 按键更新 / 按键删除)。表 = datasource.table。

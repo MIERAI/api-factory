@@ -27,6 +27,16 @@ service CounterService {
   rpc RollCounter(RollCounterRequest) returns (RollCounterResponse);
 }
 
+// 消息 counter.added v1 的 data(一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出))
+message CounterAddedV1 {
+  // 计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)
+  string counter_id = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 256];
+  // 加的数
+  optional int32 by = 2 [(buf.validate.field).int32.gte = -100, (buf.validate.field).int32.lte = 100];
+  // 加了之后的值
+  optional int64 value = 3 [(buf.validate.field).int64.gte = 0, (buf.validate.field).int64.lte = 1000];
+}
+
 // 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
 message AddToCounterRequest {
   // 请求编号(客户端生成的 UUID;同一个请求重发时不变: 处理过的请求返回第一次的响应,不再执行)
@@ -41,7 +51,7 @@ message AddToCounterRequest {
 
 // 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
 message AddToCounterResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
   string result = 2;
@@ -59,7 +69,7 @@ message AddToMyCounterRequest {
 
 // 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 message AddToMyCounterResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
   string result = 2;
@@ -89,7 +99,7 @@ message CopyCounterRequest {
 
 // 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
 message CopyCounterResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
   string result = 2;
@@ -105,7 +115,7 @@ message GetCounterRequest {
 
 // 读一个计数器(视图)
 message GetCounterResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 视图(JSON;类型 = 规则包的 counter 里的视图类型)
   string view = 2;
@@ -123,7 +133,7 @@ message RollCounterRequest {
 
 // 掷一次骰子,把点数加到计数器上(随机由种子决定)。计数器不存在时报错
 message RollCounterResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
   string result = 2;
