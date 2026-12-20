@@ -40,6 +40,7 @@ What the service reads at start-up (`runtime/server`). The image already sets `P
 | `OTEL_SDK_DISABLED` | optional | — | `true`: tracing off whatever else is set |
 | `OTEL_TRACES_EXPORTER` | optional | `otlp` | `none`: tracing off; only `otlp` otherwise |
 | `FACTORY_ACTOR_HEADER` | optional | — | name of the request header that carries the signed-in user (访问: 登录者 APIs, values from 登录者), written by the gateway in front, when main registers no authenticator (server.WithAuthenticator). Set it only when the gateway always sets or strips that header |
+| `FACTORY_ENV` | optional | — | `production` / `staging` / `development` / `test` (anything else: the server does not start). With `production` the server does not start while any test switch below is on (FACTORY_TEST_ACTOR / _CLOCK / _FAULTS / _SEED / _RELAY_CRASH); the error lists them. Set it in production |
 
 Test environments only (never set them in production):
 

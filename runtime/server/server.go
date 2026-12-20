@@ -129,6 +129,9 @@ func Run(build Builder, opts ...Option) {
 }
 
 func run(log *slog.Logger, build Builder, o options) error {
+	if err := checkProduction(os.Getenv); err != nil { // 生产标记 + 测试开关 = 不启动(production.go)
+		return err
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		return err

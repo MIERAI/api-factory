@@ -38,6 +38,7 @@ What the service reads at start-up (`runtime/server`). The image already sets `P
 | `OTEL_RESOURCE_ATTRIBUTES` | optional | — | more resource attributes, e.g. `k8s.namespace.name=shop-prod,deployment.environment.name=prod` |
 | `OTEL_SDK_DISABLED` | optional | — | `true`: tracing off whatever else is set |
 | `OTEL_TRACES_EXPORTER` | optional | `otlp` | `none`: tracing off; only `otlp` otherwise |
+| `FACTORY_ENV` | optional | — | `production` / `staging` / `development` / `test` (anything else: the server does not start). With `production` the server does not start while any test switch below is on (FACTORY_TEST_ACTOR / _CLOCK / _FAULTS / _SEED / _RELAY_CRASH); the error lists them. Set it in production |
 
 Test environments only (never set them in production):
 
