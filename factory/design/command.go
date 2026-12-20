@@ -252,7 +252,7 @@ func (c *ctx) commandCase(a *API, resp *message, n *yaml.Node) (spec.Expect, *sp
 		}
 		ex = spec.Expect{Code: code}
 		if exits.IsReasonCode(a.Pattern.Command, w) { // 条件更新的业务原因码: FAILED_PRECONDITION + 消息以原因码开头
-			ex = spec.Expect{Code: "FAILED_PRECONDITION", MessageContains: w + ":"}
+			ex = spec.Expect{Code: exits.ReasonStatus(a.Pattern.Command, w), MessageContains: w + ":"}
 		}
 	case res != nil:
 		var err error

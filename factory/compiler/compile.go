@@ -156,6 +156,10 @@ func Compile(specs []*spec.Spec) (*ir.Plan, error) {
 	if err := writeAggregateSQL(apis); err != nil {
 		return nil, err
 	}
+	// 计数标签的计数器(db/schema/zz_factory_code_counters.sql;G7)
+	if err := writeCounterSQL(apis); err != nil {
+		return nil, err
+	}
 	// 逃生口的 SQL + 分页: SQL 对核心代数不透明,仍然用 keysetSQL 包一层(游标列的类型来自 sqlc 对基础查询的分析)
 	escBase := map[string]string{}
 	for i, s := range specs {
