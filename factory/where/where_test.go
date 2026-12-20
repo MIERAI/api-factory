@@ -115,3 +115,31 @@ func show(e *core.Expr) string {
 	}
 	return s
 }
+
+// 登录者: 只有 Options.Actor 时能写;只能和文本的列用 = / <> 比较。
+func TestParseActor(t *testing.T) {
+	e, err := ParseOpt("s = 登录者", types, Options{Actor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !core.UsesActor(e) {
+		t.Errorf("s = 登录者: 没有 actor(): %+v", e)
+	}
+	if !UsesActor("s = 登录者 并且 b > 1") || UsesActor("s = '登录者'") {
+		t.Error("UsesActor")
+	}
+	for src, want := range map[string]string{
+		"b = 登录者":      "文本",
+		"s > 登录者":      "= 或 <>",
+		"登录者 = 登录者":    "和列比较",
+		"s = 登录者 或者 b": "",
+	} {
+		_, err := ParseOpt(src, types, Options{Actor: true})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", src, err, want)
+		}
+	}
+	if _, err := ParseOpt("s = 登录者", types, Options{}); err == nil || !strings.Contains(err.Error(), "不能写") {
+		t.Errorf("没有 Actor: err = %v", err)
+	}
+}

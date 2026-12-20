@@ -4,6 +4,7 @@ API: ListStockBySkus
 背景: 商品列表页一页最多 100 个商品,一次查完(不逐个调用 GetStock)
 负责人: storefront
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: stock

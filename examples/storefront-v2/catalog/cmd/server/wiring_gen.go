@@ -27,7 +27,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := cataloghandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := catalogv1connect.NewCatalogServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: cataloghandler.Access})
 	}
 	return append(out, messaging(deps, consumers)...)
 }

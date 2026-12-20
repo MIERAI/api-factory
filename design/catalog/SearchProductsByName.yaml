@@ -8,6 +8,7 @@ API: SearchProductsByName
   部分一致は btree の索引が使えない(全件を見る)ので、カテゴリ(必須)で件数を絞ってから探す。商品数はカテゴリあたり数千件以下の前提
 负责人: catalog-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: product_master

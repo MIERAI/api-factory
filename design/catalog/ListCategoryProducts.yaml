@@ -7,6 +7,7 @@ API: ListCategoryProducts
   ラベルは 1 商品 3 件までの運用で、超える商品はデータの誤り → 黙って切り捨てず、一覧ごとエラーにして気づかせる
 负责人: catalog-team
 风险: 中
+访问: 公开
 
 种类: 多条
 数据来源: product_master

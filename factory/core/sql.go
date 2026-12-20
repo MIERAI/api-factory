@@ -287,6 +287,9 @@ func (g *sqlGen) param(name string) (string, *ParamDecl) {
 	if d == nil && name == NowParam { // now(): 不是请求参数,由适配器接到运行时的时钟
 		d = &ParamDecl{Name: NowParam, Type: Type{Kind: Timestamp}, Required: true}
 	}
+	if d == nil && name == ActorParam { // actor(): 不是请求参数,由适配器接到运行库的登录者
+		d = &ParamDecl{Name: ActorParam, Type: Type{Kind: Text}, Required: true}
+	}
 	i, ok := g.index[name]
 	if !ok {
 		g.params = append(g.params, *d)

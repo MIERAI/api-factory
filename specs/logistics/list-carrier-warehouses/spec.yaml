@@ -5,6 +5,7 @@ api:
     rpc: factory.logistics.v1.LogisticService/ListCarrierWarehouses
     owner: logistics-team
     risk_level: low
+    access: public
     description: 配車担当が業者ごとの契約倉庫を地域別に確認する画面。契約の行には倉庫コードしかないので、倉庫マスタから倉庫名と地域、 地域マスタから地域名を引く。倉庫マスタに無い倉庫・地域が未設定の倉庫の契約も表示する(倉庫名 / 地域名が空)。 契約は過去の契約・期限なしの契約も含めてすべて(有効期間では絞らない)。1 業者の契約は最大 10 件の運用で、 超える業者はデータの誤り → 切り捨てずに、その業者が入るページの要求をエラーにする
 pattern:
     kind: list_keyset

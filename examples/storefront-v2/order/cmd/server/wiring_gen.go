@@ -30,7 +30,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := orderhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := orderv1connect.NewOrderServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: orderhandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryReserved", Legacy: "order.inventory.reserved", Handler: h.OrderSagaOnInventoryReserved, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.reserved", Versions: []int{1}}}})
 		consumers = append(consumers, &consume.Consumer{Queue: "order.order.OrderSagaOnInventoryReservationFailed", Legacy: "order.inventory.reservation_failed", Handler: h.OrderSagaOnInventoryReservationFailed, Exec: tx, Broker: deps.AMQP,

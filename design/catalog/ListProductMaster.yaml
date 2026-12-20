@@ -6,6 +6,7 @@ API: ListProductMaster
 背景: 商品マスタは変更のたびに行が追加される。現在の値(最新の版)だけを返す
 负责人: catalog-team
 风险: 中
+访问: 公开
 
 种类: 多条
 数据来源: product_master

@@ -5,6 +5,7 @@ api:
     rpc: notification.notification.v1.NotificationService/ListNotificationsByOrder
     owner: storefront
     risk_level: low
+    access: public
     description: 订单详情页、确认通知没有重复发送。一个订单的通知只有几条
 pattern:
     kind: list_all

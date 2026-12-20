@@ -6,6 +6,7 @@ API: ListUnclosedSales
 背景: 締め処理の漏れを確認する画面。締め日(closed_on)が空の日 = 未締め。1 店で 1 か月分を超えることは想定しない
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: daily_sales

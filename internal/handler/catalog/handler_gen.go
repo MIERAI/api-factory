@@ -7,6 +7,7 @@ package catalog
 import (
 	"apifactory/gen/db"
 	"apifactory/gen/factory/catalog/v1/catalogv1connect"
+	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/paging"
 	"github.com/MIERAI/api-factory/runtime/shard"
 )
@@ -18,6 +19,22 @@ type Handler struct {
 	q      *db.Queries
 	pager  *paging.Pager
 	shards *shard.Router
+}
+
+// Access: 每个接口的访问级别(设计稿的 访问)。运行库在路由之前按它认证、检查;不在这里的接口 = 拒绝。
+var Access = map[string]actor.Level{
+	catalogv1connect.CatalogServiceGetProductLabelProcedure:         actor.Public,
+	catalogv1connect.CatalogServiceListCategoryProductsProcedure:    actor.Public,
+	catalogv1connect.CatalogServiceListCategoryShelfLabelsProcedure: actor.Public,
+	catalogv1connect.CatalogServiceListLabelsByLabelCodesProcedure:  actor.Public,
+	catalogv1connect.CatalogServiceListLabelsByPairsProcedure:       actor.Public,
+	catalogv1connect.CatalogServiceListLabelsWithProductProcedure:   actor.Public,
+	catalogv1connect.CatalogServiceListProductCostsProcedure:        actor.Public,
+	catalogv1connect.CatalogServiceListProductLabelsProcedure:       actor.Public,
+	catalogv1connect.CatalogServiceListProductMasterProcedure:       actor.Public,
+	catalogv1connect.CatalogServiceListProductsByCategoryProcedure:  actor.Public,
+	catalogv1connect.CatalogServiceListRecentLabelChangesProcedure:  actor.Public,
+	catalogv1connect.CatalogServiceSearchProductsByNameProcedure:    actor.Public,
 }
 
 func New(q *db.Queries, pager *paging.Pager, shards *shard.Router) *Handler {

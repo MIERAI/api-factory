@@ -6,6 +6,7 @@ API: UpdateJobSchedule
 背景: 运维画面上改定时设置。两个人同时打开同一个设置时,后保存的不能悄悄覆盖先保存的(乐观锁)
 负责人: platform-team
 风险: 中
+访问: 公开
 
 种类: 按键更新
 数据来源: job_schedules

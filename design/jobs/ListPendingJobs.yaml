@@ -6,6 +6,7 @@ API: ListPendingJobs
 背景: 滞留の監視画面。終了時刻が空 = まだ終わっていない
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: jobs

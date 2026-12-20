@@ -82,6 +82,18 @@ func explain(ctx context.Context, conn *pgx.Conn, plan *ir.Plan, api *ir.API, va
 		switch {
 		case d.Name == core.NowParam:
 			args[i] = sqlArg(perfNow)
+		case d.Name == core.ActorParam: // 登录者 = 必填的等于(列 = 登录者): 和筛选一样从数据里取一个人
+			col := actorColumn(api.Pipeline)
+			if col == "" {
+				args[i] = perfActor
+				continue
+			}
+			f := ir.Filter{Field: core.ActorParam, Column: col, Op: "eq"}
+			if !slices.Contains(requiredCols, col) {
+				requiredCols = append(requiredCols, col)
+			}
+			givenCols = append(givenCols, col)
+			gs = append(gs, given{i, d, f})
 		case d.Name == "row_limit" && api.Keyset != nil:
 			args[i] = int64(api.Keyset.DefaultSize + 1)
 		case strings.HasPrefix(d.Name, "cursor_"): // 第一页
@@ -387,4 +399,32 @@ func analyze(ctx context.Context, conn *pgx.Conn, text string, args []any, opt O
 		r.slow = fmt.Sprintf("执行时间 %.1fms > %.0fms", r.Ms, limit)
 	}
 	return nil
+}
+
+// actorColumn: 和登录者比较(=)的列(固定条件 列 = 登录者;没有 = "")。
+func actorColumn(p *core.Pipeline) string {
+	var col string
+	var walk func(x *core.Expr)
+	walk = func(x *core.Expr) {
+		if x == nil || col != "" {
+			return
+		}
+		if x.Op == "cmp" && x.Name == "=" && len(x.Args) == 2 {
+			a, b := x.Args[0], x.Args[1]
+			if a.Op == "actor" {
+				a, b = b, a
+			}
+			if a.Op == "col" && b.Op == "actor" {
+				col = a.Name
+				return
+			}
+		}
+		for _, y := range x.Args {
+			walk(y)
+		}
+	}
+	for _, st := range p.Steps {
+		walk(st.Pred)
+	}
+	return col
 }

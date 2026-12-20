@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListTopSales
     owner: sales-team
     risk_level: low
+    access: public
     description: 売上ランキング。金額は十进制で比較・並べ替えする(文字列の辞書順にしてはいけない)
 pattern:
     kind: list_keyset

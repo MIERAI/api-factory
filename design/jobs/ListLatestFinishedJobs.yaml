@@ -6,6 +6,7 @@ API: ListLatestFinishedJobs
 背景: 運用画面の「最近の結果」。終わった任務だけが対象(終了時刻が空 = 未完了は出さない)。状態で絞れる(PENDING を指定すると空になる)
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 前N条
 数据来源: jobs

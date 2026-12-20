@@ -1,6 +1,6 @@
 // Package server 是运行时模板的启动部分。所有生成出来的服务共用,AI 不可修改。
 //
-// 提供: 配置读取 / DB 连接池 / 拦截器链([追踪→]日志→错误清洗→超时→请求开始的时刻→校验) / livez・readyz・healthz /
+// 提供: 配置读取 / DB 连接池 / 认证和访问级别(access.go)/ 拦截器链([追踪→]日志→错误清洗→超时→请求开始的时刻→校验) / livez・readyz・healthz /
 // 优雅停机 / 分布式追踪(OTEL_* 环境变量,见 tracing 包;没设置 = 关闭)
 package server
 
@@ -38,10 +38,15 @@ import (
 	"github.com/MIERAI/api-factory/runtime/txn"
 )
 
-// Service 是一个已挂载的 Connect 服务。
+// Service 是一个已挂载的 Connect 服务。访问级别(默认拒绝: 两个都没有 = 启动失败;测试入口 TestPaths 不用写):
+//
+//	Access: 接口(/包.服务/方法)→ 级别(生成的服务: 设计稿的 访问)。服务下面不在这里的接口 = 拒绝
+//	Level:  整个服务一个级别(手写的服务)
 type Service struct {
 	Path    string
 	Handler http.Handler
+	Access  map[string]actor.Level
+	Level   actor.Level
 }
 
 // Deps 是平台提供给 handler 的依赖。
@@ -100,7 +105,9 @@ func loadConfig() (config, error) {
 //
 // 子命令 agg-replay(`/server agg-replay [--from N] [--any-rules] [--json] <聚合> <键>`): 用这个程序里的规则重放一份聚合的
 // 操作记录(DATABASE_URL,只读),报告第一处不一致(aggexec.Replay)。
-func Run(build Builder) {
+//
+// 选项: WithAuthenticator(每个请求的认证器;docs/design/runtime-auth.md)。
+func Run(build Builder, opts ...Option) {
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		os.Exit(probe(os.Stderr))
 	}
@@ -110,13 +117,17 @@ func Run(build Builder) {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	// 运行时的后台任务(中继、消费循环、选主、超时扫描)没有传 Logger 时用 slog.Default(): 同一个进程的日志都是 JSON
 	slog.SetDefault(log)
-	if err := run(log, build); err != nil {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if err := run(log, build, o); err != nil {
 		log.Error("server exited", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, build Builder) error {
+func run(log *slog.Logger, build Builder, o options) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -134,11 +145,19 @@ func run(log *slog.Logger, build Builder) error {
 	if aggexec.TestSeedEnabled() {
 		log.Warn(aggexec.TestSeedEnv + "=1: the request header " + aggexec.SeedHeader + " sets the random seed of aggregate commands (test environments only)")
 	}
-	if h := actor.Header(); h != "" {
+	authenticator, err := pickAuthenticator(o)
+	if err != nil {
+		return err
+	}
+	if h := actor.Header(); h != "" && o.authn == nil {
 		log.Warn(actor.HeaderEnv + ": the request header " + h + " is the signed-in user; the gateway in front must set or strip it (clients must not reach the service directly)")
 	}
-	if authn.mode == "none" {
-		log.Warn("AUTH_MODE=none: the server does not authenticate (the platform must, e.g. Cloud Run IAM)")
+	testActor := actor.TestEnabled()
+	if testActor {
+		log.Warn(actor.TestEnv + "=1: the request headers " + actor.TestHeader + " / " + actor.TestOperatorHeader + " choose the caller (test environments only)")
+	}
+	if authn.mode == "none" && authenticator == nil {
+		log.Warn("AUTH_MODE=none: the server does not authenticate (the platform must, e.g. Cloud Run IAM); only 公开 (public) APIs answer")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -196,7 +215,6 @@ func run(log *slog.Logger, build Builder) error {
 		clock.NewInterceptor(),        // 查询里的 now(): 请求开始的时刻(FACTORY_TEST_CLOCK=1 时由请求头 X-Factory-Now 固定)
 		message.NewTraceInterceptor(), // 请求头 traceparent → 写操作发出的消息(R4;追踪打开时由 span 代替)
 		txn.NewInterceptor(),          // 写操作的故障注入: 只在 FACTORY_TEST_FAULTS=1 时认请求头 X-Factory-Fail-After
-		actor.NewInterceptor(),        // 登录者: FACTORY_ACTOR_HEADER 指定的请求头(网关写的;R7 聚合命令的 键: 登录者)
 		aggexec.NewSeedInterceptor(),  // 聚合命令的随机种子: 只在 FACTORY_TEST_SEED=1 时认请求头 X-Factory-Seed
 		validate.NewInterceptor(),
 	}
@@ -214,9 +232,15 @@ func run(log *slog.Logger, build Builder) error {
 		deps.AMQP = broker.New(u, envOr("SERVICE_NAME", "api-factory-service"))
 		defer deps.AMQP.Close()
 	}
-	for _, s := range build(deps, opts) {
+	services := build(deps, opts)
+	for _, s := range services {
 		mux.Handle(s.Path, s.Handler)
 		log.Info("service mounted", "path", s.Path)
+	}
+	// 认证 + 访问级别(路由之前;探针、/metrics 不经过)
+	gate, err := newAccessGate(services, authenticator, testActor, log)
+	if err != nil {
+		return err
 	}
 	writeMetrics := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -264,7 +288,7 @@ func run(log *slog.Logger, build Builder) error {
 	protocols.SetUnencryptedHTTP2(true) // gRPC 需要 h2c
 	srv := &http.Server{
 		Addr:              ":" + cfg.port,
-		Handler:           authn.wrap(mux),
+		Handler:           authn.wrap(gate.wrap(mux)),
 		Protocols:         protocols,
 		ReadHeaderTimeout: 5 * time.Second,
 	}

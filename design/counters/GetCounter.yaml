@@ -3,6 +3,7 @@ API: GetCounter
 背景: 聚合读取的中立样例
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 聚合读取
 聚合: counters

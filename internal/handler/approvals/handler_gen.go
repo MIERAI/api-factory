@@ -7,6 +7,7 @@ package approvals
 import (
 	"apifactory/gen/db"
 	"apifactory/gen/factory/approvals/v1/approvalsv1connect"
+	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/outbox"
 	"github.com/MIERAI/api-factory/runtime/paging"
 	"github.com/MIERAI/api-factory/runtime/shard"
@@ -22,6 +23,11 @@ type Handler struct {
 	shards *shard.Router
 	tx     *txn.Executor  // 命令(写入)的事务执行器
 	out    *outbox.Writer // 发出的消息(R4: 写进 outbox,和写操作同一个事务)
+}
+
+// Access: 每个接口的访问级别(设计稿的 访问)。运行库在路由之前按它认证、检查;不在这里的接口 = 拒绝。
+var Access = map[string]actor.Level{
+	approvalsv1connect.ApprovalServiceSubmitDocumentProcedure: actor.Public,
 }
 
 func New(q *db.Queries, pager *paging.Pager, shards *shard.Router, tx *txn.Executor, out *outbox.Writer) *Handler {

@@ -184,6 +184,9 @@ func (c *ctx) setValue(table, col, v string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("不是表 %s 的列", table)
 	}
+	if v == spec.ActorWord { // 不当作文本常量(那样每个人写进去的都是"登录者"这三个字)
+		return "", fmt.Errorf("新建 / 按键更新 的 设置 还不能写 登录者: 改用 组合命令(新建 的 值 / 键 可以写 登录者)")
+	}
 	if v == "现在" {
 		if cc.Type != "timestamptz" {
 			return "", fmt.Errorf("现在 只能设置到时间的列(%s 是 %s)", col, cc.Type)

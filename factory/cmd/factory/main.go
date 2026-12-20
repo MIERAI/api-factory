@@ -273,6 +273,9 @@ func cmdPrepare(args []string) error {
 func envUses(plan *ir.Plan) proj.Uses {
 	u := proj.Uses{Shards: len(plan.Shards) > 0}
 	for _, a := range plan.APIs {
+		if a.Access == "signed_in" || a.Access == "operator" {
+			u.SignedIn = true
+		}
 		c := a.Command
 		if c == nil {
 			continue

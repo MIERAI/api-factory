@@ -70,6 +70,8 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 		return cg.itemValue(x)
 	case "env": // 消息的 id
 		return "env.ID", nil
+	case "actor": // 登录者(handler 开头从 ctx 取出: me)
+		return "me", nil
 	case "null":
 		return "nil", nil
 	case "go": // 状态机的生成器自己组装的值(Go 的表达式;不出现在 IR 里)
@@ -151,7 +153,7 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 
 func (cg *cmdGen) col(v ir.CommandVal) (string, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "null", "if", "go":
+	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "go":
 		x, err := cg.value(v.Expr)
 		if err != nil {
 			return "", err
@@ -334,6 +336,11 @@ func genComposite(g *genCtx) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// %s %s\nfunc (h *Handler) %s(ctx context.Context, req *connect.Request[%s]) (*connect.Response[%s], error) {\n\tm := req.Msg\n",
 		g.api.Method, g.api.Summary, g.api.Method, g.pbType(in), g.pbType(out))
+	if cmd.UsesActor() { // 登录者: 运行库认证的(访问: 登录者 已经检查过;这里再挡一次没有登录者的调用)
+		g.use(runtimeModule+"/actor", "")
+		g.use("errors", "")
+		b.WriteString("\tme := actor.From(ctx)\n\tif me == \"\" {\n\t\treturn nil, connect.NewError(connect.CodeUnauthenticated, errors.New(\"no signed-in user\"))\n\t}\n")
+	}
 	if hk := hotKeyLine(g.api); hk != "" { // 热键监控(同时抢: 不确定;docs/design/hotspots.md §5)
 		g.use("github.com/MIERAI/api-factory/runtime/metrics", "")
 		g.use("fmt", "")

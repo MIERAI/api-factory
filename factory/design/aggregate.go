@@ -317,6 +317,9 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 		if d.KeyType != "text" {
 			e.add(1, "键: 登录者 只能用于键是 文本 的聚合")
 		}
+		if a.Access != "signed_in" {
+			e.add(1, "键: 登录者: 访问 要写 登录者(没有登录的调用没有登录者)")
+		}
 	} else {
 		var kin *Input
 		for _, in := range a.Inputs {
@@ -363,7 +366,7 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	c.addMessage(resp)
 
 	s := &spec.Spec{SpecVersion: spec.Version}
-	s.API = spec.API{RPC: c.pkg + "." + c.service + "/" + a.Name, Owner: a.Owner, RiskLevel: a.Risk, Description: a.Background}
+	s.API = spec.API{RPC: c.pkg + "." + c.service + "/" + a.Name, Owner: a.Owner, RiskLevel: a.Risk, Access: a.Access, Description: a.Background}
 	s.Pattern = a.Pattern
 	s.Pattern.Kind = a.Kind
 	for _, r := range a.Rules {

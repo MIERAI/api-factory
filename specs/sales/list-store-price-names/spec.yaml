@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListStorePriceNames
     owner: sales-team
     risk_level: low
+    access: public
     description: 店舗の売価確認画面。商品名は店舗の DB にある商品マスタ(店舗ごとに表示名が違う)から引く。 商品マスタに無い商品も売価は表示する(商品名が空)。商品コードの先頭・商品名で絞れる。絞った後で 300 件を超えるときは エラーにして、さらに絞ってもらう(絞った後が 300 件以下なら店舗全体の件数は問わない)
 pattern:
     kind: list_all

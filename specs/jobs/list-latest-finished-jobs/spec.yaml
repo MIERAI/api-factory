@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/ListLatestFinishedJobs
     owner: platform-team
     risk_level: low
+    access: public
     description: 運用画面の「最近の結果」。終わった任務だけが対象(終了時刻が空 = 未完了は出さない)。状態で絞れる(PENDING を指定すると空になる)
 pattern:
     kind: top_n

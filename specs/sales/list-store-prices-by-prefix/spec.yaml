@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListStorePricesByPrefix
     owner: sales-team
     risk_level: low
+    access: public
     description: 店舗の売価マスタの検索画面。商品コードの先頭の数桁で絞る。200 件を超える検索はエラーにして、先頭の桁を増やして絞ってもらう(一部だけ見せると見落とすため)
 pattern:
     kind: list_all

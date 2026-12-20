@@ -5,6 +5,7 @@ api:
   rpc: factory.shop.v1.ShopService/GetProductPriceAsOf
   owner: pricing-team
   risk_level: medium           # 价格,金额相关
+  access: public
 pattern:
   kind: get_by_id
   not_found_message: "no price for product {product_id} at the given time"

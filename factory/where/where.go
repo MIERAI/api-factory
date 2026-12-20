@@ -6,7 +6,10 @@
 //	并且式 = 单项 { "并且" 单项 }
 //	单项   = "不是" 单项 | "(" 条件 ")" | 值 比较 值 | 列 "为空" | 列 "不为空"
 //	比较   = "=" | "<>" | "<" | "<=" | ">" | ">="
-//	值     = 列名 | 数字 | '文本' (日期也写成 '2026-01-01') | 今天 | 现在
+//	值     = 列名 | 数字 | '文本' (日期也写成 '2026-01-01') | 今天 | 现在 | 登录者
+//
+// 登录者 = 运行库认证的登录者(docs/design/runtime-auth.md): 只能写成 文本的列 = 登录者(或 <>),只有调用方给了
+// Options.Actor 时能写(数据来源的固定条件;API 的 访问 要是 登录者)。
 //
 // 今天 = 请求开始的时刻在领域的时区里的日期(和日期的列、整数编码的日期的列比较);现在 = 请求开始的时刻(和时间的列比较)。
 // 只有调用方给了 Options.Time 时能写(值依赖请求: 用到的 API 的例子要写 现在)。
@@ -38,6 +41,25 @@ type Options struct {
 	Time bool                  // 可以写 今天 / 现在
 	Zone string                // 今天 = 这个时区的日期(领域的时区)
 	YMD  func(col string) bool // 整数编码的日期(YYYYMMDD)的列: 和 今天 比较时按日期读(ymd(列))
+	// Actor: 可以写 登录者(运行库认证的登录者;core.Actor)
+	Actor bool
+}
+
+// ActorWord: 固定条件里的登录者。
+const ActorWord = "登录者"
+
+// UsesActor: 条件里有没有 登录者。写法错的条件 → false(由 Parse 报错)。
+func UsesActor(src string) bool {
+	toks, err := lex(src)
+	if err != nil {
+		return false
+	}
+	for _, t := range toks {
+		if t == ActorWord {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseOpt: 和 Parse 一样,另外按 opt 认 今天 / 现在。
@@ -175,6 +197,30 @@ func (p *parser) timeCmp(op, col string, ct core.Type, v *core.Expr, vk core.Kin
 	return core.Cmp(op, c, v), nil
 }
 
+// actorCmp: 文本的列 = / <> 登录者。
+func (p *parser) actorCmp(op, left, right string, lt, rt core.Type, lcol, rcol bool) (*core.Expr, error) {
+	if !p.opt.Actor {
+		return nil, fmt.Errorf("这里不能写 %s(只能写在数据来源的 固定条件 里)", ActorWord)
+	}
+	col, ct, swap := left, lt, false
+	if !lcol {
+		col, ct, swap = right, rt, true
+	}
+	if !(lcol || rcol) || (left == ActorWord && right == ActorWord) {
+		return nil, fmt.Errorf("%s %s %s: %s 要和列比较", left, op, right, ActorWord)
+	}
+	if ct.Kind != core.Text {
+		return nil, fmt.Errorf("%s 是文本,列 %s 是 %s(登录者只能和文本的列比较)", ActorWord, col, ct.Kind)
+	}
+	if op != "=" && op != "<>" {
+		return nil, fmt.Errorf("%s 只能用 = 或 <> 比较(现在是 %s)", ActorWord, op)
+	}
+	if swap {
+		return core.Cmp(op, core.Actor(), core.Col(col)), nil
+	}
+	return core.Cmp(op, core.Col(col), core.Actor()), nil
+}
+
 func (p *parser) peek() string {
 	if p.pos < len(p.toks) {
 		return p.toks[p.pos]
@@ -262,6 +308,9 @@ func (p *parser) unary() (*core.Expr, error) {
 	}
 	lt, lcol := p.colType(left)
 	rt, rcol := p.colType(right)
+	if (left == ActorWord && !lcol) || (right == ActorWord && !rcol) {
+		return p.actorCmp(op, left, right, lt, rt, lcol, rcol)
+	}
 	lv, lk, lIsTime, err := p.timeValue(left)
 	if err != nil {
 		return nil, err

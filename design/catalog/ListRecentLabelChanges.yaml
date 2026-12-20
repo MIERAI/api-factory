@@ -6,6 +6,7 @@ API: ListRecentLabelChanges
 背景: 変更時刻は JSON の中になく、版の行そのものの登録時刻(registered_at)。最新の版の登録時刻 = 最後に変わった時刻
 负责人: catalog-team
 风险: 低
+访问: 公开
 
 种类: 多条
 输出行名: LabelChange

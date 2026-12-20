@@ -6,6 +6,7 @@ API: ListPriceChangesForStores
 背景: エリア単位の売価変更の確認。一度に 10 店まで
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: price_changes

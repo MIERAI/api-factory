@@ -354,6 +354,14 @@ func TestCertification(t *testing.T) {
 	}
 	// 13. group(分组聚合)/ rank(名次)。聚合的规则在 agg.go(child_agg 共用)
 	certGroup(env, all)
+	// 14. 登录者: s = / <> actor()(排序规则敏感的文本:"a" ≠ "A";"a%" 不是模式),和 参数 的筛选组合
+	for _, who := range []string{"a", "B", "b", "a%", "é", "nobody"} { // 空的登录者进不来(访问的检查)
+		for _, op := range []string{"=", "<>"} {
+			p := &Pipeline{Params: []ParamDecl{opt("p", Text)}, Steps: all(Filter(And(Cmp(op, Col("s"), Actor()), Cmp(">=", Col("t"), Param("p")))), Sort(byK))}
+			env.check(fmt.Sprintf("s %s 登录者 %q", op, who), p, Params{ActorParam: who})
+			env.check(fmt.Sprintf("s %s 登录者 %q, t >= a", op, who), p, Params{ActorParam: who, "p": "a"})
+		}
+	}
 	// 12. 格式错 → 两边都报错
 	env.insert(Row{"k": int64(1000), "g": int64(1), "t": "a", "j": `{"n": "abc", "d": "x", "b": "maybe", "dt": "2026/13/01"}`})
 	for _, f := range []struct {

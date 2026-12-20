@@ -6,8 +6,10 @@ package command
 //	比较   = 值 ("=" | "<>" | "<" | "<=" | ">" | ">=") 值
 //	值     = 积 { ("+" | "-") 积 }
 //	积     = 项 { "*" 项 }                         (R5: 数量 × 单价;乘的两边是单个的项)
-//	项     = 输入.字段 | 操作名.列 | 列 | 数字 | '文本' | 现在 | now() | 名字(枚举的值名,设计稿里)
+//	项     = 输入.字段 | 操作名.列 | 列 | 数字 | '文本' | 现在 | now() | 登录者 | 名字(枚举的值名,设计稿里)
 //
+// 登录者 = 运行库认证的登录者(文本;docs/design/runtime-auth.md)。值不来自请求体,客户端没有办法冒充别人;
+// 只能用在 访问: 登录者 的 API(Scope.Actor)。
 // 例: available + 输入.delta >= 0 并且 status = HELD
 //
 // 列 = 这个操作的表(update 的对象)的列,值是更新之前的(和 SQL 一样)。操作名.列 = 前面的操作的返回值。
@@ -24,6 +26,12 @@ import (
 
 // InputPrefix: 表达式里请求字段的前缀(输入.字段)。
 const InputPrefix = "输入."
+
+// ActorWord: 表达式里的登录者。ActorInput: 参考模型的输入(Inputs)里登录者的键(不是请求字段;验收的请求的同名键)。
+const (
+	ActorWord  = "登录者"
+	ActorInput = "$actor"
+)
 
 // R4(消息处理器,docs/design/r4-events-messages.md §5)的写法:
 //
@@ -156,6 +164,8 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 	switch {
 	case t == "现在" || t == "now()":
 		return &ir.CmdExpr{Op: "now"}, nil
+	case t == ActorWord:
+		return &ir.CmdExpr{Op: "actor", Type: "text"}, nil
 	case strings.HasPrefix(t, "'"):
 		return &ir.CmdExpr{Op: "const", Value: strings.ReplaceAll(t[1:len(t)-1], "''", "'"), Type: "text"}, nil
 	case isNumberTok(t):
@@ -314,6 +324,7 @@ type Scope struct {
 	Item    func(name string) (typ string, err error)
 	RefEnum func(op, col string) (table string, ok bool)
 	Env     bool
+	Actor   bool // 可以写 登录者(请求的命令;消息处理 / 状态机没有)
 }
 
 // Resolve: 给树加上类型(Type),名字 → 列 / 枚举的值;want = 这个值要写进的列的类型("" = 条件)。
@@ -415,7 +426,7 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 			return "", fmt.Errorf("项.%s: 没有 每项(项. 只能用在 每项 的操作里)", x.Name)
 		}
 		return sc.Item(x.Name)
-	case "env":
+	case "env", "actor":
 		return "text", nil
 	case "now":
 		return "timestamptz", nil
@@ -499,6 +510,12 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 	case "env":
 		if !sc.Env {
 			return "", fmt.Errorf("信封.id 只能用在消息处理器里")
+		}
+		x.Type = "text"
+		return "text", nil
+	case "actor":
+		if !sc.Actor {
+			return "", fmt.Errorf("%s 只能用在请求的命令里(消息处理 / 状态机没有登录者)", ActorWord)
 		}
 		x.Type = "text"
 		return "text", nil
@@ -678,6 +695,8 @@ func Format(x *ir.CmdExpr) string {
 		return ItemPrefix + x.Name
 	case "env":
 		return EnvPrefix + x.Name
+	case "actor":
+		return ActorWord
 	case "null":
 		return "空"
 	case "if":

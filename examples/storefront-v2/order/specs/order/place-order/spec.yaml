@@ -5,6 +5,7 @@ api:
     rpc: order.order.v1.OrderService/PlaceOrder
     owner: storefront
     risk_level: high
+    access: public
     description: 下单 saga(OrderSaga)的开始。单价由 web 从 catalog 取来传进来(价格的组合在 web 里)。订单写进去了预留的命令就一定发出, 没写进去(参数错误、数据库失败)就一定不发
 pattern:
     kind: command

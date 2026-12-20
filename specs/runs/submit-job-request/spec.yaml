@@ -5,6 +5,7 @@ api:
     rpc: factory.runs.v1.RunService/SubmitJobRequest
     owner: platform-team
     risk_level: medium
+    access: public
     description: 调用方在超时、断线后会重新提交同一个请求(带同一个请求 id)。重复提交不能登记两次,也不能报错(调用方分不清第一次到底成功了没有)
 pattern:
     kind: command

@@ -3,6 +3,7 @@ API: RollCounter
 背景: 聚合命令的中立样例(随机、现在、不存在时报错)
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 聚合命令
 聚合: counters

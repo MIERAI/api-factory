@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListRecentLabelChanges
     owner: catalog-team
     risk_level: low
+    access: public
     description: 変更時刻は JSON の中になく、版の行そのものの登録時刻(registered_at)。最新の版の登録時刻 = 最後に変わった時刻
 pattern:
     kind: list_all

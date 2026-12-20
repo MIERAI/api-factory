@@ -6,6 +6,7 @@ API: GetProductLabel
 背景: 画面は「ラベルがなければ何も表示しない」。なくてもエラーにしない(元の API は null を返していた)
 负责人: catalog-team
 风险: 低
+访问: 公开
 
 种类: 按键取一条
 数据来源: product_label

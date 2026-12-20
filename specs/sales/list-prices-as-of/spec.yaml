@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListPricesAsOf
     owner: sales-team
     risk_level: medium
+    access: public
     description: 売価は期間で管理する。valid_from <= 基準日 <= valid_to(valid_to が空なら期限なし)
 pattern:
     kind: list_all

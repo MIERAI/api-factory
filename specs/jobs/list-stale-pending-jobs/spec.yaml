@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/ListStalePendingJobs
     owner: platform-team
     risk_level: low
+    access: public
     description: 滞留アラート。滞留の長さは作成時刻(created_at)から測る(この表には状態の更新時刻がない)。 「今日」は領域の時区(Asia/Tokyo)の日付。現在時刻はサーバーの時計で、リクエストには含めない(テストでは例子の 现在 で固定する)。 stale_minutes が「今日 0 時から現在までの分数」以上なら結果は必ず空(今日の任務だけが対象。範囲 1~1440 はそのまま許す)。 上限 200 件。平常時の滞留は数件。200 件を超えるのは処理系の停止(障害)なので、件数を絞った一覧ではなくエラーで気づかせる
 pattern:
     kind: list_all

@@ -6,6 +6,7 @@ API: GetDailySalesSummary
 背景: 日次の本部ダッシュボード。金額は十进制のまま正確に集計する(浮動小数の誤差を出さない)
 负责人: sales-team
 风险: 中
+访问: 公开
 
 种类: 计算
 数据来源: daily_sales

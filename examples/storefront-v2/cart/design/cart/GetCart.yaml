@@ -6,6 +6,7 @@ API: GetCart
 背景: 购物车画面、页头的件数
 负责人: storefront
 风险: 低
+访问: 登录者
 
 种类: 聚合读取
 聚合: carts

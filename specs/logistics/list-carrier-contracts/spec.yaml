@@ -5,6 +5,7 @@ api:
     rpc: factory.logistics.v1.LogisticService/ListCarrierContracts
     owner: logistics-team
     risk_level: low
+    access: public
     description: 配車担当が当日の出荷をどの業者に回せるかを確認する。「今日」は倉庫のある日本の日付(UTC ではない)。 契約は開始日・終了日とも当日を含む。終了日が空の契約は期限なし。1 業者の有効な契約は最大 20 件の運用で、超える業者はデータの誤り → 切り捨てずに、その業者が入るページの要求をエラーにする
 pattern:
     kind: list_keyset

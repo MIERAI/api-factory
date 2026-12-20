@@ -1,1 +1,1 @@
-{"id":"20261219-173341-claude-cart.register-cart-price","verdict":{"round":1,"passed":true,"blocking":null,"advisory":null,"late":null,"repeated":null,"seconds":12}}
+{"id":"20261220-051056-claude-cart.register-cart-price","verdict":{"round":2,"passed":true,"blocking":null,"advisory":null,"late":null,"repeated":["F1"],"repeated_of":{"F1":"A1"},"seconds":30}}

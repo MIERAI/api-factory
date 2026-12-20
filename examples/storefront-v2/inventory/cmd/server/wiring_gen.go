@@ -28,7 +28,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := inventoryhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := inventoryv1connect.NewInventoryServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: inventoryhandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.CommitStock", Legacy: "inventory.inventory.commit", Handler: h.CommitStock, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.commit", Versions: []int{1}}}})
 		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.InitStock", Legacy: "inventory.catalog.product_created", Handler: h.InitStock, Exec: tx, Broker: deps.AMQP,

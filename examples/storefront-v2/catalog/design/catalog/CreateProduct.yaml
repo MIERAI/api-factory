@@ -7,6 +7,7 @@ API: CreateProduct
   建一条库存为 0 的记录(InitStock),之后才能入库
 负责人: storefront
 风险: 中
+访问: 公开
 
 种类: 组合命令
 

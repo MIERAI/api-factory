@@ -1,1 +1,1 @@
-{"id":"20261219-173410-claude-cart.restore-cancelled-cart","verdict":{"round":2,"passed":true,"blocking":null,"advisory":["F2"],"late":["F1"],"repeated":null,"seconds":38}}
+{"id":"20261220-050632-claude-cart.restore-cancelled-cart","verdict":{"round":1,"passed":true,"blocking":null,"advisory":null,"late":null,"repeated":["F1","F2"],"repeated_of":{"F1":"A5","F2":"A5"},"seconds":33}}

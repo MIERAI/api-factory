@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListCategoryProducts
     owner: catalog-team
     risk_level: medium
+    access: public
     description: 売場の商品一覧。商品・ラベル・カテゴリはどれも変更のたびに行が追加される表(JSON版本)で、すべて現在の値(最新の版)で見る。 ラベルは 1 商品 3 件までの運用で、超える商品はデータの誤り → 黙って切り捨てず、一覧ごとエラーにして気づかせる
 pattern:
     kind: list_all

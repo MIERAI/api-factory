@@ -6,6 +6,7 @@ API: ListProductsByCategory
 背景: 商品一覧画面。削除・論理削除された商品、価格が未登録の商品は出ない。1 カテゴリ 100 件までの想定で、超えたらエラー(カテゴリを分ける合図)
 负责人: catalog-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: product_master

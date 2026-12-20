@@ -121,7 +121,8 @@ func cmdReviewChanged(args []string) error {
 		if d == "" { // 手写的式样书: 原文和 base 比较
 			now, _ := os.ReadFile(s)
 			was, err := old(s)
-			if errors.Is(err, fs.ErrNotExist) || (err == nil && !bytes.Equal(now, was)) {
+			// access: public 的一行不算(review.WithoutPublicAccess)
+			if errors.Is(err, fs.ErrNotExist) || (err == nil && !bytes.Equal(review.WithoutPublicAccess(now), review.WithoutPublicAccess(was))) {
 				fmt.Println(s)
 			} else if err != nil {
 				return err

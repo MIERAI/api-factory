@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListProductMaster
     owner: catalog-team
     risk_level: medium
+    access: public
     description: 商品マスタは変更のたびに行が追加される。現在の値(最新の版)だけを返す
 pattern:
     kind: list_all

@@ -42,9 +42,12 @@ type Spec struct {
 }
 
 type API struct {
-	RPC         string `yaml:"rpc"`
-	Owner       string `yaml:"owner"`
-	RiskLevel   string `yaml:"risk_level"`
+	RPC       string `yaml:"rpc"`
+	Owner     string `yaml:"owner"`
+	RiskLevel string `yaml:"risk_level"`
+	// Access: 访问级别(public / signed_in / operator;docs/design/runtime-auth.md)。HTTP 的接口必填(默认拒绝),
+	// 消息处理器(…MessageHandlerService)不写
+	Access      string `yaml:"access,omitempty"`
 	Description string `yaml:"description"` // 可选: proto 注释之外的背景说明
 	// Hot: 共享数量的读改写的业务问题「会不会被很多人同时抢」的回答(yes / no / unsure;空 = 没回答 = unsure)。
 	// docs/design/hotspots.md
@@ -368,6 +371,35 @@ func (c *Command) UsesNow() bool {
 	return false
 }
 
+// ActorWord: 命令的表达式 / 固定条件里的登录者(docs/design/runtime-auth.md)。
+const ActorWord = "登录者"
+
+// UsesActor: 命令的值 / 条件 / 发出用到登录者(API 的 访问 要是 登录者;例子要写 登录者)。
+func (c *Command) UsesActor() bool {
+	if c == nil {
+		return false
+	}
+	has := func(xs []ColExpr) bool {
+		for _, x := range xs {
+			if strings.Contains(x.Expr, ActorWord) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range c.Ops {
+		if has(op.Key) || has(op.Values) || strings.Contains(op.Cond, ActorWord) {
+			return true
+		}
+	}
+	for _, e := range c.Emit {
+		if has(e.Values) {
+			return true
+		}
+	}
+	return false
+}
+
 // GroupBy: 按 keys 分组(NULL 是一组),每组一行 = 键 + 聚合。没有输入行 → 没有输出行。
 type GroupBy struct {
 	Keys []string `yaml:"keys"`
@@ -537,6 +569,9 @@ type Case struct {
 	// Now: 请求开始的时刻(RFC 3339)。用到 now() 的 API 的用例必须固定它: 验收执行器发请求头 X-Factory-Now,
 	// 服务器只在 FACTORY_TEST_CLOCK=1(测试环境)时认这个头
 	Now string `yaml:"now,omitempty"`
+	// Actor: 调用方(登录者的标识;"$anonymous" = 没有登录,"$operator" = 运营)。验收执行器发测试的请求头
+	// X-Factory-Actor / X-Factory-Operator(服务器只在 FACTORY_TEST_ACTOR=1 时认)。不写 = 按 API 的访问级别的默认
+	Actor string `yaml:"actor,omitempty"`
 	// After: 命令的用例: 请求之后的数据(命令工厂;只看响应验证不了写操作)。每个用例从 fixtures 的状态开始
 	After *After `yaml:"after,omitempty"`
 	// Emitted: 写进 outbox 的消息(R4: 有 发出 的命令 / 消息处理器的用例必须写;[] = 什么都不发)
@@ -771,6 +806,21 @@ func (s *Spec) Check() []string {
 	case "low", "medium", "high":
 	default:
 		add("api.risk_level must be low/medium/high")
+	}
+	if parts, err := s.RPCParts(); err == nil {
+		handler := strings.HasSuffix(parts.Service, "MessageHandlerService")
+		switch s.API.Access {
+		case "public", "signed_in", "operator":
+			if handler {
+				add("api.access: a message handler has no HTTP endpoint (leave access out)")
+			}
+		case "":
+			if !handler {
+				add("api.access is required: public / signed_in / operator (default deny)")
+			}
+		default:
+			add("api.access must be public / signed_in / operator")
+		}
 	}
 
 	// datasource: 声明式 / 逃生口 二选一

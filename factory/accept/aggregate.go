@@ -28,13 +28,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MIERAI/api-factory/runtime/actor"
 	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/jackc/pgx/v5"
 
 	"apifactory/factory/ir"
 	"apifactory/factory/protoload"
 	"apifactory/factory/spec"
-	"apifactory/factory/testenv"
 )
 
 // aggRow: 模型里的一份聚合。
@@ -340,7 +340,7 @@ func (e *aggEnv) send(r aggReq) reply {
 	}
 	h := map[string]string{NowHeader: r.now.UTC().Format(time.RFC3339Nano), aggexec.SeedHeader: strconv.FormatUint(r.seed, 10)}
 	if r.actor != "" {
-		h[testenv.ActorHeader] = r.actor
+		h[actor.TestHeader] = r.actor
 	}
 	if r.fault > 0 {
 		h["X-Factory-Fail-After"] = strconv.Itoa(r.fault)
@@ -402,7 +402,7 @@ func (e *aggEnv) apply(state json.RawMessage, schema int, input string, r aggReq
 func (e *aggEnv) applyReq(ar aggexec.ApplyRequest) (aggexec.ApplyResult, error) {
 	var res aggexec.ApplyResult
 	b, _ := json.Marshal(ar)
-	resp, err := http.Post(e.base+aggexec.TestPath, "application/json", bytes.NewReader(b))
+	resp, err := postTest(e.base+aggexec.TestPath, bytes.NewReader(b))
 	if err != nil {
 		return res, err
 	}

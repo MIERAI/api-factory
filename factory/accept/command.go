@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 
@@ -231,16 +230,14 @@ func afterDiff(plan *ir.Plan, t *command.Table, want []map[string]any, got []com
 // callJSON: 发一个请求(Connect 的 HTTP/JSON)。返回错误码(成功 = OK)、错误消息、响应(proto 的字段名)。
 func callJSON(url string, reqBody map[string]any, out *ir.Message) (code, msg string, got map[string]any, err error) {
 	now, _ := reqBody[NowKey].(string)
-	body, _ := json.Marshal(withoutNow(reqBody))
+	body, _ := json.Marshal(withoutMeta(reqBody))
 	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if now != "" {
 		req.Header.Set(NowHeader, now)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
-	if t := os.Getenv("API_TOKEN"); t != "" {
-		req.Header.Set("Authorization", "Bearer "+t)
-	}
+	setCaller(req.Header, url, reqBody)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", "", nil, err
@@ -271,7 +268,7 @@ type validator struct {
 }
 
 func (v validator) invalid(req map[string]any) (bool, error) {
-	b, err := json.Marshal(withoutNow(req))
+	b, err := json.Marshal(withoutMeta(req))
 	if err != nil {
 		return false, err
 	}

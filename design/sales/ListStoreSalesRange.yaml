@@ -8,6 +8,7 @@ API: ListStoreSalesRange
   to を省略すると from 以降すべて。売上のある日が 31 日分を超えるとエラー(期間を短くしてもらう)
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: daily_sales

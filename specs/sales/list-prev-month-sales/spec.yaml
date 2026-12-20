@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListPrevMonthSales
     owner: sales-team
     risk_level: low
+    access: public
     description: 月次の振り返り画面。「前月」= 基準日の 1 か月前の日が属する月(3/31 → 2/1〜2/28。月末の扱いは Postgres と同じ。 1 か月前に同じ日がなければその月の末日)。期間はリクエストに含めず、基準日から計算する
 pattern:
     kind: list_all

@@ -232,3 +232,19 @@ func TestFingerprintAggregate(t *testing.T) {
 		t.Error("an aggregate file changed the fingerprint of an API that does not use it")
 	}
 }
+
+// 访问: 公开 的一行不进审查的输入(补写必填项不触发重新审查);登录者 / 运营 进(放宽 / 收紧都要审查)。
+func TestWithoutPublicAccess(t *testing.T) {
+	base := "API: X\n风险: 低\n种类: 多条\n"
+	for in, want := range map[string]string{
+		"API: X\n风险: 低\n访问: 公开\n种类: 多条\n":                       base,
+		"API: X\n风险: 低\n访问: 公开   # 谁都能调\n种类: 多条\n":              base,
+		"API: X\n风险: 低\n访问: 登录者\n种类: 多条\n":                      "API: X\n风险: 低\n访问: 登录者\n种类: 多条\n",
+		"api:\n  risk_level: low\n  access: public\npattern:\n": "api:\n  risk_level: low\npattern:\n",
+		"说明: \"访问: 公开\"\n":                                      "说明: \"访问: 公开\"\n",
+	} {
+		if got := string(WithoutPublicAccess([]byte(in))); got != want {
+			t.Errorf("%q → %q, want %q", in, got, want)
+		}
+	}
+}

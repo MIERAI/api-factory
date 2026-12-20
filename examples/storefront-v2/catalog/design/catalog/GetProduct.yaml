@@ -6,6 +6,7 @@ API: GetProduct
 背景: 商品详情页、下单时确认价格。找不到不是错误(返回 found = false)
 负责人: storefront
 风险: 低
+访问: 公开
 
 种类: 按键取一条
 数据来源: products

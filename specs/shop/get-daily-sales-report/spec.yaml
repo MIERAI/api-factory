@@ -5,6 +5,7 @@ api:
   rpc: factory.shop.v1.ShopService/GetDailySalesReport
   owner: finance-team
   risk_level: medium
+  access: public
 pattern:
   kind: compute
 datasource:

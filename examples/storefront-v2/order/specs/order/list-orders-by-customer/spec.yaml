@@ -5,6 +5,7 @@ api:
     rpc: order.order.v1.OrderService/ListOrdersByCustomer
     owner: storefront
     risk_level: low
+    access: public
     description: 我的页面的订单历史。列表里不展开明细,只显示件数和合计(合计 = 明细金额之和,和订单金额对账用);没有明细的订单件数 0、合计 0
 pattern:
     kind: list_keyset

@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListTopDiscountStores
     owner: sales-team
     risk_level: low
+    access: public
     description: 日次の値引きランキング。値引き額が空や 0 の店舗はランキングに入れない(空は降順で先頭に並ぶため、固定条件で除く)
 pattern:
     kind: top_n

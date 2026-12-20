@@ -6,6 +6,7 @@ api:
   rpc: factory.shop.v1.ShopService/ListProducts
   owner: merchandising-team
   risk_level: low
+  access: public
 pattern:
   kind: list_keyset
   order_by: [created_at, id]

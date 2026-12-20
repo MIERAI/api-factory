@@ -5,6 +5,7 @@ api:
     rpc: inventory.inventory.v1.InventoryService/GetStock
     owner: storefront
     risk_level: low
+    access: public
     description: 商品详情页显示是否有货。没有库存记录 = 没有登记过,不是错误
 pattern:
     kind: get_by_id

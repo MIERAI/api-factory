@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListPriceChangesForStores
     owner: sales-team
     risk_level: low
+    access: public
     description: エリア単位の売価変更の確認。一度に 10 店まで
 pattern:
     kind: list_keyset

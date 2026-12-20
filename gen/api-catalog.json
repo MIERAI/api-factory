@@ -1901,6 +1901,110 @@
     ]
   },
   {
+    "id": "notes.add-my-note",
+    "method": "AddMyNote",
+    "summary": "写一条自己的便签,返回便签 id",
+    "path": "/factory.notes.v1.NoteService/AddMyNote",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "写一条 → owner_id = 登录者",
+        "request": {
+          "body": "交报告"
+        },
+        "response": {
+          "note_id": 2,
+          "owner_id": "user-2"
+        }
+      }
+    ]
+  },
+  {
+    "id": "notes.delete-my-note",
+    "method": "DeleteMyNote",
+    "summary": "删除自己的一条便签",
+    "path": "/factory.notes.v1.NoteService/DeleteMyNote",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "自己的 → 删除",
+        "request": {
+          "note_id": 1
+        },
+        "response": {
+          "note_id": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": "notes.list-my-notes",
+    "method": "ListMyNotes",
+    "summary": "列出自己的便签,新的在前,分页",
+    "path": "/factory.notes.v1.NoteService/ListMyNotes",
+    "pattern": "list_keyset",
+    "cases": [
+      {
+        "name": "只有自己的,新的在前",
+        "request": {},
+        "response": {
+          "notes": [
+            {
+              "body": "买面包",
+              "note_id": 3
+            },
+            {
+              "body": "买牛奶",
+              "note_id": 1
+            }
+          ]
+        }
+      },
+      {
+        "name": "别人看到的是别人自己的",
+        "request": {},
+        "response": {
+          "notes": [
+            {
+              "body": "交报告",
+              "note_id": 2
+            }
+          ]
+        }
+      },
+      {
+        "name": "没有写过的人 → 空",
+        "request": {},
+        "response": {
+          "notes": []
+        }
+      }
+    ]
+  },
+  {
+    "id": "notes.list-owner-notes",
+    "method": "ListOwnerNotes",
+    "summary": "运营按人查看便签(新的在前,分页)",
+    "path": "/factory.notes.v1.NoteService/ListOwnerNotes",
+    "pattern": "list_keyset",
+    "cases": [
+      {
+        "name": "指定的人的",
+        "request": {
+          "owner_id": "user-1"
+        },
+        "response": {
+          "notes": [
+            {
+              "body": "买牛奶",
+              "note_id": 1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
     "id": "receipts.list-category-sales",
     "method": "ListCategorySales",
     "summary": "指定した店舗の明細を、店舗・部門ごとに集計する(合計・件数・値引き額の最小と最大)。部門が空(未分類)の明細は店ごとに 1 行にまとめる",

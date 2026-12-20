@@ -4,6 +4,7 @@ API: ListNotificationsByOrder
 背景: 订单详情页、确认通知没有重复发送。一个订单的通知只有几条
 负责人: storefront
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: notifications

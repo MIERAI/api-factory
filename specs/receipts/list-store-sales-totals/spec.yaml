@@ -5,6 +5,7 @@ api:
     rpc: factory.receipts.v1.ReceiptService/ListStoreSalesTotals
     owner: receipts-team
     risk_level: low
+    access: public
     description: 全店の集計一覧。店舗数が多いのでページ送りする(ページの位置は店舗コード)
 pattern:
     kind: list_keyset

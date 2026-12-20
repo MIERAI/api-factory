@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListEffectivePriceChanges
     owner: sales-team
     risk_level: medium
+    access: public
     description: |-
         新売価が旧売価と同じ指示は店舗に送らない(何も変わらない)。ただし 取引ID 99999999(強制送信)は同じでも送る。
         新売価・旧売価が空の指示は比較できない → 送らない(空は「変わる」とも「変わらない」とも言えない)

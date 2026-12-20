@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListProductCosts
     owner: catalog-team
     risk_level: medium
+    access: public
     description: 原価の見直し画面。原価は改定のたびに版が増える履歴(区分 STD = 通常 / SALE = 特売。ここでは通常だけ)で、日付は旧システムの 整数 YYYYMMDD のまま。ある日の原価 = その日に有効な改定(開始日 ≤ その日、最終日が入っていればその日 ≤ 最終日)のうち開始日が一番新しいもの。 存在しない日付(20260230 など)の改定は使わない。今日 = 日本の日付
 pattern:
     kind: list_all

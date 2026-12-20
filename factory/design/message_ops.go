@@ -63,7 +63,7 @@ func (c *ctx) messaging(a *API, inputs map[string]*Input, inputType, itemType fu
 		}
 		return cc.Type, nil
 	}
-	base := command.Scope{Input: inputType, Ref: ref, RefEnum: c.refEnum(tables), Env: handler,
+	base := command.Scope{Input: inputType, Ref: ref, RefEnum: c.refEnum(tables), Env: handler, Actor: !handler,
 		Enum: func(table, col, name string) (string, bool) {
 			tt := c.d.Tables[table]
 			if tt == nil || tt.ColEnum[col] == "" {

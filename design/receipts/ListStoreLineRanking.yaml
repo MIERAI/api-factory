@@ -6,6 +6,7 @@ API: ListStoreLineRanking
 背景: 店舗の稼働ランキング。順位は SQL の RANK() と同じ決め方。店舗数は 1000 店以下の前提
 负责人: receipts-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: sales_lines

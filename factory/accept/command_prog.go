@@ -286,12 +286,29 @@ func (e *progEnv) load() error {
 			}
 			_ = h.insertRaw(row) // 违反约束的被拒绝: 跳过
 		}
-		if generated { // 序号各表错开(不然两张表的新的 id 总是一样,"取错了操作的 id"测不出来)
-			skip := 10*(len(e.state.Tables)+1) + e.rnd.Intn(7)
-			q := fmt.Sprintf("SELECT setval(pg_get_serial_sequence($1, $2), coalesce((SELECT max(%s) FROM %s), 0) + %d)",
-				pgx.Identifier{ct.PK[0]}.Sanitize(), pgx.Identifier{t}.Sanitize(), skip)
-			if _, err := e.conn.Exec(e.ctx, q, pgx.Identifier{t}.Sanitize(), ct.PK[0]); err != nil {
+		// 序号的列(identity / serial;不只单列主键: 复合主键里的序号列也是,准备的行写了明确的值)→ 下一个值 = 最大值之后。
+		// 各表错开(不然两张表的新的 id 总是一样,"取错了操作的 id"测不出来)
+		var seqs [][2]string // 列, 序号
+		for _, c := range ct.Cols {
+			if c.Default == nil || !c.Default.Generated {
+				continue
+			}
+			var seq *string
+			if err := e.conn.QueryRow(e.ctx, "SELECT pg_get_serial_sequence($1, $2)", pgx.Identifier{t}.Sanitize(), c.Name).Scan(&seq); err != nil {
 				return err
+			}
+			if seq != nil { // nil = 生成列(表达式),不是序号
+				seqs = append(seqs, [2]string{c.Name, *seq})
+			}
+		}
+		if len(seqs) > 0 {
+			skip := 10*(len(e.state.Tables)+1) + e.rnd.Intn(7)
+			for _, cs := range seqs {
+				q := fmt.Sprintf("SELECT setval($1, coalesce((SELECT max(%s) FROM %s), 0) + %d)",
+					pgx.Identifier{cs[0]}.Sanitize(), pgx.Identifier{t}.Sanitize(), skip)
+				if _, err := e.conn.Exec(e.ctx, q, cs[1]); err != nil {
+					return err
+				}
 			}
 		}
 		rows, err := command.ReadRows(e.ctx, e.conn, ct)
@@ -324,6 +341,12 @@ func (e *progEnv) sample() map[string]any {
 	req := map[string]any{}
 	set := func(name string, v any) {
 		if _, done := req[name]; !done {
+			if name == ActorKey { // 登录者: 请求头(不是请求字段)
+				if s := fmt.Sprint(rawOf(v)); v != nil && s != "" {
+					req[name] = s
+				}
+				return
+			}
 			if f := e.api.Request.Field(name); f != nil {
 				req[name] = e.jsonOf(f, v)
 			}
@@ -334,15 +357,15 @@ func (e *progEnv) sample() map[string]any {
 		var target command.Row
 		switch op.Kind {
 		case "update", "delete":
-			var keyIns []ir.CommandVal
+			var keyIns []ir.CommandVal // 来自请求的键: 输入.x / 登录者
 			for _, k := range op.Key {
-				if k.Expr.Op == "input" {
+				if _, ok := reqName(k.Expr); ok {
 					keyIns = append(keyIns, k)
 				}
 			}
 			assigned := len(keyIns) > 0
 			for _, k := range keyIns {
-				if _, ok := req[k.Expr.Name]; !ok {
+				if n, _ := reqName(k.Expr); req[n] == nil {
 					assigned = false
 				}
 			}
@@ -350,18 +373,25 @@ func (e *progEnv) sample() map[string]any {
 			case assigned: // 前面的操作已经决定了键: 找那一行
 				key := command.Row{}
 				for _, k := range keyIns {
-					key[k.Column], _ = command.Canon(k.Type, req[k.Expr.Name])
+					n, _ := reqName(k.Expr)
+					key[k.Column], _ = command.Canon(k.Type, req[n])
 				}
 				target = findRow(ts, key)
 			case len(keyIns) > 0 && len(ts.Rows) > 0 && e.rnd.Intn(100) < 65:
 				target = ts.Rows[e.rnd.Intn(len(ts.Rows))]
 				for _, k := range keyIns {
-					set(k.Expr.Name, rawOf(target[k.Column]))
+					n, _ := reqName(k.Expr)
+					v := rawOf(target[k.Column])
+					if n == ActorKey && e.rnd.Intn(100) < 25 { // 别人的行(冒充无效: 登录者换成别人 → 找不到)
+						v = e.otherActor(fmt.Sprint(v))
+					}
+					set(n, v)
 				}
 			case len(keyIns) > 0:
 				if k := e.missingKey(op.Table); k != nil {
 					for _, kv := range keyIns {
-						set(kv.Expr.Name, k[indexOf(ts.T.PK, kv.Column)])
+						n, _ := reqName(kv.Expr)
+						set(n, k[indexOf(ts.T.PK, kv.Column)])
 					}
 				}
 			}
@@ -398,20 +428,21 @@ func (e *progEnv) sample() map[string]any {
 				fresh = e.missingKey(op.Table)
 			}
 			for _, v := range op.Values {
-				if v.Expr.Op != "input" {
+				name, ok := reqName(v.Expr)
+				if !ok {
 					continue
 				}
-				f := e.api.Request.Field(v.Expr.Name)
+				f := e.api.Request.Field(name)
 				switch {
 				case uniq[v.Column] && keyRow != nil:
-					set(v.Expr.Name, rawOf(keyRow[v.Column]))
+					set(name, rawOf(keyRow[v.Column]))
 				case uniq[v.Column] && fresh != nil && indexOf(ts.T.PK, v.Column) >= 0:
-					set(v.Expr.Name, fresh[indexOf(ts.T.PK, v.Column)])
+					set(name, fresh[indexOf(ts.T.PK, v.Column)])
 				case f != nil && f.Presence && e.rnd.Intn(4) == 0:
-					req[v.Expr.Name] = nil // 可以不传的输入: 不传(下面删掉)
+					req[name] = nil // 可以不传的输入: 不传(下面删掉)
 				default:
 					if p := e.helper[op.Table].pools[v.Column]; len(p) > 0 {
-						set(v.Expr.Name, p[e.rnd.Intn(len(p))])
+						set(name, p[e.rnd.Intn(len(p))])
 					}
 				}
 			}
@@ -466,7 +497,57 @@ func (e *progEnv) sample() map[string]any {
 			delete(req, k)
 		}
 	}
+	if _, ok := req[ActorKey]; !ok && e.api.Command.UsesActor() { // 登录者: 现有的行的(自己的)或者新的人
+		req[ActorKey] = e.actorFor()
+	}
 	return req
+}
+
+// reqName: 值来自请求吗(输入.x → 字段名;登录者 → ActorKey)。
+func reqName(x *ir.CmdExpr) (string, bool) {
+	switch {
+	case x == nil:
+	case x.Op == "input":
+		return x.Name, true
+	case x.Op == "actor":
+		return ActorKey, true
+	}
+	return "", false
+}
+
+// actorFor: 一个登录者: ~70% 是现有的行里写着的人(登录者写进去的列),否则新的人。
+func (e *progEnv) actorFor() string {
+	var have []string
+	for _, op := range e.ops {
+		ts := e.state.Tables[op.Table]
+		for _, v := range append(append([]ir.CommandVal{}, op.Key...), op.Values...) {
+			if v.Expr == nil || v.Expr.Op != "actor" || ts == nil {
+				continue
+			}
+			for _, r := range ts.Rows {
+				if s := fmt.Sprint(rawOf(r[v.Column])); r[v.Column] != nil && s != "" {
+					have = append(have, s)
+				}
+			}
+		}
+	}
+	sort.Strings(have)
+	if len(have) > 0 && e.rnd.Intn(100) < 70 {
+		return have[e.rnd.Intn(len(have))]
+	}
+	return fmt.Sprintf("user-%d", e.rnd.Intn(5))
+}
+
+// otherActor: 和 who 不同的登录者(别人)。
+func (e *progEnv) otherActor(who string) string {
+	for {
+		if a := e.actorFor(); a != who {
+			return a
+		}
+		if a := fmt.Sprintf("user-%d", e.rnd.Intn(5)); a != who {
+			return a
+		}
+	}
 }
 
 func findRow(ts *command.TableState, key command.Row) command.Row {
@@ -746,16 +827,14 @@ func (e *progEnv) call(req map[string]any, now string, fault int) reply {
 
 // postConnect: 发一个请求(Connect 的 HTTP/JSON,加上请求头)。错误时从 ErrorInfo 里取原因码。
 func postConnect(url string, out *ir.Message, req map[string]any, headers map[string]string) reply {
-	body, _ := json.Marshal(withoutNow(req))
+	body, _ := json.Marshal(withoutMeta(req))
 	hr, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	for k, v := range headers {
 		hr.Header.Set(k, v)
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Connect-Protocol-Version", "1")
-	if t := os.Getenv("API_TOKEN"); t != "" {
-		hr.Header.Set("Authorization", "Bearer "+t)
-	}
+	setCaller(hr.Header, url, req)
 	resp, err := http.DefaultClient.Do(hr)
 	if err != nil {
 		return reply{err: err}

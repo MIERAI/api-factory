@@ -6,6 +6,7 @@ API: ListFailedJobs
 背景: 運用画面の「失敗した任務」。再実行するかどうかを人が判断する
 负责人: platform-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: jobs

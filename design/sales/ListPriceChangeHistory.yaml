@@ -6,6 +6,7 @@ API: ListPriceChangeHistory
 背景: 商品担当が「この商品の売価がいつ、どの店で、どう変わったか」を追う画面。店舗数 × 日数で件数が多くなる
 负责人: sales-team
 风险: 低
+访问: 公开
 
 种类: 一览
 数据来源: price_changes

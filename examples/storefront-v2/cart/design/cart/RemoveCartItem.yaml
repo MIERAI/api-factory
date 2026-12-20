@@ -6,6 +6,7 @@ API: RemoveCartItem
 背景: 购物车画面的「删除」
 负责人: storefront
 风险: 低
+访问: 登录者
 
 种类: 聚合命令
 聚合: carts

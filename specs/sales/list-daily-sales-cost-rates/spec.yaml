@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListDailySalesCostRates
     owner: sales-team
     risk_level: medium
+    access: public
     description: 粗利の見込み計算。原価率は改定すると行が増える履歴(区分 STD = 通常 / SALE = 特売。ここでは通常だけ)。 ある日の原価率 = その日に有効な改定(開始日 ≤ その日、最終日が入っていればその日 ≤ 最終日)のうち開始日が一番新しいもの。 期間限定の改定(最終日あり)が終わった翌日からは、その前から続いている改定に戻る。今日 = 店舗のある日本の日付。 1 回の要求は最大 62 日分(超えたらエラーにして期間を短くしてもらう)
 pattern:
     kind: list_all

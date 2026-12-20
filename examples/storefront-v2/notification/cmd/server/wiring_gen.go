@@ -28,7 +28,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := notificationhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := notificationv1connect.NewNotificationServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: notificationhandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "notification.notification.RecordOrderCancelled", Legacy: "notification.order.cancelled", Handler: h.RecordOrderCancelled, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.cancelled", Versions: []int{1}}}})
 		consumers = append(consumers, &consume.Consumer{Queue: "notification.notification.RecordOrderConfirmed", Legacy: "notification.order.confirmed", Handler: h.RecordOrderConfirmed, Exec: tx, Broker: deps.AMQP,

@@ -11,7 +11,7 @@ import (
 // 列表的键(固定条件 / 条件 / 排序 …)写成一个字符串 = 一项的列表;别的形状报错,不能悄悄丢掉。
 // 以前顶层的 固定条件 只认列表: 写成一个字符串时条件没了,查询照样编译通过(H5)。
 func TestListKeysAcceptStringOrList(t *testing.T) {
-	const head = "API: ListX\n说明: x\n负责人: x\n风险: 低\n种类: 多条\n数据来源: t\n排序: [id 小到大]\n上限: 10\n输出:\n  id: 编号\n"
+	const head = "API: ListX\n说明: x\n负责人: x\n风险: 低\n访问: 公开\n种类: 多条\n数据来源: t\n排序: [id 小到大]\n上限: 10\n输出:\n  id: 编号\n"
 	load := func(body string) (*API, error) {
 		p := filepath.Join(t.TempDir(), "ListX.yaml")
 		if err := os.WriteFile(p, []byte(head+body), 0o644); err != nil {

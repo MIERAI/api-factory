@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListProductsByCategory
     owner: catalog-team
     risk_level: low
+    access: public
     description: 商品一覧画面。削除・論理削除された商品、価格が未登録の商品は出ない。1 カテゴリ 100 件までの想定で、超えたらエラー(カテゴリを分ける合図)
 pattern:
     kind: list_all

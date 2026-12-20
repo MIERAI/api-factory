@@ -5,6 +5,7 @@ api:
     rpc: factory.counters.v1.CounterService/CopyCounter
     owner: platform-team
     risk_level: low
+    access: public
     description: 聚合命令的中立样例(R7-2)——参考另一份聚合(按键读它的视图,不加锁)、发出事件(和写回同一个事务进 outbox)
 pattern:
     kind: aggregate_command

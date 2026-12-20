@@ -4,6 +4,7 @@ api:
   rpc: factory.shop.v1.ShopService/GetCustomerOrderStats
   owner: cs-team
   risk_level: medium
+  access: public
 pattern:
   kind: compute
 datasource:

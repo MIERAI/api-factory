@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/GetProductLabel
     owner: catalog-team
     risk_level: low
+    access: public
     description: 画面は「ラベルがなければ何も表示しない」。なくてもエラーにしない(元の API は null を返していた)
 pattern:
     kind: get_by_id

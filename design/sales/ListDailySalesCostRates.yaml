@@ -10,6 +10,7 @@ API: ListDailySalesCostRates
   1 回の要求は最大 62 日分(超えたらエラーにして期間を短くしてもらう)
 负责人: sales-team
 风险: 中
+访问: 公开
 
 种类: 多条
 数据来源: daily_sales

@@ -195,3 +195,27 @@ func TestRun(t *testing.T) {
 		t.Errorf("int4 overflow: %s %s", big.Outcome, over.Outcome)
 	}
 }
+
+// 登录者: 只有 Scope.Actor 时能写(请求的命令);类型是文本;模型从 输入的 ActorInput 读,没有 = 错误。
+func TestActorValue(t *testing.T) {
+	x, err := ParseExpr(ActorWord, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := testScope(false)
+	if err := Resolve(x, sc, "text", "", ""); err == nil || !strings.Contains(err.Error(), ActorWord) {
+		t.Errorf("没有 Scope.Actor: err = %v", err)
+	}
+	sc.Actor = true
+	if err := Resolve(x, sc, "text", "", ""); err != nil || x.Op != "actor" || x.Type != "text" {
+		t.Errorf("登录者: %v %+v", err, x)
+	}
+	x, _ = ParseExpr(ActorWord, false)
+	if err := Resolve(x, sc, "int4", "", ""); err == nil {
+		t.Error("登录者 写进整数的列: 应该报错")
+	}
+	cmd := &ir.Command{Op: "composite", Ops: []ir.CommandOp{{Kind: "insert", Table: "t", Values: []ir.CommandVal{{Column: "owner", Expr: &ir.CmdExpr{Op: "actor", Type: "text"}}}}}}
+	if !cmd.UsesActor() {
+		t.Error("Command.UsesActor")
+	}
+}

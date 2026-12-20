@@ -5,6 +5,7 @@ api:
     rpc: factory.receipts.v1.ReceiptService/ListStoreLineRanking
     owner: receipts-team
     risk_level: low
+    access: public
     description: 店舗の稼働ランキング。順位は SQL の RANK() と同じ決め方。店舗数は 1000 店以下の前提
 pattern:
     kind: list_all

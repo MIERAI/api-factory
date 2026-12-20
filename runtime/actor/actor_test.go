@@ -2,41 +2,84 @@ package actor
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
-
-	"connectrpc.com/connect"
 )
 
-type req struct {
-	connect.AnyRequest
-	h http.Header
-}
-
-func (r req) Header() http.Header { return r.h }
-
-func run(t *testing.T, header string, h http.Header) string {
-	t.Setenv(HeaderEnv, header)
-	var got string
-	_, _ = NewInterceptor()(func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
-		got = From(ctx)
-		return nil, nil
-	})(context.Background(), req{h: h})
-	return got
-}
-
-// FACTORY_ACTOR_HEADER 没有设置时,任何请求头都不是登录者(调用方不能冒充)。
-func TestActor(t *testing.T) {
-	h := http.Header{}
-	h.Set("X-User-Id", "u1")
-	if got := run(t, "", h); got != "" {
-		t.Fatalf("no header configured, got actor %q", got)
+func TestAllow(t *testing.T) {
+	anon := Principal{Level: Public}
+	user := Principal{ID: "u1", Level: SignedIn}
+	ops := Principal{ID: "ops", Level: Operator}
+	for _, c := range []struct {
+		need Level
+		p    Principal
+		want error
+	}{
+		{Public, anon, nil}, {Public, user, nil}, {Public, ops, nil},
+		{SignedIn, anon, ErrUnauthenticated}, {SignedIn, user, nil}, {SignedIn, ops, ErrPermissionDenied},
+		{SignedIn, Principal{Level: SignedIn}, ErrUnauthenticated}, // 认证器的 bug: 登录者没有 ID
+		{Operator, anon, ErrUnauthenticated}, {Operator, user, ErrPermissionDenied}, {Operator, ops, nil},
+		{Unset, ops, ErrPermissionDenied}, {Unset, anon, ErrPermissionDenied}, // 没有登记级别 = 拒绝
+	} {
+		if got := Allow(c.need, c.p); !errors.Is(got, c.want) && got != c.want {
+			t.Errorf("Allow(%v, %+v) = %v, want %v", c.need, c.p, got, c.want)
+		}
 	}
-	if got := run(t, "X-User-Id", h); got != "u1" {
+}
+
+func TestFrom(t *testing.T) {
+	ctx := context.Background()
+	if From(ctx) != "" || PrincipalFrom(ctx).Level != Public {
+		t.Fatal("no principal must be anonymous")
+	}
+	if got := From(With(ctx, "u1")); got != "u1" {
 		t.Fatalf("got %q", got)
 	}
-	h.Set("X-User-Id", string(make([]byte, MaxLen+1)))
-	if got := run(t, "X-User-Id", h); got != "" {
-		t.Fatal("an over-long actor was accepted")
+	if got := From(WithPrincipal(ctx, Principal{ID: "ops", Level: Operator})); got != "" {
+		t.Fatalf("an operator is not a signed-in user, got %q", got)
+	}
+}
+
+func TestGatewayHeader(t *testing.T) {
+	a := GatewayHeader("X-User-Id")
+	r, _ := http.NewRequest(http.MethodGet, "/", nil)
+	if p, err := a.Authenticate(context.Background(), r); err != nil || p.Level != Public {
+		t.Fatalf("no header: %+v %v", p, err)
+	}
+	r.Header.Set("X-User-Id", "u1")
+	if p, err := a.Authenticate(context.Background(), r); err != nil || p != (Principal{ID: "u1", Level: SignedIn}) {
+		t.Fatalf("got %+v %v", p, err)
+	}
+	r.Header.Set("X-User-Id", strings.Repeat("x", MaxLen+1))
+	if _, err := a.Authenticate(context.Background(), r); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("an over-long actor was accepted: %v", err)
+	}
+}
+
+func TestTestPrincipal(t *testing.T) {
+	r, _ := http.NewRequest(http.MethodPost, "/", nil)
+	if _, ok := TestPrincipal(r); ok {
+		t.Fatal("no test header")
+	}
+	r.Header.Set(TestHeader, "u1")
+	if p, ok := TestPrincipal(r); !ok || p != (Principal{ID: "u1", Level: SignedIn}) {
+		t.Fatalf("got %+v", p)
+	}
+	r.Header.Set(TestOperatorHeader, "ops")
+	if p, ok := TestPrincipal(r); !ok || p.Level != Operator {
+		t.Fatalf("operator header wins, got %+v", p)
+	}
+}
+
+func TestParseLevel(t *testing.T) {
+	for _, l := range []Level{Public, SignedIn, Operator} {
+		if got, ok := ParseLevel(l.String()); !ok || got != l {
+			t.Errorf("%v", l)
+		}
+	}
+	if _, ok := ParseLevel("unset"); ok {
+		t.Error("unset is not a level")
 	}
 }

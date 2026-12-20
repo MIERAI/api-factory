@@ -5,6 +5,7 @@ api:
     rpc: factory.sales.v1.SaleService/ListStoreSales
     owner: sales-team
     risk_level: low
+    access: public
     description: 日次の店舗比較画面。1 日の店舗数は 10 店以下の前提。超えたらエラーにして気づけるようにする
 pattern:
     kind: list_all

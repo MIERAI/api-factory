@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListProductLabels
     owner: catalog-team
     risk_level: low
+    access: public
     description: ラベルコードが空の行は既定のラベル。空のラベルコードも 1 つのキーとして版を管理する(空だからといって捨てない)
 pattern:
     kind: list_all

@@ -6,6 +6,7 @@ API: ListProductLabels
 背景: ラベルコードが空の行は既定のラベル。空のラベルコードも 1 つのキーとして版を管理する(空だからといって捨てない)
 负责人: catalog-team
 风险: 低
+访问: 公开
 
 种类: 多条
 数据来源: product_label

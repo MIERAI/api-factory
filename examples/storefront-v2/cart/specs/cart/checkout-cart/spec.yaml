@@ -5,6 +5,7 @@ api:
     rpc: cart.cart.v1.CartService/CheckoutCart
     owner: storefront
     risk_level: high
+    access: signed_in
     description: 「去结算」按钮。订单由接收方(web → order 的 PlaceOrder)建;购物车只保证结算的行和发出的消息一致(同一个事务)。 连点两次只结算一次
 pattern:
     kind: aggregate_command

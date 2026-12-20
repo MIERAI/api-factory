@@ -5,6 +5,7 @@ api:
     rpc: factory.jobs.v1.JobService/GetJobSummary
     owner: platform-team
     risk_level: low
+    access: public
     description: 运维看板用。看某类任务最近是否正常
 pattern:
     kind: compute

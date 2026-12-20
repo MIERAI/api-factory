@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListLabelsByLabelCodes
     owner: catalog-team
     risk_level: low
+    access: public
     description: 特売ラベルの一斉確認。500 件を超える検索はエラーにして、商品コードの先頭で絞ってもらう(一部だけ見せると見落とすため)。既定のラベル(コードが空)は対象外(属于では空を指定できない)
 pattern:
     kind: list_all

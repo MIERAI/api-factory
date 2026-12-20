@@ -29,7 +29,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := carthandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := cartv1connect.NewCartServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: carthandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "cart.cart.RestoreCancelledCart", Legacy: "cart.order.cancelled", Handler: h.RestoreCancelledCart, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.cancelled", Versions: []int{1}}}})
 	}

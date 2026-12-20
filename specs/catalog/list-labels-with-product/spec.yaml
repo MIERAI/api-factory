@@ -5,6 +5,7 @@ api:
     rpc: factory.catalog.v1.CatalogService/ListLabelsWithProduct
     owner: catalog-team
     risk_level: medium
+    access: public
     description: ラベル印刷の確認画面。ラベル・商品・カテゴリはどれも変更のたびに行が追加される表(JSON版本)で、それぞれの現在の値(最新の版)どうしをつなぐ (古い版の商品名・カテゴリ名を使わない)。商品が削除・論理削除されたラベルは印刷しないので出さない。 カテゴリが見つからない(削除済み・論理削除・未設定を含む)商品のラベルは、カテゴリ名なしで出す
 pattern:
     kind: list_all

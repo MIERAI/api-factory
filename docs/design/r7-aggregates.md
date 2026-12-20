@@ -150,7 +150,7 @@ func AddItem(s Cart, in AddItemInput, ref AddItemRefs, env aggregate.Env) (Cart,
 type Env struct {
     Now   time.Time // 领域时区；测试时钟
     Seed  uint64    // 这次请求的随机种子
-    Actor string    // 登录者（认证中间件给的）
+    Actor string    // 登录者（运行库的认证器给的；runtime-auth.md）
 }
 ```
 

@@ -88,6 +88,7 @@ const machStart = `API: StartTask
 说明: 开始
 负责人: t
 风险: 低
+访问: 公开
 种类: 组合命令
 输入:
   title: { 类型: 文本, 必填: 是, 长度: 1~20 }
@@ -227,6 +228,7 @@ func TestMachineDRC(t *testing.T) {
 说明: 改状态
 负责人: t
 风险: 低
+访问: 公开
 种类: 组合命令
 输入:
   id: { 类型: 整数64, 必填: 是, 范围: "> 0" }

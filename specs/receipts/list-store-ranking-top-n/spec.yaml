@@ -5,6 +5,7 @@ api:
     rpc: factory.receipts.v1.ReceiptService/ListStoreRankingTopN
     owner: receipts-team
     risk_level: low
+    access: public
     description: 日次ランキングの表彰対象の抽出。順位は SQL の RANK() と同じ決め方(同額は同順位、次の順位は飛ばす)。 「上位 N 店で打ち切り」(前N条)と違い、N 位と同額の店を落とさない。合計の下限を指定すると、順位をつけたあとで下限未満の店を除く (順位は下限で除く前の全店の中での順位のまま)。1 日の店舗数は 1000 店以下の前提
 pattern:
     kind: list_all

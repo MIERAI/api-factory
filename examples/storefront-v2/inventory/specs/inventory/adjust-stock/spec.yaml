@@ -5,6 +5,7 @@ api:
     rpc: inventory.inventory.v1.InventoryService/AdjustStock
     owner: storefront
     risk_level: medium
+    access: public
     description: 仓库的入库、盘点、报损在管理画面上登记。可售数量绝不能变成负数(超卖);每次调整都要留下记录(谁也不能改了库存却没有记录)。两个人同时调整同一个 SKU 时按调整量累加,不需要版本号
 pattern:
     kind: command

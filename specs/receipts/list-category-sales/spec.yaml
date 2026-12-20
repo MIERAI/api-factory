@@ -5,6 +5,7 @@ api:
     rpc: factory.receipts.v1.ReceiptService/ListCategorySales
     owner: receipts-team
     risk_level: low
+    access: public
     description: 部門別の売上分析。部門名は大文字・小文字を区別する(Food と food は別の部門)。部門は未分類を含めて 1 店あたり 100 行以下の前提
 pattern:
     kind: list_all
