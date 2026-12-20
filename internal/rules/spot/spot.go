@@ -63,12 +63,13 @@ func New(aggregate.Env) Visits { return Visits{} }
 // ViewOf: 视图。
 func ViewOf(s Visits, _ aggregate.Env) View { return View{Count: s.Count, Last: s.Last} }
 
-// metersE6: 百万分之一度 → 米(1 度 ≈ 111 千米;样例不做经度方向的余弦修正)。
-func metersE6(d int64) int64 {
+// within: 百万分之一度的差 d 换成米(1 度 = 111 千米;样例不做经度方向的余弦修正)之后不超过 r 米。
+// 不先换成整数的米再比(那样会舍掉不足 1 米的部分: 200.9 米也算在 200 米里): d × 111 / 1000 ≤ r ⇔ d × 111 ≤ r × 1000。
+func within(d, r int64) bool {
 	if d < 0 {
 		d = -d
 	}
-	return d * 111 / 1000
+	return d*111 <= r*1000
 }
 
 func roundE3(v int64) int64 {
@@ -87,7 +88,7 @@ func Prepare(in RawInput, ref Refs, _ aggregate.Env) Input {
 	out.Fix = true
 	out.Cell = &Cell{LatE3: roundE3(*in.Lat), LngE3: roundE3(*in.Lng)}
 	if sp := ref.Spot; sp != nil {
-		out.Near = metersE6(*in.Lat-sp.LatE6) <= sp.RadiusM && metersE6(*in.Lng-sp.LngE6) <= sp.RadiusM
+		out.Near = within(*in.Lat-sp.LatE6, sp.RadiusM) && within(*in.Lng-sp.LngE6, sp.RadiusM)
 	}
 	return out
 }
