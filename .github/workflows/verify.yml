@@ -116,6 +116,48 @@ jobs:
         with:
           path: .factory/margin-cache
           key: margin-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+  agg-arch:        # 聚合的例子(纯函数)在 amd64 / arm64 上的结果摘要(r7-aggregates.md §7.4 跨平台)。GitHub 托管的 arm64 机器;仓库变量 AGG_CROSS_ARCH=off 关
+    if: vars.AGG_CROSS_ARCH != 'off'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: "${{ inputs.ref }}" }
+      - name: 只改了式样书?
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo "code=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git -c core.quotePath=false diff --name-only origin/${{ github.base_ref }}...HEAD | grep -qv '^design/'; then echo "code=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.scope.outputs.code == '1'
+        uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - if: steps.scope.outputs.code == '1'
+        run: scripts/ci/agg-digest.sh .factory/agg-digest.txt
+      - if: steps.scope.outputs.code == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agg-digest-${{ matrix.runner }}
+          path: .factory/agg-digest.txt
+          retention-days: 7
+  agg-arch-compare: # 两种机器的摘要必须逐行相同(只改了式样书 = 两边都没跑,通过)
+    needs: agg-arch
+    if: vars.AGG_CROSS_ARCH != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: agg-digest-*, path: digests }
+      - name: amd64 和 arm64 的摘要相同?
+        run: |
+          a=digests/agg-digest-ubuntu-24.04/agg-digest.txt b=digests/agg-digest-ubuntu-24.04-arm/agg-digest.txt
+          if [ ! -e "$a" ] && [ ! -e "$b" ]; then echo "两边都没跑(只改了式样书)"; exit 0; fi
+          if [ ! -s "$a" ] || [ ! -s "$b" ]; then echo "✗ 只有一边有摘要(或者是空的)"; ls -lR digests; exit 1; fi
+          if ! diff -u "$a" "$b"; then echo "✗ amd64 和 arm64 的结果不同: 上面的例子的纯函数不确定(浮点、map 的顺序、平台相关的整数宽度 …)"; exit 1; fi
+          echo "✓ $(wc -l < "$a") 个例子: amd64 = arm64"
   api-perf:        # 性能闸门(scripts/perf.sh = make perf): 本仓库 + examples/ 的项目,每表 20 万行 + EXPLAIN,新的 Postgres 容器
     runs-on: ubuntu-latest
     timeout-minutes: 30
