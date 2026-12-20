@@ -1,7 +1,12 @@
 package testkit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +49,7 @@ func RunAggExample(t *testing.T, a aggexec.Applier, input map[string]any, ex Agg
 		req.Refs = json.RawMessage(ex.Refs)
 	}
 	got := a.Apply(req)
+	recordDigest(t, got)
 	if got.Internal != "" {
 		t.Fatalf("the rule failed: %s", got.Internal)
 	}
@@ -143,5 +149,33 @@ func matchEvents(t *testing.T, want string, got json.RawMessage) {
 		if msg := match("emits", w[i].Data, g[i].Data); msg != "" {
 			t.Fatalf("emits[%d] %s: %s (got %s)", i, w[i].Type, msg, got)
 		}
+	}
+}
+
+// DigestEnv: 设置了 = 每个例子把结果的摘要追加到这个文件(一行 = 测试名 + 制表符 + sha256(结果的 JSON))。
+// 持续集成在 amd64 / arm64 上各跑一遍,排序后两份必须相同(r7-aggregates.md §7.4 跨平台;scripts/ci/agg-digest.sh)。
+const DigestEnv = "FACTORY_AGG_DIGEST"
+
+var digestMu sync.Mutex
+
+func recordDigest(t testing.TB, got aggexec.ApplyResult) {
+	path := os.Getenv(DigestEnv)
+	if path == "" {
+		return
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("digest: %v", err)
+	}
+	sum := sha256.Sum256(b)
+	digestMu.Lock()
+	defer digestMu.Unlock()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644) // O_APPEND: 别的包的测试进程同时追加,一行一次写
+	if err != nil {
+		t.Fatalf("digest: %v", err)
+	}
+	defer f.Close()
+	if _, err := fmt.Fprintf(f, "%s\t%s\n", t.Name(), hex.EncodeToString(sum[:])); err != nil {
+		t.Fatalf("digest: %v", err)
 	}
 }
