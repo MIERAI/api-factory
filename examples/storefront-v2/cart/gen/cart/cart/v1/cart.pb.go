@@ -93,7 +93,7 @@ func (x *AddCartItemRequest) GetQty() int32 {
 // 往自己的购物车里加一个 SKU(已经有了就加数量,单价换成现在的价格),返回这一行和合计
 type AddCartItemResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -221,7 +221,7 @@ func (x *ChangeCartQtyRequest) GetQty() int32 {
 // 把购物车里一个 SKU 的数量改成指定的数(0 = 删掉这一行),返回这一行和合计
 type ChangeCartQtyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -456,7 +456,7 @@ func (x *CheckoutCartRequest) GetRequestId() string {
 // 结算自己的购物车——发出 cart.checked_out(全部的行和合计),购物车清空(结算的行留着,订单取消时放回)
 type CheckoutCartResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -557,7 +557,7 @@ func (*GetCartRequest) Descriptor() ([]byte, []int) {
 // 自己的购物车(行、件数、合计)。还没有购物车 = 空的购物车(version 0)
 type GetCartResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1;不存在 = 0,视图是初始状态的)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 视图(JSON;类型 = 规则包的 cart 里的视图类型)
 	View          string `protobuf:"bytes,2,opt,name=view,proto3" json:"view,omitempty"`
@@ -804,7 +804,7 @@ func (x *RemoveCartItemRequest) GetSku() string {
 // 从购物车里删掉一个 SKU 的行,返回合计
 type RemoveCartItemResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`

@@ -52,7 +52,7 @@ message AddCartItemRequest {
 
 // 往自己的购物车里加一个 SKU(已经有了就加数量,单价换成现在的价格),返回这一行和合计
 message AddCartItemResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
   string result = 2;
@@ -72,7 +72,7 @@ message ChangeCartQtyRequest {
 
 // 把购物车里一个 SKU 的数量改成指定的数(0 = 删掉这一行),返回这一行和合计
 message ChangeCartQtyResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
   string result = 2;
@@ -105,7 +105,7 @@ message CheckoutCartRequest {
 
 // 结算自己的购物车——发出 cart.checked_out(全部的行和合计),购物车清空(结算的行留着,订单取消时放回)
 message CheckoutCartResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
   string result = 2;
@@ -119,7 +119,7 @@ message GetCartRequest {
 
 // 自己的购物车(行、件数、合计)。还没有购物车 = 空的购物车(version 0)
 message GetCartResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1;不存在 = 0,视图是初始状态的)
   int64 version = 1;
   // 视图(JSON;类型 = 规则包的 cart 里的视图类型)
   string view = 2;
@@ -157,7 +157,7 @@ message RemoveCartItemRequest {
 
 // 从购物车里删掉一个 SKU 的行,返回合计
 message RemoveCartItemResponse {
-  // 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+  // 聚合的版本(每次写回 + 1)
   int64 version = 1;
   // 纯函数的结果(JSON;类型 = 规则包的 cart 里的结果类型)
   string result = 2;

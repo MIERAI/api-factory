@@ -28,7 +28,7 @@ const (
 // 消息 counter.added v1 的 data(一个计数器加了一个数(AddToCounter / AddToMyCounter;拒绝时不发出))
 type CounterAddedV1 struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 计数器(AddToMyCounter = 登录者)
+	// 计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)
 	CounterId string `protobuf:"bytes,1,opt,name=counter_id,json=counterId,proto3" json:"counter_id,omitempty"`
 	// 加的数
 	By *int32 `protobuf:"varint,2,opt,name=by,proto3,oneof" json:"by,omitempty"`
@@ -165,7 +165,7 @@ func (x *AddToCounterRequest) GetNote() string {
 // 给计数器加一个数(可以是负数),可以带一条备注。计数器不存在时新建(从 0 开始)
 type AddToCounterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -284,7 +284,7 @@ func (x *AddToMyCounterRequest) GetBy() int32 {
 // 给自己的计数器加一个数(键 = 登录者;只能改自己的)
 type AddToMyCounterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -476,7 +476,7 @@ func (x *CopyCounterRequest) GetFromId() string {
 // 把另一个计数器的值复制过来(备注不复制),发出 counter.copied。计数器不存在时新建
 type CopyCounterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -586,7 +586,7 @@ func (x *GetCounterRequest) GetCounterId() string {
 // 读一个计数器(视图)
 type GetCounterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 视图(JSON;类型 = 规则包的 counter 里的视图类型)
 	View          string `protobuf:"bytes,2,opt,name=view,proto3" json:"view,omitempty"`
@@ -705,7 +705,7 @@ func (x *RollCounterRequest) GetSides() int32 {
 // 掷一次骰子,把点数加到计数器上(随机由种子决定)。计数器不存在时报错
 type RollCounterResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)
+	// 聚合的版本(每次写回 + 1)
 	Version int64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// 纯函数的结果(JSON;类型 = 规则包的 counter 里的结果类型)
 	Result string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
@@ -770,10 +770,11 @@ var File_factory_counters_v1_counters_proto protoreflect.FileDescriptor
 
 const file_factory_counters_v1_counters_proto_rawDesc = "" +
 	"\n" +
-	"\"factory/counters/v1/counters.proto\x12\x13factory.counters.v1\x1a\x1bbuf/validate/validate.proto\"\x9b\x01\n" +
-	"\x0eCounterAddedV1\x12(\n" +
+	"\"factory/counters/v1/counters.proto\x12\x13factory.counters.v1\x1a\x1bbuf/validate/validate.proto\"\x9c\x01\n" +
+	"\x0eCounterAddedV1\x12)\n" +
 	"\n" +
-	"counter_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tcounterId\x12'\n" +
+	"counter_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x02R\tcounterId\x12'\n" +
 	"\x02by\x18\x02 \x01(\x05B\x12\xbaH\x0f\x1a\r\x18d(\x9c\xff\xff\xff\xff\xff\xff\xff\xff\x01H\x00R\x02by\x88\x01\x01\x12%\n" +
 	"\x05value\x18\x03 \x01(\x03B\n" +
 	"\xbaH\a\"\x05\x18\xe8\a(\x00H\x01R\x05value\x88\x01\x01B\x05\n" +

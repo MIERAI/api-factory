@@ -344,7 +344,11 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 	}
 	resp := &message{Name: a.Name + "Response", Desc: a.Desc}
 	if p.Kind != "message" { // 消息处理器: 没有响应(空的 Response)
-		resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: "聚合的版本(每次写回 + 1;聚合读取时不存在 = 0)"})
+		desc := "聚合的版本(每次写回 + 1)"
+		if p.Kind == "view" && p.Create { // 不存在时: 初始 → 版本 0;报错 → 找不到(版本不会是 0)
+			desc = "聚合的版本(每次写回 + 1;不存在 = 0,视图是初始状态的)"
+		}
+		resp.Fields = append(resp.Fields, &field{Name: "version", Type: "int64", kind: "int", Desc: desc})
 	}
 	if p.Kind == "command" {
 		resp.Fields = append(resp.Fields, &field{Name: "result", Type: "string", kind: "string", Desc: "纯函数的结果(JSON;类型 = 规则包的 " + d.Alias + " 里的结果类型)"})

@@ -29,9 +29,9 @@ pattern:
                 - name: counter_id
                   type: 文本
                   required: true
-                  desc: 计数器(AddToMyCounter = 登录者)
+                  desc: 计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)
                   rules:
-                    长度: 1~64
+                    长度: 1~256
                 - name: by
                   type: 整数32
                   desc: 加的数

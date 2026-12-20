@@ -18,3 +18,11 @@
     回答: "保持现在的行为"
     补充规则: { 情况: "登录者的 ID 超过 32 个字符", 结果: "AddToMyCounter 照常加减;这个计数器不能用 GetCounter 读取(登录者 ID 在本系统中预期不超过 32 个字符)" }
     来自: "AddToMyCounter 的审查 2026-12-20 20261219-163218-claude-counters.add-to-my-counter"
+
+  - 问题: "登录者的 ID 超过 64 个字符时(例如很长的邮箱),计数器可以加减,但 counter.added 的「计数器」最长只能 64 个字符,这个消息发不出去。这时整个请求应该怎么处理?"
+    位置: "键: 登录者 / 发出 counter.added 的 counter_id(长度 1~64)/ D2 的补充规则"
+    选项: ["保持现在的行为(超过 64 个字符 → 系统错误)", "放宽消息的长度(改设计)"]
+    问题编号: ["20261220-010921-claude-counters.add-to-my-counter#R1-F1", "20261220-010756-claude-counters.add-to-my-counter#F1"]
+    回答: "放宽消息的长度(改设计)"
+    补充规则: { 情况: "登录者的 ID 超过 64 个字符", 结果: "照常加减,发出 counter.added(计数器 = 登录者的完整 ID)" }
+    来自: "AddToMyCounter 的审查 2026-12-20 20261220-010921-claude-counters.add-to-my-counter"

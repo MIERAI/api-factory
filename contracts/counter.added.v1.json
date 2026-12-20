@@ -10,7 +10,7 @@
           "type": "integer"
         },
         "counter_id": {
-          "description": "计数器(AddToMyCounter = 登录者)",
+          "description": "计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)",
           "type": "string"
         },
         "value": {
@@ -71,9 +71,9 @@
         "name": "counter_id",
         "type": "文本",
         "required": true,
-        "desc": "计数器(AddToMyCounter = 登录者)",
+        "desc": "计数器(AddToMyCounter = 登录者;登录者的 ID 没有 32 个字符的限制)",
         "rules": {
-          "长度": "1~64"
+          "长度": "1~256"
         }
       },
       {

@@ -101,9 +101,13 @@ datasource:
     filters: {}
     columns: []
     sql: ""
-behavior: []
+behavior:
+    - when: 要读的计数器还不存在(从来没有被加减、复制或掷过骰子)
+      then: 返回「找不到」错误,不返回值、备注个数和版本
 acceptance:
     fixtures: {}
     cases: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 读一个还没有的计数器(例如 counter_id = none)时,应该报「找不到」,还是当作值 0、备注 0 个、版本 0 返回?
+      decision: 报「找不到」(保持例子的写法)
