@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -76,11 +77,83 @@ func (e *aggEnv) allRefRows() error {
 	if err := e.clearRefTables(); err != nil {
 		return err
 	}
+	e.follow = nil
 	for _, ex := range e.x.Examples {
 		if err := e.putRefRows(ex.Refs); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// followCols: 键 = 登录者 时,表的参考里「属于登录者」的列: 某个例子的参考的行里这一列的值 = 那个例子的登录者
+// (例: 预约记录的 user_id)。参考的键的列不算(参考按输入读,换了就读不到)。
+func (e *aggEnv) followCols() []tableCol {
+	if e.x.Key != "$actor" {
+		return nil
+	}
+	seen := map[tableCol]bool{}
+	var out []tableCol
+	for _, ex := range e.x.Examples {
+		if ex.Actor == "" {
+			continue
+		}
+		for _, r := range e.x.Refs {
+			row, ok := ex.Refs[r.Name].(map[string]any)
+			if r.Ref != nil || !ok {
+				continue
+			}
+			keyCol := map[string]bool{}
+			for _, c := range r.Columns {
+				keyCol[c] = true
+			}
+			for col, v := range row {
+				tc := tableCol{r.Table, col}
+				if s, isStr := v.(string); isStr && s == ex.Actor && !keyCol[col] && !seen[tc] {
+					seen[tc] = true
+					out = append(out, tc)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].table+"."+out[i].col < out[j].table+"."+out[j].col })
+	return out
+}
+
+type tableCol struct{ table, col string }
+
+// followActor: 键 = 登录者 的差分: 生成的键(k1 …)就是登录者,例子的参考的行写的是例子的登录者
+// (user-1 …),「这条记录是不是本人的」这种规则永远不成立,差分造不出成功。发请求之前把 followCols 里等于例子的登录者
+// (或者上一次换成的登录者)的值换成这个请求的登录者: 例子里属于登录者的行跟着登录者走,别人的行(值不是例子的登录者)不动。
+// 参考模型照样从数据库读(refsOf),所以预测和服务器看到的是同一份。
+func (e *aggEnv) followActor(to string) error {
+	cols := e.followCols()
+	if to == "" || len(cols) == 0 {
+		return nil
+	}
+	if e.follow == nil {
+		e.follow = map[string]bool{}
+		for _, ex := range e.x.Examples {
+			if ex.Actor != "" {
+				e.follow[ex.Actor] = true
+			}
+		}
+	}
+	var from []string
+	for a := range e.follow {
+		if a != to {
+			from = append(from, a)
+		}
+	}
+	if len(from) > 0 {
+		for _, c := range cols {
+			if _, err := e.conn.Exec(e.ctx, "UPDATE "+pgx.Identifier{c.table}.Sanitize()+" SET "+pgx.Identifier{c.col}.Sanitize()+" = $1 WHERE "+
+				pgx.Identifier{c.col}.Sanitize()+" = ANY($2)", to, from); err != nil {
+				return fmt.Errorf("参考 %s.%s 换成登录者 %s: %w", c.table, c.col, to, err)
+			}
+		}
+	}
+	e.follow = map[string]bool{to: true}
 	return nil
 }
 

@@ -72,6 +72,8 @@ type aggEnv struct {
 	// R7-3: 操作记录的每一行(模型预测的;compare 逐字段比较)、直接写进表的聚合的起点(重放用: 版本 1 不是执行器写的)
 	opRows []predOp
 	starts map[string]*aggRow
+	// 键 = 登录者 的差分: 参考的表里「属于登录者」的值现在等于哪些登录者(nil = 例子的登录者;followActor)
+	follow map[string]bool
 }
 
 // predOp: 模型预测的操作记录的一行(§6.4)。
@@ -895,6 +897,9 @@ func (e *aggEnv) diff() []string {
 			p = append(p, e.corruptStep(i, r, corrupt, counts)...)
 			continue
 		}
+		if err := e.followActor(r.actor); err != nil {
+			return []string{err.Error()}
+		}
 		o, err := e.predict(r)
 		if err != nil {
 			return []string{err.Error()}
@@ -925,6 +930,9 @@ func (e *aggEnv) diff() []string {
 			}
 		}
 		r.req = e.withKey(ex.Request, r.key)
+		if err := e.followActor(r.actor); err != nil {
+			return []string{err.Error()}
+		}
 		o, err := e.predict(r)
 		if err != nil {
 			return []string{err.Error()}
@@ -1395,7 +1403,8 @@ func (e *aggEnv) isolation(ex ir.AggExample) []string {
 	go func() { done <- e.send(b) }()
 	select {
 	case got := <-done:
-		if got.code != "OK" {
+		// 参考的行属于 a 的登录者(followActor)时,b 可能被规则拒绝: 规则在锁住之后才执行,拒绝也证明了没有等
+		if got.code != "OK" && !(len(e.followCols()) > 0 && got.reason != "") {
 			p = append(p, "别的键: "+got.code+" "+got.msg)
 		}
 	case <-time.After(5 * time.Second):
