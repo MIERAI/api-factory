@@ -17,8 +17,8 @@ func TestEnvListMatchesTheSource(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if info.IsDir() && (info.Name() == "internal" || info.Name() == "cmd" || info.Name() == ".git") {
-			return filepath.SkipDir // 测试的工具 / 运维的命令行不是服务读的
+		if info.IsDir() && (info.Name() == "internal" || info.Name() == "cmd" || info.Name() == "testkit" || info.Name() == ".git") {
+			return filepath.SkipDir // 测试的工具(testkit: 只给生成的 _test.go 用)/ 运维的命令行不是服务读的
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil

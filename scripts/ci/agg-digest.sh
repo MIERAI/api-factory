@@ -8,6 +8,7 @@ out=${1:?usage: agg-digest.sh <out>}
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 case $out in /*) ;; *) out=$root/$out ;; esac
+mkdir -p "$(dirname "$out")"
 raw=$(mktemp); trap 'rm -f "$raw"' EXIT
 : > "$out"
 for dir in . examples/*/*; do
