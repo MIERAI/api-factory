@@ -319,3 +319,42 @@ func (c *Command[S, I, R]) Handle(ctx context.Context, tx pgx.Tx, requestID stri
 	}
 	return err
 }
+
+// WithPrepare: 预处理(G6,敏感的输入)。fn = 规则包的纯函数: 原样的输入 P + 参考 F + 环境 → 交给命令的纯函数的输入 I。
+// sensitive = 敏感的输入名(不参与请求编号的比较)。原样的输入只在内存里: 操作记录、请求编号表、重放用 I。
+func WithPrepare[S, I, R, P, F any](c *Command[S, I, R], fn func(P, F, aggregate.Env) I, sensitive ...string) *Command[S, I, R] {
+	c.Sensitive = sensitive
+	c.Prepare = func(raw, refs json.RawMessage, env aggregate.Env) (json.RawMessage, error) {
+		var p P
+		if err := strictUnmarshal(raw, &p); err != nil {
+			return nil, errors.New("input does not match the prepare function's input type (details omitted: sensitive inputs)")
+		}
+		var f F
+		if len(refs) > 0 {
+			if err := json.Unmarshal(refs, &f); err != nil { // 不严格: 表的参考 = 整行
+				return nil, fmt.Errorf("refs do not match the prepare function's refs type: %w", err)
+			}
+		}
+		i, x := callPrepare(fn, p, f, env)
+		if x != nil {
+			return nil, fmt.Errorf("the prepare function panicked") // 不带 panic 的值(可能是敏感的输入)
+		}
+		return json.Marshal(i)
+	}
+	return c
+}
+
+// WithPrepareNoRefs: 没有参考的命令的预处理(fn = 原样的输入 + 环境 → 命令的输入)。
+func WithPrepareNoRefs[S, I, R, P any](c *Command[S, I, R], fn func(P, aggregate.Env) I, sensitive ...string) *Command[S, I, R] {
+	return WithPrepare(c, func(p P, _ struct{}, env aggregate.Env) I { return fn(p, env) }, sensitive...)
+}
+
+func callPrepare[P, F, I any](fn func(P, F, aggregate.Env) I, p P, f F, env aggregate.Env) (i I, x any) {
+	defer func() {
+		if r := recover(); r != nil {
+			x = r
+			countPanic()
+		}
+	}()
+	return fn(p, f, env), nil
+}

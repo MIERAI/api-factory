@@ -118,6 +118,10 @@ type Aggregate struct {
 	Refs  []AggRef `yaml:"refs,omitempty"`
 	Emits []string `yaml:"emits,omitempty"`
 	Dedup string   `yaml:"dedup,omitempty"`
+	// G6: Prepare = 预处理的纯函数(原样的输入 + 参考 → 命令的输入;操作记录只存它的结果);
+	// Sensitive = 敏感的输入(原样的值不落库、不进日志、不参与请求编号的比较;要有 Prepare)
+	Prepare   string   `yaml:"prepare,omitempty"`
+	Sensitive []string `yaml:"sensitive,omitempty"`
 	// Examples: 例子(之前 → 输入 → 结果 / 错误 + 之后)。纯函数的单元测试和经过服务器的验收都用它
 	Examples []AggExample `yaml:"examples,omitempty"`
 	// MigrateExamples: 聚合.yaml 的 迁移例子(旧的结构版本的状态 → 迁移之后;R7-3)

@@ -40,6 +40,7 @@ const (
 type cmdEnv struct {
 	ctx    context.Context
 	conn   *pgx.Conn
+	checks map[string][]string // 表的单列 CHECK(fitChecks;第一次用的时候读)
 	plan   *ir.Plan
 	api    *ir.API
 	cmd    *ir.Command
@@ -204,13 +205,40 @@ func (e *cmdEnv) poolFor(c command.Column) []any {
 		vals[i] = dbForm(c.Type, v)
 	}
 	if f == nil {
-		return vals
+		return e.fitChecks(c, vals)
 	}
 	var ok []any
 	for _, v := range vals {
 		if e.fieldValid(f, c, v) {
 			ok = append(ok, v)
 		}
+	}
+	return ok
+}
+
+// fitChecks: 请求不写的列的值池一个都通不过表的单列 CHECK 时(G6;例: 半径 BETWEEN 50 AND 1000 → 1 / 2 / 3 / 5 / 8 全被拒绝,
+// 这张表一行都插不进去),换成通过的常见正数。有通过的值时原样。
+func (e *cmdEnv) fitChecks(c command.Column, vals []any) []any {
+	if e.checks == nil {
+		ch, err := singleChecks(e.ctx, e.conn, e.t.Name)
+		if err != nil {
+			return vals
+		}
+		e.checks = ch
+	}
+	exprs := e.checks[c.Name]
+	if len(exprs) == 0 || c.Type == "jsonb" || c.Type == "json" || c.Type == "bool" {
+		return vals
+	}
+	ok, err := checkPass(e.ctx, e.conn, c.Name, c.Type, exprs, vals)
+	if err != nil || len(ok) > 0 { // 有通过的: 原样(被拒绝的行跳过,和以前一样;值池不变 = 随机数的用法不变)
+		return vals
+	}
+	if strings.HasPrefix(c.Type, "int") {
+		ok, err = checkPass(e.ctx, e.conn, c.Name, c.Type, exprs, []any{int64(4), int64(20), int64(50), int64(100), int64(200), int64(500), int64(1000)})
+	}
+	if err != nil || len(ok) == 0 {
+		return vals
 	}
 	return ok
 }

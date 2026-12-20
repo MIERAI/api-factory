@@ -24,6 +24,7 @@ import (
 	"apifactory/gen/factory/sales/v1/salesv1connect"
 	"apifactory/gen/factory/schedules/v1/schedulesv1connect"
 	"apifactory/gen/factory/shop/v1/shopv1connect"
+	"apifactory/gen/factory/spots/v1/spotsv1connect"
 	approvalshandler "apifactory/internal/handler/approvals"
 	buddieshandler "apifactory/internal/handler/buddies"
 	cataloghandler "apifactory/internal/handler/catalog"
@@ -39,6 +40,7 @@ import (
 	saleshandler "apifactory/internal/handler/sales"
 	scheduleshandler "apifactory/internal/handler/schedules"
 	shophandler "apifactory/internal/handler/shop"
+	spotshandler "apifactory/internal/handler/spots"
 	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/MIERAI/api-factory/runtime/consume"
 	"github.com/MIERAI/api-factory/runtime/message"
@@ -136,6 +138,10 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		path, h := shopv1connect.NewShopServiceHandler(shophandler.New(q, deps.Pager, deps.Shards), opts...)
 		out = append(out, server.Service{Path: path, Handler: h, Access: shophandler.Access})
+	}
+	{
+		path, h := spotsv1connect.NewSpotServiceHandler(spotshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
+		out = append(out, server.Service{Path: path, Handler: h, Access: spotshandler.Access})
 	}
 	// 聚合命令(R7): 纯函数和重放的测试入口(只在 FACTORY_TEST_FAULTS=1 时响应)+ 过期的请求编号 / 操作记录的清理
 	out = append(out, server.Service{Path: aggexec.TestPath, Handler: aggexec.TestHandler()},

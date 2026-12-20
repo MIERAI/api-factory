@@ -472,6 +472,7 @@ type Input struct {
 	Line        int
 	Group       []*Input // 类型 组列表: 一个组的字段(名字 = 列名;组里的字段都要指定)
 	Unique      []string // 组列表: 元素的唯一键(R5;重复 = 参数错误;每项 按它排序)
+	Sensitive   bool     // 敏感: 是(G6;只有聚合命令,要有 预处理: 原样的值不落库、不进日志)
 }
 
 type Output struct {
@@ -609,7 +610,10 @@ func loadAPI(path string) (*API, error) {
 		checkKeys(e, p.Val, "输入 "+p.Key, append(InputKeys(), constraints.Keys()...)...)
 		in := &Input{Name: p.Key, Type: str(p.Val, "类型"), Required: str(p.Val, "必填") == "是",
 			Desc: str(p.Val, "说明"), Filter: str(p.Val, "筛选"), Encoding: str(p.Val, "编码"), Line: p.Line, Constraints: map[string]string{},
-			Write: str(p.Val, "写入"), Key: str(p.Val, "键"), Lock: str(p.Val, "乐观锁")}
+			Write: str(p.Val, "写入"), Key: str(p.Val, "键"), Lock: str(p.Val, "乐观锁"), Sensitive: str(p.Val, "敏感") == "是"}
+		if f := str(p.Val, "敏感"); f != "" && f != "是" && f != "否" {
+			e.add(p.Line, "输入 %s: 敏感 只能是 是 / 否", p.Key)
+		}
 		for _, k := range constraints.Keys() {
 			if v := str(p.Val, k); v != "" {
 				in.Constraints[k] = v
@@ -895,7 +899,7 @@ func LookupKeys() []string { return []string{"表", "条件", "列", "找不到�
 
 // InputKeys: 输入可以写的键(约束的键另外由 factory/constraints 决定)。
 func InputKeys() []string {
-	return []string{"类型", "必填", "说明", "筛选", "组", "编码", "写入", "键", "乐观锁", "唯一"}
+	return []string{"类型", "必填", "说明", "筛选", "组", "编码", "写入", "键", "乐观锁", "唯一", "敏感"}
 }
 
 // EncodingYMD: 整数编码的日期(20260131 = 2026-01-31)。列(领域的 列: { 编码 })和输入(编码)都可以写。

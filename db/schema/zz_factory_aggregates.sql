@@ -9,6 +9,14 @@ CREATE TABLE IF NOT EXISTS "counters" (  -- 聚合 counters
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS "visits" (  -- 聚合 visits
+    "visitor_id" text PRIMARY KEY,
+    state      JSONB       NOT NULL,            -- 纯函数的状态(JSON)
+    version    BIGINT      NOT NULL,            -- 每次写回 + 1
+    schema     INTEGER     NOT NULL,            -- 状态的结构版本
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS factory_agg_requests (  -- 防重复提交(§3.3): (聚合, 键, 请求编号) → 存下来的响应
     aggregate    TEXT        NOT NULL,

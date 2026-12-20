@@ -55,7 +55,7 @@ func init() {
 		keys := []string{"聚合", "键", "不存在时", "函数", "视图"}
 		switch k.kind {
 		case "aggregate_command":
-			keys = append(keys, "参考", "发出")
+			keys = append(keys, "参考", "发出", "预处理")
 		case "aggregate_message":
 			keys = []string{"收到", "聚合", "键", "不存在时", "函数", "去重", "参考", "发出"}
 		}
@@ -64,6 +64,9 @@ func init() {
 			DesignKeys: keys,
 			Parse: func(d Design, p *spec.Pattern) {
 				a := &spec.Aggregate{Name: d.Str("聚合"), Func: d.Str("函数"), View: d.Str("视图"), Kind: strings.TrimPrefix(k.kind, "aggregate_")}
+				if k.kind == "aggregate_command" {
+					a.Prepare = d.Str("预处理")
+				}
 				prefix := "输入."
 				if a.Kind == "message" {
 					prefix = "消息."
@@ -155,6 +158,19 @@ func init() {
 						out = append(out, fmt.Sprintf("pattern %s: ref %s: reason %s is not declared", k.kind, r.Name, r.Missing))
 					}
 				}
+				if (a.Prepare == "") != (len(a.Sensitive) == 0) {
+					out = append(out, "pattern "+k.kind+": prepare and sensitive go together (G6)")
+				}
+				for _, n := range a.Sensitive {
+					if n == a.Key {
+						out = append(out, "pattern "+k.kind+": sensitive input "+n+" cannot be the aggregate key")
+					}
+					for _, r := range a.Refs {
+						if contains(r.Inputs, n) {
+							out = append(out, "pattern "+k.kind+": sensitive input "+n+" cannot be a ref key ("+r.Name+")")
+						}
+					}
+				}
 				if a.Kind == "message" && (a.Dedup == "" || s.Pattern.Command == nil || s.Pattern.Command.Receive == nil) {
 					out = append(out, "pattern "+k.kind+": receive and dedup are required")
 				}
@@ -199,6 +215,7 @@ func aggregateIR(s *spec.Spec, api *ir.API) error {
 		x.Examples = append(x.Examples, ex)
 	}
 	x.Emits, x.Dedup = a.Emits, a.Dedup
+	x.Prepare, x.Sensitive = a.Prepare, a.Sensitive
 	for _, m := range a.MigrateExamples {
 		x.MigrateExamples = append(x.MigrateExamples, ir.AggMigrateExample{Name: m.Name, From: m.From, Old: m.Old, New: m.New})
 	}

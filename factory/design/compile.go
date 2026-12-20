@@ -405,6 +405,11 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 	if a.Kind == "message" { // 消息处理器: 输入 = 收到的契约的字段(message.go)
 		c.handlerInputs(a, e)
 	}
+	for _, in := range a.Inputs {
+		if in.Sensitive { // G6: 别的种类的输入直接进 SQL / 写进表,没有「只存预处理之后的」这一步
+			e.add(in.Line, "输入 %s: 敏感 只用于聚合命令(要和 预处理 一起写)", in.Name)
+		}
+	}
 	table := a.Source
 	if table != "" {
 		if _, ok := c.cat[table]; !ok {

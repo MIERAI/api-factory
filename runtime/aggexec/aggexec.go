@@ -81,6 +81,12 @@ type Command[S, I, R any] struct {
 	// Emits: 设计稿的 发出(类型 → 契约)。纯函数返回的事件必须在这里,数据必须满足契约;和写回同一个事务进 outbox。
 	Emits  map[string]Emit
 	Outbox *outbox.Writer
+
+	// G6(敏感的输入): Prepare = 预处理(WithPrepare 设置)。请求的输入(原样)+ 参考 → 交给纯函数的输入;
+	// 操作记录、请求编号表、重放只用预处理之后的输入,原样的输入不落库、不进日志。
+	// Sensitive = 敏感的输入名: 不参与请求编号的比较(同一个编号只是敏感的值不同 = 同一个请求)。
+	Prepare   func(raw, refs json.RawMessage, env aggregate.Env) (json.RawMessage, error)
+	Sensitive []string
 }
 
 // Outcome: 执行成功的响应(和重复的请求拿到的一样)。Result / View 是 JSON(规则包的类型序列化之后)。
@@ -186,7 +192,7 @@ func (c *Command[S, I, R]) run(ctx context.Context, x Executor, requestID string
 		return nil, err
 	}
 	keyText := fmt.Sprint(key)
-	digest := inputDigest(c.API, in)
+	digest := inputDigest(c.API, c.digestable(input, in))
 	var out *Outcome
 	var fail error // 执行了、记下了请求编号的失败(业务拒绝、STATE_TOO_LARGE)或者重复的请求存下来的失败
 	for attempt := 1; ; attempt++ {
@@ -243,10 +249,6 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 	} else if s, err = a.decode(cur.state, cur.schema); err != nil {
 		return nil, nil, internal(c.API, "stored state cannot be read", err)
 	}
-	var i I
-	if err := strictUnmarshal(in, &i); err != nil {
-		return nil, nil, internal(c.API, "input does not match the rule's input type", err)
-	}
 	refs, missing, err := loadRefs(ctx, tx, c.Refs, in, env)
 	if err != nil {
 		return nil, nil, err
@@ -254,6 +256,17 @@ func (c *Command[S, I, R]) once(ctx context.Context, tx pgx.Tx, requestID string
 	if len(c.Refs) > 0 {
 		if err := txn.AfterWrite(ctx, a.Name+" (refs)"); err != nil { // 故障注入: 读参考之后
 			return nil, nil, err
+		}
+	}
+	if c.Prepare != nil && missing == nil { // G6: 预处理(原样的输入从这里起不再用: 操作记录存预处理之后的)
+		if in, err = c.Prepare(in, refs, env); err != nil {
+			return nil, nil, internal(c.API, "prepare failed", err)
+		}
+	}
+	var i I
+	if c.Prepare == nil || missing == nil { // 有预处理、参考找不到: 业务拒绝(纯函数不执行),原样的输入不解
+		if err := strictUnmarshal(in, &i); err != nil {
+			return nil, nil, internal(c.API, "input does not match the rule's input type", c.redact(err))
 		}
 	}
 	t0 := time.Now()
@@ -463,6 +476,32 @@ func inZone(t time.Time, loc *time.Location) time.Time {
 		return t.UTC()
 	}
 	return t.In(loc)
+}
+
+// digestable: 参与请求编号比较的输入(去掉敏感的输入;没有敏感的 = 原样的 JSON)。
+func (c *Command[S, I, R]) digestable(input map[string]any, in []byte) []byte {
+	if len(c.Sensitive) == 0 {
+		return in
+	}
+	rest := make(map[string]any, len(input))
+	for k, v := range input {
+		if !contains(c.Sensitive, k) {
+			rest[k] = v
+		}
+	}
+	b, err := json.Marshal(rest)
+	if err != nil {
+		return in
+	}
+	return b
+}
+
+// redact: 有敏感的输入时,解码的错误不带值(JSON 的错误消息里有数字的原样;日志里不能出现敏感的值)。
+func (c *Command[S, I, R]) redact(err error) error {
+	if len(c.Sensitive) == 0 || err == nil {
+		return err
+	}
+	return errors.New("input cannot be decoded (details omitted: the command has sensitive inputs)")
 }
 
 func inputDigest(api string, in []byte) string {

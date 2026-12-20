@@ -96,6 +96,8 @@ type ApplyRequest struct {
 	Refs   json.RawMessage `json:"refs,omitempty"` // 参考的值({名字: 值 | null};R7-2)
 	// RefView: 不执行纯函数,只算参考 RefView(另一种聚合)的视图: State / Schema = 那份聚合的状态 → ApplyResult.View
 	RefView string `json:"ref_view,omitempty"`
+	// Prepared: Input 已经是预处理之后的(重放: 操作记录里的);false + 命令有预处理 = Input 是原样的,先预处理(G6)
+	Prepared bool `json:"prepared,omitempty"`
 }
 
 // ApplyResult: 只有纯函数(和初始、迁移、视图)的结果,不碰数据库。
@@ -106,6 +108,8 @@ type ApplyResult struct {
 	View   json.RawMessage `json:"view,omitempty"`
 	Events json.RawMessage `json:"events,omitempty"`
 	Reject *RejectInfo     `json:"reject,omitempty"`
+	// Input: 预处理之后的输入(命令有预处理、执行了预处理时;= 操作记录里的 input)。G6
+	Input json.RawMessage `json:"input,omitempty"`
 	// Internal: 规则的错误(panic、状态解不开、没声明的原因码 …)
 	Internal string `json:"internal,omitempty"`
 }
@@ -173,17 +177,29 @@ func (c *Command[S, I, R]) Apply(r ApplyRequest) ApplyResult {
 			return out
 		}
 	}
+	missing := c.missingRef(r.Refs)
+	raw := r.Input
+	if c.Prepare != nil && !r.Prepared && missing == nil { // G6: 原样的输入 → 预处理
+		pi, err := c.Prepare(raw, r.Refs, env)
+		if err != nil {
+			out.Internal = "prepare: " + err.Error()
+			return out
+		}
+		raw, out.Input = pi, pi
+	}
 	var in I
-	if err := strictUnmarshal(r.Input, &in); err != nil {
-		out.Internal = "input: " + err.Error()
-		return out
+	if c.Prepare == nil || r.Prepared || missing == nil {
+		if err := strictUnmarshal(raw, &in); err != nil {
+			out.Internal = "input: " + c.redact(err).Error()
+			return out
+		}
 	}
 	var ns S
 	var res R
 	var events []aggregate.Event
 	var ferr error
 	var p any
-	if missing := c.missingRef(r.Refs); missing != nil {
+	if missing != nil {
 		ferr = missing
 	} else {
 		ns, res, events, ferr, p = call(c.fn(r.Refs), s, in, env)
