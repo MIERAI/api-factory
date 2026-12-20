@@ -257,6 +257,8 @@ type MessageRef struct {
 type Emit struct {
 	Type   string    `yaml:"type"`
 	Values []ColExpr `yaml:"values"` // Column = data 的字段
+	// G13: 仅当 操作名.已更新 / 操作名.新建(请求的组合命令的 发出): 那个操作真的改了 / 真的插入了才发
+	Only string `yaml:"only,omitempty"`
 }
 
 // Result: 消息处理器的一个结果(按顺序判定)。Name = 成功 / 业务原因码。
@@ -321,6 +323,9 @@ type CommandOp struct {
 	// R5: 每项(组合命令的操作): 对输入的列表的每个元素执行(连续的同一个 每项 的操作 = 一个循环);EachKey = 列表的 唯一(执行顺序)
 	Each    string   `yaml:"each,omitempty"`
 	EachKey []string `yaml:"each_key,omitempty"`
+	// G13(docs/design/g13-multi-row-writes.md): 更新多行 / 删除多行(Kind update_many / delete_many): Cond = 选哪些行
+	// (必须有「属于谁」的子句),Limit = 最多几行(超过 → 整个回滚,TOO_MANY_ROWS)
+	Limit int `yaml:"limit,omitempty"`
 }
 
 // ColExpr: 列 ← 表达式。
@@ -344,6 +349,7 @@ type OutputFrom struct {
 	Column  string `yaml:"column,omitempty"`
 	Created bool   `yaml:"created,omitempty"`
 	Updated bool   `yaml:"updated,omitempty"` // G5: 更新 是否真的更新了(找不到 / 条件不成立 + 跳过 = 否)
+	Count   bool   `yaml:"count,omitempty"`   // G13: 更新多行 / 删除多行 碰到了几行(整数)
 }
 
 // Binding: 请求字段 → 列。

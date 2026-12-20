@@ -30,6 +30,8 @@ package command
 //	列 为空 / 列 不为空          条件里的一项(这一行的列)
 //	操作名.已更新 / 操作名.新建    前面的更新真的更新了 / 幂等新建真的插入了(布尔;写进布尔的列,例: 审计记录)
 //	运营者                        运营的标识(认证器给的;只能用在 访问: 运营 的 API)
+//
+// G13(docs/design/g13-multi-row-writes.md): 操作名.行数 = 更新多行 / 删除多行 碰到了几行(int8;写进整数的列)。
 
 import (
 	"fmt"
@@ -67,7 +69,16 @@ const (
 const (
 	FlagUpdated = "已更新"
 	FlagCreated = "新建"
+	FlagCount   = "行数" // G13: 更新多行 / 删除多行 碰到了几行(int8)
 )
+
+// FlagType: 操作名.已更新 / 新建(bool)/ 行数(int8)的类型。
+func FlagType(flag string) string {
+	if flag == FlagCount {
+		return "int8"
+	}
+	return "bool"
+}
 
 // R4(消息处理器,docs/design/r4-events-messages.md §5)的写法:
 //
@@ -360,8 +371,8 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		if !isIdent(op) || !isIdent(col) {
 			return nil, fmt.Errorf("%q: 引用前面的操作写成 操作名.列", t)
 		}
-		if col == FlagUpdated || col == FlagCreated { // 操作名.已更新 / 操作名.新建(G5): 布尔
-			return &ir.CmdExpr{Op: "flag", Ref: op, Name: col, Type: "bool"}, nil
+		if col == FlagUpdated || col == FlagCreated || col == FlagCount { // 操作名.已更新 / 操作名.新建(G5): 布尔;操作名.行数(G13): 整数
+			return &ir.CmdExpr{Op: "flag", Ref: op, Name: col, Type: FlagType(col)}, nil
 		}
 		return &ir.CmdExpr{Op: "ref", Ref: op, Name: col}, nil
 	case isIdent(t):
@@ -597,7 +608,7 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 	case "env", "actor", "operator", "gen", "digest", "sign":
 		return "text", nil
 	case "flag":
-		return "bool", nil
+		return FlagType(x.Name), nil
 	case "now", "now_add":
 		return "timestamptz", nil
 	case "+", "-", "*":
@@ -702,8 +713,11 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 		if err := sc.Flag(x.Ref, x.Name); err != nil {
 			return "", err
 		}
-		x.Type = "bool"
-		return "bool", nil
+		x.Type = FlagType(x.Name)
+		if x.Type == "int8" && isInt(base) { // 行数 ≤ 上限(1000): 写进 int2 / int4 的列也不会溢出
+			x.Type = base
+		}
+		return x.Type, nil
 	case "null":
 		if want == "" {
 			return "", fmt.Errorf("空 只能作为值(写进列)")

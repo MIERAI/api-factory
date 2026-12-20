@@ -163,10 +163,11 @@ func checkCommand(kind string, s *spec.Spec) []string {
 // ---------------------------------------------------------------------------
 
 // OpKinds: 操作的写法 → 内部名。
-var OpKinds = map[string]string{"新建": "insert", "幂等新建": "insert_idempotent", "更新": "update", "删除": "delete"}
+var OpKinds = map[string]string{"新建": "insert", "幂等新建": "insert_idempotent", "更新": "update", "删除": "delete",
+	"更新多行": "update_many", "删除多行": "delete_many"} // G13: 按条件改 / 删多行(docs/design/g13-multi-row-writes.md)
 
 // OpKeys: 一个操作可以写的键(除了种类本身)。
-var OpKeys = []string{"键", "值", "设置", "条件", "不满足", "乐观锁", "找不到时", "仅当", "每项"}
+var OpKeys = []string{"键", "值", "设置", "条件", "不满足", "乐观锁", "找不到时", "仅当", "每项", "上限"}
 
 // SkipWord: 不满足: 跳过(R4: 条件不成立不是错误,这个操作不做)。UpdatedWord: 仅当 操作名.已更新(前面的更新真的更新了)。
 const (
@@ -176,6 +177,12 @@ const (
 
 // CreatedWord: 输出 来自 操作名.新建 = 幂等新建是否真的插入了。
 const CreatedWord = "新建"
+
+// CountWord: 输出 / 值 操作名.行数 = 更新多行 / 删除多行 碰到了几行(G13)。
+const CountWord = "行数"
+
+// ManyLimitMax: 更新多行 / 删除多行 的 上限 的最大值(= 运行库 txn.MaxLimit)。
+const ManyLimitMax = 1000
 
 func init() {
 	Register(&Exit{
@@ -274,7 +281,7 @@ func parseOps(d Design, p *spec.Pattern) {
 			k, v := body.Content[i].Value, body.Content[i+1]
 			if kind, ok := OpKinds[k]; ok {
 				if op.Kind != "" {
-					d.Err("操作 %s: 新建 / 幂等新建 / 更新 / 删除 只能写一个", name)
+					d.Err("操作 %s: 新建 / 幂等新建 / 更新 / 删除 / 更新多行 / 删除多行 只能写一个", name)
 				}
 				op.Kind, op.Table = kind, strings.TrimSpace(v.Value)
 				continue
@@ -312,6 +319,13 @@ func parseOps(d Design, p *spec.Pattern) {
 					continue
 				}
 				op.NotFound = v.Value
+			case "上限": // G13: 更新多行 / 删除多行 最多几行
+				n, err := strconv.Atoi(strings.TrimSpace(v.Value))
+				if err != nil || n < 1 || n > ManyLimitMax {
+					d.Err("操作 %s: 上限 写 1~%d 的整数(最多改几行;超过 = 整个请求回滚,TOO_MANY_ROWS)", name, ManyLimitMax)
+					continue
+				}
+				op.Limit = n
 			case "每项":
 				list, ok := strings.CutPrefix(strings.TrimSpace(v.Value), "输入.")
 				if !ok || list == "" {
@@ -323,7 +337,7 @@ func parseOps(d Design, p *spec.Pattern) {
 			}
 		}
 		if op.Kind == "" {
-			d.Err("操作 %s: 要写 新建 / 幂等新建 / 更新 / 删除 中的一个(值 = 表)", name)
+			d.Err("操作 %s: 要写 新建 / 幂等新建 / 更新 / 删除 / 更新多行 / 删除多行 中的一个(值 = 表)", name)
 		}
 		p.Command.Ops = append(p.Command.Ops, op)
 	}
@@ -360,7 +374,7 @@ func IsReasonCode(c *spec.Command, s string) bool {
 		return false
 	}
 	for _, op := range c.Ops {
-		if op.Unmet == s {
+		if op.Unmet == s || (s == "TOO_MANY_ROWS" && (op.Kind == "update_many" || op.Kind == "delete_many")) {
 			return true
 		}
 	}
@@ -418,10 +432,34 @@ func checkComposite(s *spec.Spec) []string {
 			if len(op.Conflict) > 0 {
 				add("%s: conflict is for insert_idempotent", op.Name)
 			}
+		case "update_many", "delete_many": // G13
+			if len(op.Key) > 0 || op.Lock != nil || len(op.Conflict) > 0 || op.NotFound != "" || op.NotFoundSkip || op.Unmet != "" || op.Skip {
+				add("%s: key / lock / conflict / not_found / unmet are not for %s (cond picks the rows)", op.Name, op.Kind)
+			}
+			if op.Cond == "" {
+				add("%s: cond is required for %s (which rows; it must name the owner)", op.Name, op.Kind)
+			}
+			if op.Limit < 1 || op.Limit > ManyLimitMax {
+				add("%s: limit %d (1..%d) is required for %s", op.Name, op.Limit, ManyLimitMax, op.Kind)
+			}
+			if op.Kind == "update_many" && len(op.Values) == 0 {
+				add("%s: values are required (what does the update change?)", op.Name)
+			}
+			if op.Kind == "delete_many" && len(op.Values) > 0 {
+				add("%s: values are for update_many", op.Name)
+			}
+			if op.Each != "" {
+				add("%s: each is not for %s", op.Name, op.Kind)
+			}
 		default:
-			add("%s: kind %q (insert / insert_idempotent / update / delete)", op.Name, op.Kind)
+			add("%s: kind %q (insert / insert_idempotent / update / delete / update_many / delete_many)", op.Name, op.Kind)
 		}
-		if (op.Cond != "") != (op.Unmet != "" || op.Skip) {
+		if op.Limit != 0 && op.Kind != "update_many" && op.Kind != "delete_many" {
+			add("%s: limit is for update_many / delete_many", op.Name)
+		}
+		if op.Kind == "update_many" || op.Kind == "delete_many" {
+			// 条件选行,不需要原因码
+		} else if (op.Cond != "") != (op.Unmet != "" || op.Skip) {
 			add("%s: cond and unmet (or skip) go together (a condition needs the business reason code of its failure)", op.Name)
 		}
 		if op.Skip && op.Unmet != "" {
@@ -448,8 +486,8 @@ func checkComposite(s *spec.Spec) []string {
 			add("output %s: gen %q does not exist", o.Field, o.Gen)
 		case o.Gen == "" && !names[o.Op]:
 			add("output %s: op %q does not exist", o.Field, o.Op)
-		case o.Created && o.Updated:
-			add("output %s: created and updated are exclusive", o.Field)
+		case o.Created && o.Updated, o.Count && (o.Created || o.Updated):
+			add("output %s: created / updated / count are exclusive", o.Field)
 		}
 	}
 	for _, cs := range s.Acceptance.Cases {

@@ -493,6 +493,9 @@ type Contract struct {
 type CommandEmit struct {
 	Type   string    `json:"type"`
 	Values []EmitVal `json:"values"`
+	// G13: 仅当(请求的组合命令的 发出): 操作 Only 真的改了(OnlyFlag 已更新)/ 真的插入了(新建)才发
+	Only     string `json:"only,omitempty"`
+	OnlyFlag string `json:"only_flag,omitempty"`
 }
 
 // EmitVal: data 的一个字段 ← 表达式(List = 原样传一个列表字段: Expr 是 input / 那个列表)。
@@ -518,9 +521,13 @@ func (c *Command) Unmets() []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, op := range c.Ops {
-		if op.Unmet != "" && !seen[op.Unmet] {
-			seen[op.Unmet] = true
-			out = append(out, op.Unmet)
+		u := op.Unmet
+		if op.Many() { // G13: 超过上限(运行库 txn.TooManyRows)
+			u = "TOO_MANY_ROWS"
+		}
+		if u != "" && !seen[u] {
+			seen[u] = true
+			out = append(out, u)
 		}
 	}
 	return out
@@ -560,7 +567,15 @@ type CommandOp struct {
 	EachKey []string `json:"each_key,omitempty"`
 	// WriteTo: 写的对象不是 Table 本身(分桶的视图,docs/design/hotspots.md)。模型 / 验收按 Table,生成的代码 / perf 写 WriteTo
 	WriteTo string `json:"write_to,omitempty"`
+	// G13: update_many / delete_many: Cond = 选哪些行,Limit = 最多几行,Order = 主键(锁的顺序);
+	// Count = 后面要用 碰到了几行(输出 / 值 操作名.行数;已更新 = 行数 > 0)
+	Limit int      `json:"limit,omitempty"`
+	Order []string `json:"order,omitempty"`
+	Count bool     `json:"count,omitempty"`
 }
+
+// Many: 按条件改 / 删多行的操作(G13)。
+func (op CommandOp) Many() bool { return op.Kind == "update_many" || op.Kind == "delete_many" }
 
 // Target: 生成的代码实际写的表(分桶的视图或者表本身)。
 func (op CommandOp) Target() string {
@@ -670,6 +685,7 @@ type CommandOut struct {
 	NotNull bool   `json:"not_null,omitempty"`
 	Created bool   `json:"created,omitempty"`
 	Updated bool   `json:"updated,omitempty"` // G5: 更新 是否真的更新了(布尔)
+	Count   bool   `json:"count,omitempty"`   // G13: 更新多行 / 删除多行 碰到了几行(int8)
 }
 
 // CommandCol: 请求字段 → 列(Type = 列的 SQL 类型)。

@@ -34,7 +34,18 @@ const (
 	Insert Kind = iota + 1 // INSERT … RETURNING
 	Update                 // UPDATE … WHERE 主键 [AND 版本] RETURNING
 	Delete                 // DELETE … WHERE 主键 [AND 版本] RETURNING
+	// G13(api-factory docs/design/g13-multi-row-writes.md): 按条件改 / 删多行。
+	//   UPDATE / DELETE … WHERE (主键) IN (SELECT 主键 … WHERE 条件 ORDER BY 主键 LIMIT 上限 + 1 FOR UPDATE)
+	// 行锁按主键的顺序拿(同样的多行写不会互相死锁);碰到的行数 > 上限 → Unmet(TooManyRows),整个事务回滚
+	UpdateMany
+	DeleteMany
 )
+
+// TooManyRows: 按条件改多行碰到的行数超过 Limit 时的业务原因码(Error.Code;生成的代码 → FAILED_PRECONDITION)。
+const TooManyRows = "TOO_MANY_ROWS"
+
+// MaxLimit: 按条件改多行的上限的最大值(设计稿的 上限 也是这个范围)。
+const MaxLimit = 1000
 
 func (k Kind) String() string {
 	switch k {
@@ -44,6 +55,10 @@ func (k Kind) String() string {
 		return "update"
 	case Delete:
 		return "delete"
+	case UpdateMany:
+		return "update_many"
+	case DeleteMany:
+		return "delete_many"
 	}
 	return "kind(" + strconv.Itoa(int(k)) + ")"
 }
@@ -84,6 +99,11 @@ type Op struct {
 	// 值 = Values 里同名的列)扫进 Into,不报错、不写。Created: 是否真的插入了(nil = 不需要)
 	Conflict []string
 	Created  *bool
+	// G13: 按条件改多行(UpdateMany / DeleteMany)。Cond = 选哪些行(必须有);Order = 主键的列(锁的顺序);
+	// Limit = 最多几行(超过 → Unmet + TooManyRows,不改任何行);Count = 碰到了几行(nil = 不需要)。Key / Version / Conflict 不用
+	Order []string
+	Limit int
+	Count *int64
 	// R4(api-factory docs/design/r4-events-messages.md §5)的 每项(对列表逐项执行)、仅当(由前一个幂等新建的
 	// Created / 前一个更新是否真的更新了 控制)、条件不成立 = 跳过(Unmet 时 Into 是现在的行)由生成的代码在 InTx 里
 	// 用 RunIn / Savepoint 组合,Op 的语义不变
@@ -358,6 +378,9 @@ func exec(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 	if err := rows.Err(); err != nil {
 		return classify(i, op, err)
 	}
+	if op.Kind == UpdateMany || op.Kind == DeleteMany { // G13: 碰到几行都可以(0 也是);超过上限 = 整个回滚
+		return manyDone(i, op, n)
+	}
 	switch {
 	case n == 1:
 		if op.Created != nil {
@@ -525,26 +548,8 @@ func Build(op Op) (string, []any, error) {
 			return "", nil, fmt.Errorf("txn: update %s: Conflict is for insert", op.Table)
 		}
 		b.WriteString("UPDATE " + table + " SET ")
-		for i, c := range op.Values {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			name := pgx.Identifier{c.Name}.Sanitize()
-			switch {
-			case c.Incr != 0:
-				fmt.Fprintf(&b, "%s = %s + %d", name, name, c.Incr)
-			case c.Expr != nil:
-				if isCond(c.Expr) {
-					return "", nil, fmt.Errorf("txn: update %s: column %s: a condition is not a value", op.Table, c.Name)
-				}
-				b.WriteString(name + " = ")
-				if err := sqlExpr(&b, c.Expr, &args); err != nil {
-					return "", nil, err
-				}
-			default:
-				args = append(args, arg(c.Value))
-				fmt.Fprintf(&b, "%s = $%d", name, len(args))
-			}
+		if err := setList(&b, &args, op); err != nil {
+			return "", nil, err
 		}
 		args = append(args, where(&b, op.Key, op.Version, len(args))...)
 		if op.Cond != nil { // 条件更新: WHERE 主键 [AND 版本] AND (条件)
@@ -568,6 +573,10 @@ func Build(op Op) (string, []any, error) {
 		}
 		b.WriteString("DELETE FROM " + table)
 		args = append(args, where(&b, op.Key, op.Version, 0)...)
+	case UpdateMany, DeleteMany:
+		if err := buildMany(&b, &args, op, table); err != nil {
+			return "", nil, err
+		}
 	default:
 		return "", nil, fmt.Errorf("txn: unknown op kind %d", op.Kind)
 	}
@@ -581,6 +590,32 @@ func Build(op Op) (string, []any, error) {
 	}
 	b.WriteString(" RETURNING " + strings.Join(names, ", "))
 	return b.String(), args, nil
+}
+
+// setList: UPDATE 的 SET 的列表。
+func setList(b *strings.Builder, args *[]any, op Op) error {
+	for i, c := range op.Values {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		name := pgx.Identifier{c.Name}.Sanitize()
+		switch {
+		case c.Incr != 0:
+			fmt.Fprintf(b, "%s = %s + %d", name, name, c.Incr)
+		case c.Expr != nil:
+			if isCond(c.Expr) {
+				return fmt.Errorf("txn: update %s: column %s: a condition is not a value", op.Table, c.Name)
+			}
+			b.WriteString(name + " = ")
+			if err := sqlExpr(b, c.Expr, args); err != nil {
+				return err
+			}
+		default:
+			*args = append(*args, arg(c.Value))
+			fmt.Fprintf(b, "%s = $%d", name, len(*args))
+		}
+	}
+	return nil
 }
 
 // where: " WHERE k1 = $n AND k2 = $n+1 [AND version = $m]"。n 从 offset+1 开始。

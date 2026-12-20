@@ -5,6 +5,7 @@ package compiler
 
 import (
 	"fmt"
+	"strings"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -164,6 +165,22 @@ func messagingIR(s *spec.Spec, api *ir.API, cat *catalog, md protoreflect.Method
 				return nil, fmt.Errorf("emit %s: no contract", e.Type)
 			}
 			em := ir.CommandEmit{Type: e.Type}
+			if e.Only != "" { // G13: 仅当 —— 那个操作要记下 已更新 / 新建
+				ref, flag, _ := strings.Cut(e.Only, ".")
+				j, ok := opIdx[ref]
+				if !ok || api.Command.Op != "command" {
+					return nil, fmt.Errorf("emit %s: only %s: not an op of a request's composite command", e.Type, e.Only)
+				}
+				em.Only, em.OnlyFlag = ref, flag
+				switch flag {
+				case "新建":
+					cmd.Ops[j].Created = true
+				case "已更新":
+					cmd.Ops[j].Updated = true
+				default:
+					return nil, fmt.Errorf("emit %s: only flag %q", e.Type, flag)
+				}
+			}
 			for _, v := range e.Values {
 				var cf *spec.ContractField
 				for i := range ct.Fields {

@@ -165,6 +165,14 @@ func (cg *cmdGen) emits(list []ir.CommandEmit, indent string) (string, error) {
 	g.use("fmt", "")
 	var b strings.Builder
 	var msgs []string
+	only := false // G13: 发出 的 仅当 —— 消息一条条加进列表,仅当 不成立的不加
+	for _, em := range list {
+		only = only || em.Only != ""
+	}
+	if only {
+		g.use(runtimeModule+"/outbox", "")
+		fmt.Fprintf(&b, "%svar msgs []outbox.Message\n", indent)
+	}
 	for i, em := range list {
 		ct, err := cg.contract(em.Type)
 		if err != nil {
@@ -186,8 +194,34 @@ func (cg *cmdGen) emits(list []ir.CommandEmit, indent string) (string, error) {
 		if ct.Kind == "command" {
 			kind = "message.Command"
 		}
-		fmt.Fprintf(&b, "%sd%d := &%s{ // %s v%d 的 data\n%s\n%s}\n", indent, i+1, g.pbType(&ct.Message), em.Type, ct.Version, strings.Join(fields, "\n"), indent)
-		msgs = append(msgs, fmt.Sprintf("emitMsg(%s, %q, %d, fmt.Sprint(d%d.Get%s()), d%d)", kind, em.Type, ct.Version, i+1, goCamelCase(ct.Subject), i+1))
+		msg := fmt.Sprintf("emitMsg(%s, %q, %d, fmt.Sprint(d%d.Get%s()), d%d)", kind, em.Type, ct.Version, i+1, goCamelCase(ct.Subject), i+1)
+		if !only {
+			fmt.Fprintf(&b, "%sd%d := &%s{ // %s v%d 的 data\n%s\n%s}\n", indent, i+1, g.pbType(&ct.Message), em.Type, ct.Version, strings.Join(fields, "\n"), indent)
+			msgs = append(msgs, msg)
+			continue
+		}
+		ind := indent
+		if em.Only != "" {
+			n, ok := cg.idx[em.Only]
+			if !ok {
+				return "", fmt.Errorf("emit %s: only %s is not an op", em.Type, em.Only)
+			}
+			flag := "updated"
+			if em.OnlyFlag == "新建" {
+				flag = "created"
+			}
+			fmt.Fprintf(&b, "%sif %s%d { // 仅当 %s.%s\n", indent, flag, n, em.Only, em.OnlyFlag)
+			ind += "\t"
+		}
+		fmt.Fprintf(&b, "%sd%d := &%s{ // %s v%d 的 data\n%s\n%s}\n", ind, i+1, g.pbType(&ct.Message), em.Type, ct.Version, strings.Join(fields, "\n"), ind)
+		fmt.Fprintf(&b, "%smsgs = append(msgs, %s)\n", ind, msg)
+		if em.Only != "" {
+			fmt.Fprintf(&b, "%s}\n", indent)
+		}
+	}
+	if only {
+		fmt.Fprintf(&b, "%sreturn %sh.emit(ctx, tx, msgs...)\n", indent, cg.ret)
+		return b.String(), nil
 	}
 	fmt.Fprintf(&b, "%sreturn %sh.emit(ctx, tx,\n%s,\n%s)\n", indent, cg.ret, strings.Join(msgs, ",\n"), indent)
 	return b.String(), nil

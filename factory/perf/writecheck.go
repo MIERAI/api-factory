@@ -35,6 +35,7 @@ func checkWrites(ctx context.Context, conn *pgx.Conn, plan *ir.Plan, tables map[
 			continue
 		}
 		out = append(out, fkIndexes(ctx, conn, api, tables, written)...)
+		out = append(out, ownerIndexes(ctx, conn, api)...)
 		o := opt // 并发的检查: 声明的键分布(负载.键分布;同时抢: 是 的默认 hot:1;docs/design/hotspots.md §6)
 		if l := api.Load; l != nil && l.Skew != "" && l.Skew != "uniform" {
 			pick, err := ParseSkew(l.Skew)
@@ -248,6 +249,39 @@ func fkIndexes(ctx context.Context, conn *pgx.Conn, api *ir.API, tables map[stri
 				out = append(out, r)
 			}
 		}
+	}
+	return out
+}
+
+// ownerIndexes: 按条件改 / 删多行(G13)的「属于谁」的列要是某个索引的第一列(否则每次请求扫整张表、锁更多的行)。
+// 设计编译器按 db/schema 的文字检查过一次;这里看真的数据库(迁移里删掉 / 改了索引、部分索引也会被发现)。
+func ownerIndexes(ctx context.Context, conn *pgx.Conn, api *ir.API) []Report {
+	var out []Report
+	for _, op := range api.Command.Ops {
+		if !op.Many() {
+			continue
+		}
+		owners := command.OwnerClauses(op.Cond)
+		var cols []string
+		ok := false
+		for _, o := range owners {
+			cols = append(cols, o.Column)
+			hit, err := leadingIndex(ctx, conn, op.Table, []string{o.Column})
+			if err != nil {
+				return append(out, Report{API: api.ID, Variant: "多行 " + op.Name, Fail: []string{err.Error()}})
+			}
+			ok = ok || hit
+		}
+		r := Report{API: api.ID, Variant: fmt.Sprintf("多行 %s 的「属于谁」%s(%s)", op.Name, op.Table, strings.Join(cols, " / "))}
+		switch {
+		case len(owners) == 0:
+			r.Fail = append(r.Fail, "条件里没有「属于谁」的子句(列 = 登录者 / 输入.x)")
+		case !ok:
+			r.Fail = append(r.Fail, fmt.Sprintf("%s 没有第一列是 %s 的索引: 每次请求要扫整张表。建索引 CREATE INDEX … ON %s (%s, …)", op.Table, cols[0], op.Table, cols[0]))
+		default:
+			r.Plan = "「属于谁」的列有索引"
+		}
+		out = append(out, r)
 	}
 	return out
 }

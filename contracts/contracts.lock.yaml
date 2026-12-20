@@ -161,3 +161,10 @@ review.request.v1:
         - name: weight
           type: 整数32
           required: true
+site_user.closed.v1:
+    - name: user_id
+      type: 文本
+      required: true
+    - name: closed_at
+      type: 时间
+      required: true
