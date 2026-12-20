@@ -15,6 +15,9 @@ service BuddyService {
   // 登录者把一个会员加为好友(双向),返回成为好友的时间和这次是不是新加的
   rpc AddBuddy(AddBuddyRequest) returns (AddBuddyResponse);
 
+  // 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+  rpc GreetBuddy(GreetBuddyRequest) returns (GreetBuddyResponse);
+
   // 登录者删掉一个好友(双向)
   rpc RemoveBuddy(RemoveBuddyRequest) returns (RemoveBuddyResponse);
 }
@@ -31,6 +34,22 @@ message AddBuddyResponse {
   google.protobuf.Timestamp since = 1;
   // 这次是不是新加的(已经是好友 = 否)
   bool added = 2;
+}
+
+// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+message GreetBuddyRequest {
+  // 招呼的编号(客户端生成;重发用同一个)
+  string greeting_id = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+  // 对方
+  string buddy_id = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+}
+
+// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+message GreetBuddyResponse {
+  // 第一次给这个人打招呼的时间
+  google.protobuf.Timestamp first_at = 1;
+  // 这次是不是第一次给这个人打招呼
+  bool first = 2;
 }
 
 // 登录者删掉一个好友(双向)

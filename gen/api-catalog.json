@@ -66,6 +66,48 @@
     ]
   },
   {
+    "id": "buddies.greet-buddy",
+    "method": "GreetBuddy",
+    "summary": "登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次",
+    "path": "/factory.buddies.v1.BuddyService/GreetBuddy",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "第一次给 m-2 打招呼 → 记下招呼和第一次的时间",
+        "request": {
+          "buddy_id": "m-2",
+          "greeting_id": "g-2"
+        },
+        "response": {
+          "first": true,
+          "first_at": "2026-12-20T01:00:00Z"
+        }
+      },
+      {
+        "name": "以前给 m-4 打过招呼、新的招呼 → 只记下招呼,first = false(并发检查的那种情况——招呼新建、首次没有新建)",
+        "request": {
+          "buddy_id": "m-4",
+          "greeting_id": "g-4"
+        },
+        "response": {
+          "first": false,
+          "first_at": "2026-12-10T00:00:00Z"
+        }
+      },
+      {
+        "name": "同一个招呼重发 → 成功,什么都不改",
+        "request": {
+          "buddy_id": "m-4",
+          "greeting_id": "g-old"
+        },
+        "response": {
+          "first": false,
+          "first_at": "2026-12-10T00:00:00Z"
+        }
+      }
+    ]
+  },
+  {
     "id": "buddies.remove-buddy",
     "method": "RemoveBuddy",
     "summary": "登录者删掉一个好友(双向)",

@@ -26,6 +26,7 @@ type Handler struct {
 // Access: 每个接口的访问级别(设计稿的 访问)。运行库在路由之前按它认证、检查;不在这里的接口 = 拒绝。
 var Access = map[string]actor.Level{
 	buddiesv1connect.BuddyServiceAddBuddyProcedure:    actor.SignedIn,
+	buddiesv1connect.BuddyServiceGreetBuddyProcedure:  actor.SignedIn,
 	buddiesv1connect.BuddyServiceRemoveBuddyProcedure: actor.SignedIn,
 }
 

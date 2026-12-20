@@ -21,3 +21,19 @@ CREATE TABLE IF NOT EXISTS buddy_counts (
     member_id   TEXT        NOT NULL PRIMARY KEY CHECK (length(member_id) BETWEEN 1 AND 64),
     n           INTEGER     NOT NULL DEFAULT 0 CHECK (n >= 0 AND n <= 500)        -- 上限 500(AddBuddy 的条件;数据库兜底)
 );
+
+-- 打招呼(GreetBuddy;验收样例: 第一个幂等新建是招呼、新建 的输出来自「谁给谁打过招呼」)。招呼按编号去重
+CREATE TABLE IF NOT EXISTS buddy_greetings (
+    greeting_id TEXT        NOT NULL PRIMARY KEY CHECK (length(greeting_id) BETWEEN 1 AND 64),
+    member_id   TEXT        NOT NULL CHECK (length(member_id) BETWEEN 1 AND 64),
+    buddy_id    TEXT        NOT NULL CHECK (length(buddy_id) BETWEEN 1 AND 64),
+    sent_at     TIMESTAMPTZ NOT NULL
+);
+
+-- 谁给谁打过招呼(第一次的时间)
+CREATE TABLE IF NOT EXISTS buddy_greet_pairs (
+    member_id   TEXT        NOT NULL CHECK (length(member_id) BETWEEN 1 AND 64),
+    buddy_id    TEXT        NOT NULL CHECK (length(buddy_id) BETWEEN 1 AND 64),
+    first_at    TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (member_id, buddy_id)
+);
