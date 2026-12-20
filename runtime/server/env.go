@@ -51,6 +51,7 @@ var Env = []EnvVar{
 	{tracing.DisabledEnv, "", EnvOptional, "`true`: tracing off whatever else is set"},
 	{tracing.ExporterEnv, "otlp", EnvOptional, "`none`: tracing off; only `otlp` otherwise"},
 	{actor.HeaderEnv, "", EnvOptional, "name of the request header that carries the signed-in user (访问: 登录者 APIs, values from 登录者), written by the gateway in front, when main registers no authenticator (server.WithAuthenticator). Set it only when the gateway always sets or strips that header"},
+	{EnvironmentEnv, "", EnvOptional, "`production` / `staging` / `development` / `test` (anything else: the server does not start). With `production` the server does not start while any test switch below is on (FACTORY_TEST_ACTOR / _CLOCK / _FAULTS / _SEED / _RELAY_CRASH); the error lists them. Set it in production"},
 	{"INSTANCE_ID", "", EnvTest, "echoed by /healthz (tests: which process answered)"},
 	{clock.TestClockEnv, "", EnvTest, "`1`: the request header X-Factory-Now sets now(); state machine timeouts are driven by the test entry"},
 	{txn.TestFaultsEnv, "", EnvTest, "`1`: fault injection headers and the in-process message test entry are honoured"},
