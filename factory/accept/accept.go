@@ -371,10 +371,18 @@ func runStep(url string, reqBody map[string]any, expect spec.Expect, out *ir.Mes
 		gotCode := "OK"
 		if resp.StatusCode != http.StatusOK {
 			var e struct {
-				Code string `json:"code"`
+				Code    string `json:"code"`
+				Details []struct {
+					Type string `json:"type"`
+				} `json:"details"`
 			}
 			_ = json.Unmarshal(raw, &e)
 			gotCode = strings.ToUpper(e.Code)
+			for _, d := range e.Details { // 带业务原因码(ErrorInfo)的拒绝 = 业务的判断(G7: 码不通过 = 参数错误),不是校验
+				if d.Type == "google.rpc.ErrorInfo" && gotCode == not {
+					return true, "not " + not + " by validation (" + gotCode + " with a business reason)", nil
+				}
+			}
 		}
 		if gotCode == not {
 			return false, fmt.Sprintf("want not %s, got %s: %s", not, gotCode, truncate(raw, 200)), nil

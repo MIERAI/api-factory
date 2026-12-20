@@ -67,7 +67,7 @@ func writeSpecs(api *ir.API) ([]writeSpec, error) {
 		}
 		for _, op := range ops {
 			switch op.Kind {
-			case "insert", "insert_idempotent", "update", "delete", "update_many", "delete_many":
+			case "insert", "insert_idempotent", "update", "delete", "update_many", "delete_many", "check", "upsert":
 			default:
 				return nil, fmt.Errorf("写入的检查不认识操作 %s 的种类 %q(factory/perf/write.go)", op.Name, op.Kind)
 			}
@@ -121,6 +121,9 @@ func bindInputs(ops []ir.CommandOp) map[string]binding {
 		if x != nil && (x.Op == "input" || x.Op == "item") {
 			return x.Op + ":" + x.Name
 		}
+		if x != nil && x.Op == "verified" { // 验证.名字(G7): 和输入一样从行里取
+			return "input:" + command.VerifyInputPrefix + x.Name
+		}
 		if x != nil && x.Op == "actor" { // 登录者: 和输入一样从行里取(按键找到的是这个登录者自己的行)
 			return "input:" + command.ActorInput
 		}
@@ -143,7 +146,7 @@ func bindInputs(ops []ir.CommandOp) map[string]binding {
 		}
 	}
 	for _, op := range ops {
-		if op.Kind == "update" || op.Kind == "delete" || op.Many() { // G13: 多行的条件 列 = 登录者 / 输入 → 那一列的值(有行的人)
+		if op.Kind == "update" || op.Kind == "delete" || op.Kind == "check" || op.Many() { // G13 / G7 检查: 多行的条件 列 = 登录者 / 输入 → 那一列的值(有行的人)
 			for _, k := range op.Key {
 				if n := name(k.Expr); n != "" {
 					if _, ok := out[n]; !ok {
@@ -174,7 +177,7 @@ func bindInputs(ops []ir.CommandOp) map[string]binding {
 		}
 	}
 	for _, op := range ops {
-		if op.Kind == "insert" || op.Kind == "insert_idempotent" {
+		if op.Kind == "insert" || op.Kind == "insert_idempotent" || op.Kind == "upsert" {
 			for _, v := range op.Values {
 				if n := name(v.Expr); n != "" {
 					if _, ok := out[n]; !ok {
@@ -723,6 +726,11 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 			return v, nil
 		}
 		return constOf(x.Type), nil
+	case "verified": // 验证.名字(G7): 核对过的码的字段(按 bindInputs 从行里取)
+		if v, ok := r.env.inputs[command.VerifyInputPrefix+x.Name]; ok {
+			return v, nil
+		}
+		return constOf(x.Type), nil
 	case "item":
 		if v, ok := r.item[x.Name]; ok {
 			return v, nil
@@ -894,7 +902,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "gen", "digest", "sign", "now_add":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "gen", "digest", "sign", "now_add", "verified":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}
@@ -903,7 +911,7 @@ func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 }
 
 var opKinds = map[string]txn.Kind{"insert": txn.Insert, "insert_idempotent": txn.Insert, "update": txn.Update, "delete": txn.Delete,
-	"update_many": txn.UpdateMany, "delete_many": txn.DeleteMany}
+	"update_many": txn.UpdateMany, "delete_many": txn.DeleteMany, "check": txn.CheckRow, "upsert": txn.Upsert}
 
 func (r *runner) op(op ir.CommandOp) (txn.Op, error) {
 	o := txn.Op{Kind: opKinds[op.Kind], Table: op.Target(), Conflict: op.Conflict, NotFound: op.NotFound}

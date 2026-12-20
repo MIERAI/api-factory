@@ -199,6 +199,8 @@ type Command struct {
 	Outputs []CommandOut `json:"outputs,omitempty"`
 	// G2(docs/design/g2-random-digest.md): 生成 = 请求开始时生成的随机码(操作的值 / 输出用 生成.名字)
 	Gens []Gen `json:"gens,omitempty"`
+	// G7(docs/design/g7-code-verify.md): 验证(事务之前;值 验证.名字)
+	Verify *Verify `json:"verify,omitempty"`
 	// R4: 发出(组合命令)/ 收到、每项、结果(消息处理器,Op = message)/ 用到的契约(docs/design/r4-events-messages.md)
 	Emits     []CommandEmit   `json:"emits,omitempty"`
 	Receive   *Contract       `json:"receive,omitempty"`
@@ -533,6 +535,32 @@ func (c *Command) Unmets() []string {
 			out = append(out, u)
 		}
 	}
+	for r := range c.ReasonStatuses() { // G7: 找不到时 / 验证 的原因码也走 ErrorInfo
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ReasonStatuses: 设计稿里写了错误码的原因码 → 错误码(G7: 不满足 / 找不到时 / 验证 的 { 原因, 错误 })。
+func (c *Command) ReasonStatuses() map[string]string {
+	out := map[string]string{}
+	for _, op := range c.Ops {
+		if op.UnmetStatus != "" {
+			out[op.Unmet] = op.UnmetStatus
+		}
+		if op.NotFoundCode != "" {
+			out[op.NotFoundCode] = op.NotFoundStatus
+		}
+	}
+	if v := c.Verify; v != nil {
+		out[v.Invalid.Reason] = v.Invalid.Status
+		if v.Replay != nil {
+			out[v.Replay.Reason] = v.Replay.Status
+		}
+	}
 	return out
 }
 
@@ -575,6 +603,71 @@ type CommandOp struct {
 	Limit int      `json:"limit,omitempty"`
 	Order []string `json:"order,omitempty"`
 	Count bool     `json:"count,omitempty"`
+	// G7: 检查(check)/ 新建或更新(upsert);不满足 / 找不到时 的错误码(空 = 默认)和 找不到时 的原因码
+	UnmetStatus    string `json:"unmet_status,omitempty"`
+	NotFoundCode   string `json:"not_found_code,omitempty"`
+	NotFoundStatus string `json:"not_found_status,omitempty"`
+}
+
+// Verify: 验证(G7)。Code = 码的请求字段;Fields = 得到(Type = SQL 类型 text / int4 / int8);Methods = 方式;
+// Invalid / Replay = 不通过 / 重放 的原因码和错误码。
+type Verify struct {
+	Code    string         `json:"code"`
+	Fields  []VerifyField  `json:"fields"`
+	Methods []VerifyMethod `json:"methods"`
+	Invalid Reject         `json:"invalid"`
+	Replay  *Reject        `json:"replay,omitempty"`
+}
+
+// VerifyField: 码里的一个字段(文本: 长度 Min~Max;整数: 值 Min~Max)。
+type VerifyField struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Min  int64  `json:"min"`
+	Max  int64  `json:"max"`
+}
+
+// VerifyMethod: 一种验证方式(Kind = signed / sun;Bare = 只有本体的码也认: 第一个签名码)。
+type VerifyMethod struct {
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Key      string `json:"key"`
+	Domain   string `json:"domain,omitempty"`
+	Path     string `json:"path"`
+	SigBytes int    `json:"sig_bytes,omitempty"`
+	Bare     bool   `json:"bare,omitempty"`
+}
+
+// Reject: 原因码 + 错误码。
+type Reject struct {
+	Reason string `json:"reason"`
+	Status string `json:"status"`
+}
+
+// HasCounter: 有计数标签的方式(计数器的平台表、重放的原因码)。
+func (v *Verify) HasCounter() bool {
+	if v == nil {
+		return false
+	}
+	for _, m := range v.Methods {
+		if m.Kind == "sun" {
+			return true
+		}
+	}
+	return false
+}
+
+// Field: 得到 的字段(验证.方式 = 文本)。
+func (v *Verify) Field(name string) (VerifyField, bool) {
+	if name == "$method" {
+		return VerifyField{Name: name, Type: "text"}, true
+	}
+	for _, f := range v.Fields {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return VerifyField{}, false
 }
 
 // Many: 按条件改 / 删多行的操作(G13)。

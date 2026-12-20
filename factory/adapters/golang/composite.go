@@ -6,6 +6,7 @@ package golang
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -15,7 +16,8 @@ import (
 func init() { handlerGens["command"] = genComposite }
 
 var compositeKinds = map[string]string{"insert": "txn.Insert", "insert_idempotent": "txn.Insert", "update": "txn.Update", "delete": "txn.Delete",
-	"update_many": "txn.UpdateMany", "delete_many": "txn.DeleteMany"} // G13: 按条件改 / 删多行
+	"update_many": "txn.UpdateMany", "delete_many": "txn.DeleteMany", // G13: 按条件改 / 删多行
+	"check": "txn.CheckRow", "upsert": "txn.Upsert"} // G7: 只读的检查 / 新建或更新
 
 // cmdGen: 组合命令 / 消息处理器的操作 → txn.Op 的 Go 代码(两种出口共用)。
 type cmdGen struct {
@@ -90,6 +92,16 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 		return fmt.Sprintf("txn.Later(func() any { return %s%d })", v, i), nil
 	case "gen": // 生成.名字(G2): 这次尝试的码(变量 gen<名字>)
 		return genVar(x.Name), nil
+	case "verified": // 验证.名字(G7): 事务之前核对过的码的字段(变量 vr)
+		switch {
+		case x.Name == "$method":
+			return "vr.Method", nil
+		case x.Type == "int4":
+			return fmt.Sprintf("vr.Int32(%q)", x.Name), nil
+		case x.Type == "int8":
+			return fmt.Sprintf("vr.Int64(%q)", x.Name), nil
+		}
+		return fmt.Sprintf("vr.Text(%q)", x.Name), nil
 	case "digest", "sign": // 摘要 / 签名摘要(G2): 在 Go 里算
 		g.use(runtimeModule+"/secret", "")
 		var parts []string
@@ -199,7 +211,7 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 
 func (cg *cmdGen) col(v ir.CommandVal) (string, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "go", "gen", "digest", "sign", "now_add":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "go", "gen", "digest", "sign", "now_add", "verified":
 		x, err := cg.value(v.Expr)
 		if err != nil {
 			return "", err
@@ -321,12 +333,15 @@ func (cg *cmdGen) op(op ir.CommandOp, n int) (lit string, vars, pre []string, er
 		vars = append(vars, fmt.Sprintf("var r%d struct { // %s(%s)的返回值\n%s\n}", n, op.Name, op.Table, strings.Join(fields, "\n")))
 		lines = append(lines, "Returning: []string{"+strings.Join(names, ", ")+"},", "Into: []any{"+strings.Join(into, ", ")+"},")
 	}
-	if op.Kind == "update" || op.Kind == "delete" {
+	if op.Kind == "update" || op.Kind == "delete" || op.Kind == "check" {
 		msg, err := g.message(op.NotFound)
 		if err != nil {
 			return "", nil, nil, err
 		}
 		lines = append(lines, "NotFound: "+msg+",")
+		if op.NotFoundCode != "" { // G7: 找不到时 的原因码(错误码: commands_gen.go 的 reasonCodes)
+			lines = append(lines, fmt.Sprintf("NotFoundCode: %q,", op.NotFoundCode))
+		}
 	}
 	return fmt.Sprintf("txn.Op{ // %s\n%s\n},", op.Name, strings.Join(lines, "\n")), vars, pre, nil
 }
@@ -407,8 +422,30 @@ func genComposite(g *genCtx) (string, error) {
 	}
 
 	var b strings.Builder
-	var run string                             // 执行写操作的表达式(返回 error)
-	if keys := cmd.SignKeys(); len(keys) > 0 { // 签名摘要 的密钥: 服务器启动时检查(读不到 = 不启动)
+	var run string // 执行写操作的表达式(返回 error)
+	keys := cmd.SignKeys()
+	if v := cmd.Verify; v != nil { // 验证(G7): 方式的密钥也在启动时检查
+		seen := map[string]bool{}
+		for _, k := range keys {
+			seen[k] = true
+		}
+		for _, m := range v.Methods {
+			if !seen[m.Key] {
+				seen[m.Key] = true
+				keys = append(keys, m.Key)
+			}
+		}
+		sort.Strings(keys)
+		if v.HasCounter() {
+			g.use(runtimeModule+"/clock", "")
+		}
+		set, err := verifySet(g, v)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "// %s: %s 的码的核对(G7;方式按顺序认,第一个认得这个形状的方式决定结果)\nvar %s = %s\n\n", verifyVar(g.api.Method), g.api.Method, verifyVar(g.api.Method), set)
+	}
+	if len(keys) > 0 { // 签名摘要 / 验证 的密钥: 服务器启动时检查(读不到 = 不启动)
 		g.use(runtimeModule+"/secret", "")
 		var qs []string
 		for _, k := range keys {
@@ -425,6 +462,14 @@ func genComposite(g *genCtx) (string, error) {
 		g.use(runtimeModule+"/actor", "")
 		g.use("errors", "")
 		b.WriteString("\tme := actor.From(ctx)\n\tif me == \"\" {\n\t\treturn nil, connect.NewError(connect.CodeUnauthenticated, errors.New(\"no signed-in user\"))\n\t}\n")
+	}
+	if v := cmd.Verify; v != nil { // 验证(G7): 事务之前核对码(不碰数据库);不通过 = 设计稿的原因码和错误码,不带输入的值
+		code := in.Field(v.Code)
+		if code == nil {
+			return "", fmt.Errorf("verify: 输入.%s is not a request field", v.Code)
+		}
+		fmt.Fprintf(&b, "\tvr, verr := %s.Verify(m.Get%s())\n\tif verr != nil {\n\t\treturn nil, ReasonError(%q, %q)\n\t}\n",
+			verifyVar(g.api.Method), goCamelCase(code.Name), v.Invalid.Reason, v.Invalid.Reason+": the code is not valid")
 	}
 	if cmd.UsesOperator() { // 运营者(G5): 运行库认证的运营(访问: 运营 已经检查过;这里再挡一次别的调用方)
 		g.use(runtimeModule+"/actor", "")
@@ -523,15 +568,18 @@ func genComposite(g *genCtx) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n%s%s\t})", body.String(), emit)
+		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n%s%s%s\t})", counterIn(cmd), body.String(), emit)
 	} else if len(cmd.Emits) > 0 { // 发出(R4): 写操作和 outbox 同一个事务(message.go)
 		emit, err := cg.emits(cmd.Emits, "\t\t")
 		if err != nil {
 			return "", err
 		}
 		g.use("github.com/jackc/pgx/v5", "")
-		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n\t\tif err := txn.RunIn(ctx, tx,\n%s\n\t\t); err != nil {\n\t\t\treturn err\n\t\t}\n%s\t})",
-			strings.Join(ops, "\n"), emit)
+		run = fmt.Sprintf("h.tx.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {\n%s\t\tif err := txn.RunIn(ctx, tx,\n%s\n\t\t); err != nil {\n\t\t\treturn err\n\t\t}\n%s\t})",
+			counterIn(cmd), strings.Join(ops, "\n"), emit)
+	} else if cmd.Verify.HasCounter() { // 计数标签(G7): 计数器是第一个写操作(静态的码 = 没有)
+		g.use(runtimeModule+"/clock", "")
+		run = fmt.Sprintf("h.tx.Run(ctx, append(vr.CounterOps(%q, clock.Now(ctx)),\n%s\n\t)...)", cmd.Verify.Replay.Reason, strings.Join(ops, "\n"))
 	} else {
 		run = fmt.Sprintf("h.tx.Run(ctx,\n%s\n\t)", strings.Join(ops, "\n"))
 	}
@@ -660,4 +708,35 @@ func hotKeyLine(api *ir.API) string {
 		parts = append(parts, "m.Get"+goCamelCase(f)+"()")
 	}
 	return fmt.Sprintf("defer metrics.HotKey(%q, fmt.Sprint(%s), time.Now()) // 热键监控: 同时抢 = 不确定(写入集中度 → 告警 → 建议分桶)", api.ID, strings.Join(parts, `, "|", `))
+}
+
+// verifyVar: 验证的变量名(每个 API 一个)。
+func verifyVar(method string) string { return "verify" + method }
+
+// verifySet: 验证(G7)→ verify.Set 的字面值。
+func verifySet(g *genCtx, v *ir.Verify) (string, error) {
+	g.use(runtimeModule+"/verify", "")
+	var fs, ms []string
+	for _, f := range v.Fields {
+		fs = append(fs, fmt.Sprintf("{Name: %q, Int: %v, Min: %d, Max: %d},", f.Name, f.Type != "text", f.Min, f.Max))
+	}
+	for _, m := range v.Methods {
+		switch m.Kind {
+		case "signed":
+			ms = append(ms, fmt.Sprintf("verify.Signed{Label: %q, Key: %q, Domain: %q, Path: %q, SigBytes: %d, Bare: %v},", m.Name, m.Key, m.Domain, m.Path, m.SigBytes, m.Bare))
+		case "sun":
+			ms = append(ms, fmt.Sprintf("verify.SUN{Label: %q, Key: %q, Path: %q},", m.Name, m.Key, m.Path))
+		default:
+			return "", fmt.Errorf("verify: method %s: kind %q", m.Name, m.Kind)
+		}
+	}
+	return fmt.Sprintf("verify.Set{\n\tFields: []verify.Field{\n%s\n\t},\n\tMethods: []verify.Method{\n%s\n\t},\n}", strings.Join(fs, "\n"), strings.Join(ms, "\n")), nil
+}
+
+// counterIn: 按顺序执行(InTx)时的计数器(G7: 计数标签的码 = 第一个写操作;静态的码 = 没有)。
+func counterIn(cmd *ir.Command) string {
+	if !cmd.Verify.HasCounter() {
+		return ""
+	}
+	return fmt.Sprintf("\t\tif err := txn.RunIn(ctx, tx, vr.CounterOps(%q, clock.Now(ctx))...); err != nil { // 计数器只增不减(重放)\n\t\t\treturn err\n\t\t}\n", cmd.Verify.Replay.Reason)
 }

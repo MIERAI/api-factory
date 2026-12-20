@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/MIERAI/api-factory/runtime/aggexec"
+	"github.com/MIERAI/api-factory/runtime/verify"
 
 	"apifactory/factory/ir"
 )
@@ -46,4 +47,27 @@ func writeAggregateSQL(apis []ir.API) error {
 		return nil
 	}
 	return os.WriteFile(AggregateFile, []byte(sql), 0o644)
+}
+
+// CounterFile: 计数标签的计数器的平台表(G7,docs/design/g7-code-verify.md §3.3)。内容来自运行时(verify.PlatformSQL)。
+var CounterFile = filepath.Join("db", "schema", verify.PlatformFile)
+
+// writeCounterSQL: 有计数标签的验证方式 → 写计数器的表;没有 → 删掉文件。
+func writeCounterSQL(apis []ir.API) error {
+	need := false
+	for _, a := range apis {
+		if a.Command != nil && a.Command.Verify.HasCounter() {
+			need = true
+		}
+	}
+	if !need {
+		if err := os.Remove(CounterFile); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if b, err := os.ReadFile(CounterFile); err == nil && string(b) == verify.PlatformSQL {
+		return nil
+	}
+	return os.WriteFile(CounterFile, []byte(verify.PlatformSQL), 0o644)
 }

@@ -4517,5 +4517,47 @@
     "path": "/factory.spots.v1.SpotService/RecordVisit",
     "pattern": "aggregate_command",
     "cases": []
+  },
+  {
+    "id": "venues.scan-venue",
+    "method": "ScanVenue",
+    "summary": "扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻",
+    "path": "/factory.venues.v1.VenueService/ScanVenue",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "新密钥签的二维码 → 记一次(种子 1 → 确定的编号)",
+        "request": {
+          "code": "https://x.example/v/V1.2.vKSUyXDJEBtRaV6BFBwGrQ"
+        },
+        "response": {
+          "scan_id": "SCHDT1EB5EJZGBM9ZV81DCQXKA6",
+          "scanned_at": "2026-12-21T01:00:00Z",
+          "venue_id": "V1"
+        }
+      },
+      {
+        "name": "旧密钥签的码(只有本体)→ 也认",
+        "request": {
+          "code": "V1.2.VHBBaNuFlTj0yEVVJ2tHbg"
+        },
+        "response": {
+          "scan_id": "SCHDT1EB5EJZGBM9ZV81DCQXKA6",
+          "scanned_at": "2026-12-21T01:00:00Z",
+          "venue_id": "V1"
+        }
+      },
+      {
+        "name": "NFC 贴纸 → 记下方式",
+        "request": {
+          "code": "https://x.example/n/V1.2.wc2ojalGYyEwYK-m4Ns89w"
+        },
+        "response": {
+          "scan_id": "S332P3HPF00KCGHHS39KAS68XSZ",
+          "scanned_at": "2026-12-21T01:00:00Z",
+          "venue_id": "V1"
+        }
+      }
+    ]
   }
 ]

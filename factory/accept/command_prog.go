@@ -74,6 +74,12 @@ type progEnv struct {
 	unmetMsg map[string]bool
 	msg      *msgEnv           // 有 发出 的组合命令(R4): outbox
 	pre      map[string]string // 摘要的键(G2): 摘要 → 原文(准备数据按原文算摘要;请求按目标行的摘要取原文)
+	sent     []string          // 验证(G7): 发过的码(不落库、不进日志的检查)
+	jitter   bool              // 有 新建或更新 + 条件(G7 的闸门): 请求之间的时间间隔随机(1 分钟 / 30 秒 / 0),「太频繁」才造得出
+	skew     time.Duration     // 累计少走的时间(now = t0 + seq 分钟 - skew,不倒退)
+	last     string            // jitter: 最近一个成功的请求的登录者(同一个人连着请求)
+	kinds    map[string]string // 验证(G7): 造的码 → 种类(篡改 / 重放 / 倒退;覆盖条件用)
+	sentMu   sync.Mutex
 }
 
 // runProg: 一个命令的 R3-2 验证。diff = 是否跑状态差分(组合命令;R3-1 的命令有自己的差分,command_diff.go)。
@@ -85,13 +91,20 @@ func runProg(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API
 	var results []Result
 	if diff {
 		results = append(results, e.diff()...)
+		if api.Command.Verify != nil { // 验证(G7): 码不落库、不进日志(每组测试之后各查一次)
+			results = append(results, e.leaks("状态差分")...)
+		}
 	}
 	// 每组测试从新的随机初始状态开始: 前面的请求可能用完了某种行(例: 重新上架之后没有已下架的商品了)
 	for _, suite := range []func() []Result{e.faults, e.concurrency, e.replay, e.limits} {
 		if err := e.load(); err != nil {
 			return append(results, diffResult(Result{Spec: api.ID, Suite: "diff", Case: "R3-2 准备", Passed: false, Detail: "初始状态: " + err.Error()}))
 		}
+		before := len(results)
 		results = append(results, suite()...)
+		if api.Command.Verify != nil && len(results) > before {
+			results = append(results, e.leaks(results[before].Case)...)
+		}
 	}
 	return results
 }
@@ -106,6 +119,14 @@ func newProgEnv(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.
 	e := &progEnv{ctx: ctx, conn: d.main, url: url, plan: plan, api: api, ops: command.OpsOf(api.Command),
 		rnd: rand.New(rand.NewSource(int64(h.Sum64()))), cat: map[string]*command.Table{}, helper: map[string]*cmdEnv{},
 		keys: map[string][][]any{}, home: map[string][2]string{}, base: api.BaseRequest, t0: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}
+	if v := api.Command.Verify; v.HasCounter() { // 计数标签(G7): 计数器 = 生成的代码的第一个写操作
+		e.ops = append([]ir.CommandOp{command.CounterOp(v)}, e.ops...)
+	}
+	for _, op := range e.ops {
+		if op.Kind == "upsert" && op.Cond != nil && op.Name != command.CounterOpName {
+			e.jitter = true
+		}
+	}
 	if len(api.Command.Emits) > 0 { // 发出(R4): 每个请求新增的 outbox 行和模型比较
 		e.msg = newMsgEnv(ctx, d, url, api)
 	}
@@ -714,6 +735,12 @@ func (e *progEnv) sample() map[string]any {
 	if _, ok := req[ActorKey]; !ok && e.api.Command.UsesActor() { // 登录者: 现有的行的(自己的)或者新的人
 		req[ActorKey] = e.actorFor()
 	}
+	if e.jitter && e.last != "" && e.rnd.Intn(100) < 35 { // 同一个人连着请求(闸门的「太频繁」)
+		req[ActorKey] = e.last
+	}
+	if v := e.api.Command.Verify; v != nil { // 验证(G7): 码
+		req[v.Code] = e.sampleCode()
+	}
 	return req
 }
 
@@ -986,6 +1013,16 @@ func (e *progEnv) runOps(m *command.State, ops []ir.CommandOp, req map[string]an
 		seed, _ := strconv.ParseUint(fmt.Sprint(s), 10, 64)
 		code = func(name string, n, attempt int) any { return secret.CodeFromSeed(seed, name, n, attempt) }
 	}
+	if e.api.Command.Verify != nil { // 验证(G7): 不通过 = 不执行任何操作
+		vr, bad := e.verifyGate(req)
+		if bad != nil {
+			bad.Via = e.viaOf(req, vr, false)
+			return *bad
+		}
+		r := m.RunGen(ops, e.api.Command.Gens, e.inputs(req), e.now(), code)
+		r.Via = e.viaOf(req, vr, true)
+		return r
+	}
 	return m.RunGen(ops, e.api.Command.Gens, e.inputs(req), e.now(), code)
 }
 
@@ -1047,6 +1084,11 @@ func (e *progEnv) inputs(req map[string]any) command.Inputs {
 		}
 		in[k] = v
 	}
+	if e.api.Command.Verify != nil { // 验证(G7): 核对过的字段($v.名字)
+		if r, bad := e.verifyGate(req); bad == nil {
+			command.VerifiedInputs(in, r)
+		}
+	}
 	return in
 }
 
@@ -1062,6 +1104,9 @@ type progAim struct {
 
 func (a progAim) String() string {
 	if a.op < 0 {
+		if a.clause > 0 { // 验证(G7)
+			return fmt.Sprintf("%s(第 %d 个)", a.out, a.clause)
+		}
 		return string(a.out)
 	}
 	if a.clause > 0 {
@@ -1083,13 +1128,15 @@ func hits(r command.ProgResult, a progAim) bool {
 	case command.Invalid:
 		return r.Outcome == command.Invalid
 	case command.Unmet: // 不满足: 跳过 的操作: 没有执行、行在(Row = 现在的行)
-		if len(r.Ops) > a.op && !r.Ops[a.op].Ran && r.Ops[a.op].Row != nil {
+		if a.op >= 0 && len(r.Ops) > a.op && !r.Ops[a.op].Ran && r.Ops[a.op].Row != nil {
 			return true
 		}
 	case command.NotFound: // 找不到时: 跳过(G5): 没有执行、行不在
-		if len(r.Ops) > a.op && r.Ops[a.op].Missing {
+		if a.op >= 0 && len(r.Ops) > a.op && r.Ops[a.op].Missing {
 			return true
 		}
+	case viaAny, viaMethod, viaTamper, viaKind: // 验证(G7)
+		return hitsVia(r, a)
 	case manyRows: // G13: 碰到了 ≥ 2 行
 		return len(r.Ops) > a.op && r.Ops[a.op].Count >= 2
 	case noRows: // G13: 执行了、一行都没碰到
@@ -1111,7 +1158,7 @@ func (e *progEnv) find(a progAim) map[string]any {
 		if bad, err := e.val.invalid(req); err != nil || bad {
 			continue
 		}
-		if a.clause > 0 {
+		if a.clause > 0 && a.out == command.Unmet {
 			if e.clauseHit(req, a) {
 				return req
 			}
@@ -1163,12 +1210,12 @@ func (e *progEnv) breakReq(req map[string]any) bool {
 }
 
 func (e *progEnv) now() any {
-	v, _ := command.Canon("timestamptz", e.t0.Add(time.Duration(e.seq)*time.Minute))
+	v, _ := command.Canon("timestamptz", e.t0.Add(time.Duration(e.seq)*time.Minute-e.skew))
 	return v
 }
 
 func (e *progEnv) nowText() string {
-	return e.t0.Add(time.Duration(e.seq) * time.Minute).Format(time.RFC3339Nano)
+	return e.t0.Add(time.Duration(e.seq)*time.Minute - e.skew).Format(time.RFC3339Nano)
 }
 
 // reply: 服务器的回答。
@@ -1181,6 +1228,13 @@ type reply struct {
 // call: 发一个请求(Connect 的 HTTP/JSON)。fault > 0 = 第 fault 个写操作之后强制失败。
 func (e *progEnv) call(req map[string]any, now string, fault int) reply {
 	h := map[string]string{NowHeader: now}
+	if v := e.api.Command.Verify; v != nil {
+		if s, ok := req[v.Code].(string); ok {
+			e.sentMu.Lock()
+			e.sent = append(e.sent, s)
+			e.sentMu.Unlock()
+		}
+	}
 	if fault > 0 {
 		h["X-Factory-Fail-After"] = strconv.Itoa(fault)
 	}
@@ -1384,6 +1438,9 @@ func (e *progEnv) compareOutputs(want command.ProgResult, got map[string]any) []
 // step: 一个请求: 模型 → 服务器 → 状态(采用数据库生成的值)→ 响应。不一致 → 模型同步成数据库的状态。
 func (e *progEnv) step(name string, req map[string]any) (Result, command.ProgResult, reply) {
 	e.seq++
+	if e.jitter {
+		e.skew += time.Duration(e.rnd.Intn(3)) * 30 * time.Second
+	}
 	if len(e.api.Command.Gens) > 0 { // 生成(G2): 每个请求一个种子 → 模型算出服务器生成的码(比较响应和摘要的列)
 		req[SeedKey] = strconv.FormatUint(e.rnd.Uint64(), 10)
 	}
@@ -1428,6 +1485,9 @@ func (e *progEnv) step(name string, req map[string]any) (Result, command.ProgRes
 		return diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: false, Detail: desc + " | " + strings.Join(problems, " | ")}), want, r
 	}
 	e.state = model
+	if s, _ := req[ActorKey].(string); e.jitter && want.Outcome == command.OK && s != "" {
+		e.last = s
+	}
 	return diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: true, Detail: desc}), want, r
 }
 
@@ -1507,7 +1567,22 @@ func (e *progEnv) needs() []progAim {
 			}
 		case "update_many", "delete_many": // G13: 碰到多行(≥ 2)/ 一行都没碰到 都要出现
 			out = append(out, progAim{i, manyRows, 0}, progAim{i, noRows, 0})
+		case "check": // G7: 找不到(前面的操作按同一个键读过同一张表 = 不会找不到)/ 条件不成立
+			if !e.keyedBefore(i) {
+				out = append(out, progAim{i, command.NotFound, 0})
+			}
+			if op.Cond != nil {
+				out = append(out, progAim{i, command.Unmet, 0})
+			}
+		case "upsert": // G7: 新建 / 更新(已有的行)/ 条件不成立
+			out = append(out, progAim{i, command.Created, 0}, progAim{i, command.Hit, 0})
+			if op.Cond != nil {
+				out = append(out, progAim{i, command.Unmet, 0})
+			}
 		}
+	}
+	if e.api.Command.Verify != nil {
+		out = append(out, e.verifyNeeds()...)
 	}
 	return out
 }
@@ -1698,7 +1773,7 @@ func (e *progEnv) diff() []Result {
 			if o.Exec && o.Count == 0 {
 				counts[progAim{k, noRows, 0}]++
 			}
-			if e.ops[k].Kind == "insert_idempotent" && o.Ran {
+			if (e.ops[k].Kind == "insert_idempotent" || e.ops[k].Kind == "upsert") && o.Ran { // 新建或更新(G7): 新建 / 更新了已有的行
 				if o.Created {
 					counts[progAim{k, command.Created, 0}]++
 				} else {
@@ -1706,13 +1781,22 @@ func (e *progEnv) diff() []Result {
 				}
 			}
 		}
-		if want.Failed >= 0 {
+		if want.Failed >= 0 || (want.Failed == -1 && want.Outcome == command.Unmet) { // 验证不通过(G7) = -1
 			counts[progAim{want.Failed, want.Outcome, 0}]++
+		}
+		for _, a := range needs { // 验证(G7): 认出来的方式 / 旧的密钥 / 篡改 / 重放 / 倒退
+			if a.op < 0 && a.out != command.Unmet && hitsVia(want, a) {
+				counts[a]++
+			}
 		}
 	}
 	var parts, weak []string
 	for _, a := range needs {
-		parts = append(parts, fmt.Sprintf("%s(%s) %d", a, e.ops[a.op].Name, counts[a]))
+		opName := "验证"
+		if a.op >= 0 {
+			opName = e.ops[a.op].Name
+		}
+		parts = append(parts, fmt.Sprintf("%s(%s) %d", a, opName, counts[a]))
 		if counts[a] < minOutcome {
 			weak = append(weak, a.String())
 		}
@@ -2245,4 +2329,22 @@ func (e *progEnv) replay() []Result {
 		}
 	}
 	return results
+}
+
+// keyedBefore: 前面有按同一个键读 / 改同一张表的操作(找不到 = 那个操作先失败,这个操作不会找不到;G7 的检查)。
+func (e *progEnv) keyedBefore(i int) bool {
+	op := e.ops[i]
+	for _, p := range e.ops[:i] {
+		if p.Table != op.Table || p.NotFoundSkip || len(p.Key) != len(op.Key) || (p.Kind != "check" && p.Kind != "update" && p.Kind != "delete") {
+			continue
+		}
+		same := true
+		for j := range p.Key {
+			same = same && p.Key[j].Column == op.Key[j].Column && command.Format(p.Key[j].Expr) == command.Format(op.Key[j].Expr)
+		}
+		if same {
+			return true
+		}
+	}
+	return false
 }

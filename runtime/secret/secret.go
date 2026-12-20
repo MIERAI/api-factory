@@ -119,7 +119,13 @@ var (
 	required = map[string]bool{}
 )
 
-// Ring: 密钥环(第一个签名,全部用来校验)。测试环境 = [TestKey(name)],不读环境变量。
+// TestPrevious: 测试环境的第二把密钥的名字的后缀(G7: 换密钥期间新旧两把都认,验收用两把各签一些码)。
+const TestPrevious = "|previous"
+
+// TestRing: 测试环境的密钥环 = [TestKey(名字), TestKey(名字 + TestPrevious)](签名用第一把;G2 的签名摘要不受影响)。
+func TestRing(name string) [][]byte { return [][]byte{TestKey(name), TestKey(name + TestPrevious)} }
+
+// Ring: 密钥环(第一个签名,全部用来校验)。测试环境 = TestRing(name),不读环境变量。
 func Ring(name string) ([][]byte, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -128,7 +134,7 @@ func Ring(name string) ([][]byte, error) {
 	}
 	var r [][]byte
 	if aggexec.TestSeedEnabled() {
-		r = [][]byte{TestKey(name)}
+		r = TestRing(name)
 	} else {
 		var err error
 		if r, err = Load(name, os.Getenv); err != nil {

@@ -19,6 +19,9 @@ func writeError(err error) error {
 	}
 	switch e.Reason {
 	case txn.NotFound:
+		if e.Code != "" { // G7: 找不到时 写了原因码
+			return ReasonError(e.Code, e.Msg)
+		}
 		return connect.NewError(connect.CodeNotFound, errors.New(e.Msg))
 	case txn.Conflict: // 乐观锁的版本不一致(⚖️ D1: ABORTED)
 		return connect.NewError(connect.CodeAborted, errors.New(e.Msg))
@@ -30,12 +33,24 @@ func writeError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New(e.Msg))
 	case txn.Retry: // 序列化失败 / 死锁,重试之后仍然失败
 		return connect.NewError(connect.CodeAborted, errors.New(e.Msg))
-	case txn.Unmet: // 条件更新的条件不成立: FAILED_PRECONDITION + 设计稿里声明的业务原因码
-		ce := connect.NewError(connect.CodeFailedPrecondition, errors.New(e.Msg))
-		if d, derr := connect.NewErrorDetail(&errdetails.ErrorInfo{Reason: e.Code, Domain: "factory.sessions.v1"}); derr == nil {
-			ce.AddDetail(d)
-		}
-		return ce
+	case txn.Unmet: // 条件不成立: 设计稿里声明的业务原因码(错误码: reasonCodes,没写的 = FAILED_PRECONDITION)
+		return ReasonError(e.Code, e.Msg)
 	}
 	return err
+}
+
+// reasonCodes: 设计稿里写了错误码的业务原因码(G7: 不满足 / 找不到时 / 验证 的 { 原因, 错误 })。没写的 = FAILED_PRECONDITION。
+var reasonCodes = map[string]connect.Code{}
+
+// ReasonError: 业务原因码 → 错误(错误码按 reasonCodes;消息以原因码开头 + google.rpc.ErrorInfo 的 reason)。
+func ReasonError(reason, msg string) error {
+	code, ok := reasonCodes[reason]
+	if !ok {
+		code = connect.CodeFailedPrecondition
+	}
+	ce := connect.NewError(code, errors.New(msg))
+	if d, derr := connect.NewErrorDetail(&errdetails.ErrorInfo{Reason: reason, Domain: "factory.sessions.v1"}); derr == nil {
+		ce.AddDetail(d)
+	}
+	return ce
 }

@@ -39,6 +39,12 @@ const (
 	// 行锁按主键的顺序拿(同样的多行写不会互相死锁);碰到的行数 > 上限 → Unmet(TooManyRows),整个事务回滚
 	UpdateMany
 	DeleteMany
+	// G7(api-factory docs/design/g7-code-verify.md):
+	//   CheckRow = SELECT 条件, 返回的列 FROM … WHERE 主键(只读: 不改、不锁)。没有这一行 → NotFound;条件不成立 → Unmet
+	//   Upsert = INSERT … ON CONFLICT (Conflict) DO UPDATE SET 值里不是键的列 = EXCLUDED.列 WHERE 条件(条件里的列 = 已有的行)。
+	//            没有返回行 = 已有的行的条件不成立 → Unmet。同一个键同时两次: 后一个等前一个提交,再按最新的行判定条件
+	CheckRow
+	Upsert
 )
 
 // TooManyRows: 按条件改多行碰到的行数超过 Limit 时的业务原因码(Error.Code;生成的代码 → FAILED_PRECONDITION)。
@@ -59,6 +65,10 @@ func (k Kind) String() string {
 		return "update_many"
 	case DeleteMany:
 		return "delete_many"
+	case CheckRow:
+		return "check"
+	case Upsert:
+		return "upsert"
 	}
 	return "kind(" + strconv.Itoa(int(k)) + ")"
 }
@@ -90,8 +100,9 @@ type Op struct {
 	// update / delete 没有碰到行、但行存在(Conflict / Unmet)时,Into = 同一个事务里读到的现在的行
 	Returning []string
 	Into      []any
-	// NotFound: 行不存在时的消息(给调用方看的)
-	NotFound string
+	// NotFound: 行不存在时的消息(给调用方看的)。NotFoundCode: 行不存在时的业务原因码(G7;Error.Code,消息以它开头)
+	NotFound     string
+	NotFoundCode string
 	// Cond: 条件更新(update): WHERE … AND 条件。行存在、版本一致、条件不成立 → Unmet,Error.Code = Unmet(业务原因码)
 	Cond  *Expr
 	Unmet string
@@ -360,6 +371,9 @@ func exec(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 	if len(op.Into) != len(op.Returning) {
 		return fmt.Errorf("txn: op %d (%s %s): %d returning columns but %d scan targets", i, op.Kind, op.Table, len(op.Returning), len(op.Into))
 	}
+	if op.Kind == CheckRow {
+		return check(ctx, tx, i, op, sql, args)
+	}
 	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
 		return classify(i, op, err)
@@ -389,6 +403,9 @@ func exec(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 		return nil
 	case n > 1: // 主键 = 一行;多于一行说明 Key 不是主键(生成器的 bug)
 		return fmt.Errorf("txn: op %d (%s %s) touched %d rows, want 1 (key is not the primary key?)", i, op.Kind, op.Table, n)
+	case op.Kind == Upsert: // G7: 冲突了、已有的行的条件不成立
+		return &Error{Reason: Unmet, Op: i, Table: op.Table, Code: op.Unmet,
+			Msg: op.Unmet + ": " + op.Table + ": the condition of the update does not hold"}
 	case op.Kind == Insert && len(op.Conflict) > 0: // 幂等新建: 键已经有了 → 读出已有的行
 		return existing(ctx, tx, i, op)
 	case op.Kind == Insert: // INSERT 没有返回行: 不会发生
@@ -484,11 +501,7 @@ func explain(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 	err := tx.QueryRow(ctx, b.String(), args...).Scan(targets...)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		msg := op.NotFound
-		if msg == "" {
-			msg = op.Table + " not found"
-		}
-		return &Error{Reason: NotFound, Op: i, Table: op.Table, Msg: msg}
+		return notFound(i, op)
 	case err != nil:
 		return classify(i, op, err)
 	case sameVersion && op.Cond != nil:
@@ -497,6 +510,35 @@ func explain(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 	}
 	return &Error{Reason: Conflict, Op: i, Table: op.Table,
 		Msg: op.Table + ": version conflict (the row was changed by someone else; read it again and retry)"}
+}
+
+// notFound: 行不存在的错误(NotFoundCode 有的话: Code = 它,消息以它开头)。
+func notFound(i int, op Op) error {
+	msg := op.NotFound
+	if msg == "" {
+		msg = op.Table + " not found"
+	}
+	if op.NotFoundCode != "" {
+		msg = op.NotFoundCode + ": " + msg
+	}
+	return &Error{Reason: NotFound, Op: i, Table: op.Table, Code: op.NotFoundCode, Msg: msg}
+}
+
+// check: 只读的检查(G7)。第一列 = 条件成立吗,后面 = Returning 的列(扫进 Into)。
+func check(ctx context.Context, tx pgx.Tx, i int, op Op, sql string, args []any) error {
+	var ok bool
+	targets := append([]any{&ok}, op.Into...)
+	err := tx.QueryRow(ctx, sql, args...).Scan(targets...)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return notFound(i, op)
+	case err != nil:
+		return classify(i, op, err)
+	case !ok:
+		return &Error{Reason: Unmet, Op: i, Table: op.Table, Code: op.Unmet,
+			Msg: op.Unmet + ": " + op.Table + ": the condition does not hold"}
+	}
+	return nil
 }
 
 // Build: 操作 → SQL + 参数。标识符一律加引号,值一律是参数($n)。
@@ -576,6 +618,67 @@ func Build(op Op) (string, []any, error) {
 	case UpdateMany, DeleteMany:
 		if err := buildMany(&b, &args, op, table); err != nil {
 			return "", nil, err
+		}
+	case CheckRow: // SELECT coalesce(条件, false), 返回的列 FROM 表 WHERE 主键(不带 RETURNING)
+		if len(op.Key) == 0 || len(op.Values) > 0 || op.Version != nil || len(op.Conflict) > 0 {
+			return "", nil, fmt.Errorf("txn: check %s: needs Key only (no Values / Version / Conflict)", op.Table)
+		}
+		b.WriteString("SELECT ")
+		if op.Cond == nil {
+			b.WriteString("true")
+		} else {
+			if !isCond(op.Cond) || op.Unmet == "" {
+				return "", nil, fmt.Errorf("txn: check %s: Cond must be a comparison or and, with an Unmet reason code", op.Table)
+			}
+			b.WriteString("coalesce(")
+			if err := sqlExpr(&b, op.Cond, &args); err != nil {
+				return "", nil, err
+			}
+			b.WriteString(", false)")
+		}
+		for _, c := range op.Returning {
+			b.WriteString(", " + pgx.Identifier{c}.Sanitize())
+		}
+		b.WriteString(" FROM " + table)
+		args = append(args, where(&b, op.Key, nil, len(args))...)
+		return b.String(), args, nil
+	case Upsert:
+		if len(op.Key) > 0 || op.Version != nil || len(op.Conflict) == 0 {
+			return "", nil, fmt.Errorf("txn: upsert %s: needs Conflict (no Key / Version)", op.Table)
+		}
+		if _, err := conflictKey(op); err != nil {
+			return "", nil, err
+		}
+		names, holders := make([]string, len(op.Values)), make([]string, len(op.Values))
+		var sets []string
+		for i, c := range op.Values {
+			if c.Incr != 0 || c.Expr != nil {
+				return "", nil, fmt.Errorf("txn: upsert %s: column %s: Incr / Expr are not supported", op.Table, c.Name)
+			}
+			names[i] = pgx.Identifier{c.Name}.Sanitize()
+			args = append(args, arg(c.Value))
+			holders[i] = "$" + strconv.Itoa(len(args))
+			if !contains(op.Conflict, c.Name) {
+				sets = append(sets, names[i]+" = EXCLUDED."+names[i])
+			}
+		}
+		if len(sets) == 0 {
+			return "", nil, fmt.Errorf("txn: upsert %s: no column to update besides the conflict key", op.Table)
+		}
+		cols := make([]string, len(op.Conflict))
+		for i, c := range op.Conflict {
+			cols[i] = pgx.Identifier{c}.Sanitize()
+		}
+		b.WriteString("INSERT INTO " + table + " (" + strings.Join(names, ", ") + ") VALUES (" + strings.Join(holders, ", ") + ")")
+		b.WriteString(" ON CONFLICT (" + strings.Join(cols, ", ") + ") DO UPDATE SET " + strings.Join(sets, ", "))
+		if op.Cond != nil {
+			if !isCond(op.Cond) || op.Unmet == "" {
+				return "", nil, fmt.Errorf("txn: upsert %s: Cond must be a comparison or and, with an Unmet reason code", op.Table)
+			}
+			b.WriteString(" WHERE ")
+			if err := sqlExprIn(&b, op.Cond, &args, table); err != nil { // 已有的行的列: 表名.列(EXCLUDED 是要插入的行)
+				return "", nil, err
+			}
 		}
 	default:
 		return "", nil, fmt.Errorf("txn: unknown op kind %d", op.Kind)
@@ -680,6 +783,15 @@ func constraintOf(pe *pgconn.PgError) string {
 
 // IsRetryable: 序列化失败 / 死锁(40001 / 40P01)。InTx 会自己重来;在 InTx 外面自己管事务时用。
 func IsRetryable(err error) bool { return retryable(err) }
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
 
 func retryable(err error) bool {
 	var pe *pgconn.PgError
