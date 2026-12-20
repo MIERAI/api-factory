@@ -68,6 +68,8 @@ behavior:
       then: 登记每天 3 点的定时设置(启用,版本 1)
     - when: 这个账户的定时设置已经有了(同一个事件重投,或者运维先登记了)
       then: 不再登记,已有的设置不变
+    - when: 账户 id 和一个已有的任务类型同名(不论那个任务类型是不是账户报表)
+      then: 当作已经登记过,不再登记,已有的设置不变,处理成功
 acceptance:
     fixtures:
         job_schedules:
@@ -115,4 +117,6 @@ acceptance:
             unchanged: true
           emitted: []
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: '账户 id 正好和一个已有的、不是账户报表的任务类型同名时(例: 运维已经有任务类型 "BACKUP-01",新开户的账户 id 也是 "BACKUP-01"),这个账户的报表设置要怎么办?'
+      decision: 保持现在的行为
