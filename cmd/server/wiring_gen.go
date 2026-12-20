@@ -10,6 +10,7 @@ import (
 
 	"apifactory/gen/db"
 	"apifactory/gen/factory/approvals/v1/approvalsv1connect"
+	"apifactory/gen/factory/buddies/v1/buddiesv1connect"
 	"apifactory/gen/factory/catalog/v1/catalogv1connect"
 	"apifactory/gen/factory/counters/v1/countersv1connect"
 	"apifactory/gen/factory/invites/v1/invitesv1connect"
@@ -23,6 +24,7 @@ import (
 	"apifactory/gen/factory/schedules/v1/schedulesv1connect"
 	"apifactory/gen/factory/shop/v1/shopv1connect"
 	approvalshandler "apifactory/internal/handler/approvals"
+	buddieshandler "apifactory/internal/handler/buddies"
 	cataloghandler "apifactory/internal/handler/catalog"
 	countershandler "apifactory/internal/handler/counters"
 	inviteshandler "apifactory/internal/handler/invites"
@@ -63,6 +65,10 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.approvals.DocumentReviewOnPublishDone", Legacy: "factory.publish.done", Handler: h.DocumentReviewOnPublishDone, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "publish.done", Versions: []int{1}}}})
 		scanners = append(scanners, &sm.Scanner{Machine: "DocumentReview", Exec: tx, Due: h.DocumentReviewDue, Fire: h.DocumentReviewFire, Stats: h.DocumentReviewStats})
+	}
+	{
+		path, h := buddiesv1connect.NewBuddyServiceHandler(buddieshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
+		out = append(out, server.Service{Path: path, Handler: h, Access: buddieshandler.Access})
 	}
 	{
 		path, h := catalogv1connect.NewCatalogServiceHandler(cataloghandler.New(q, deps.Pager, deps.Shards), opts...)

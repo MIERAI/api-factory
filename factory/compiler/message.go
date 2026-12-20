@@ -154,6 +154,7 @@ func messagingIR(s *spec.Spec, api *ir.API, cat *catalog, md protoreflect.Method
 		EnumOf:  enumOf,
 		RefEnum: refEnumScope(s, tables),
 		Env:     api.Command.Op == "message",
+		Actor:   api.Command.Op == "command", // 请求的组合命令的 发出 可以写 登录者(消息处理器没有登录者)
 	}
 	emits := func(list []spec.Emit) ([]ir.CommandEmit, error) {
 		var out []ir.CommandEmit

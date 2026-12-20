@@ -1,0 +1,125 @@
+# ============================================================================
+# AddBuddy: 加好友(组合命令;双向两行、上限、对方已注销)
+# ============================================================================
+API: AddBuddy
+说明: 登录者把一个会员加为好友(双向),返回成为好友的时间和这次是不是新加的
+背景: 双向的关系、数量上限、对方已注销的样例(docs/design/g4-pairs-limits.md)
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+同时抢: 否        # 一个人的好友个数只有自己和对方加好友时改
+
+输入:
+  buddy_id: { 类型: 文本, 必填: 是, 长度: 1~64, 说明: 要加的会员 }
+
+操作:
+  - 对方:
+      更新: members
+      键: { member_id: 输入.buddy_id }
+      设置: { state: state }
+      条件: "state = 1 并且 member_id <> 登录者"
+      不满足: BUDDY_UNAVAILABLE
+      找不到时: "member not found: {buddy_id}"
+  - 甲:
+      幂等新建: buddy_links
+      键: [member_id, buddy_id]
+      值: { member_id: 登录者, buddy_id: 输入.buddy_id, since: 现在 }
+  - 乙:
+      幂等新建: buddy_links
+      键: [member_id, buddy_id]
+      值: { member_id: 输入.buddy_id, buddy_id: 登录者, since: 现在 }
+  - 计数甲:
+      幂等新建: buddy_counts
+      键: [member_id]
+      值: { member_id: 登录者, n: 0 }
+  - 加甲:
+      更新: buddy_counts
+      键: { member_id: 登录者 }
+      设置: { n: n + 1 }
+      仅当: 甲.新建
+      条件: "n < 500"
+      不满足: BUDDY_LIMIT
+      找不到时: "count not found"
+  - 计数乙:
+      幂等新建: buddy_counts
+      键: [member_id]
+      值: { member_id: 输入.buddy_id, n: 0 }
+  - 加乙:
+      更新: buddy_counts
+      键: { member_id: 输入.buddy_id }
+      设置: { n: n + 1 }
+      仅当: 乙.新建
+      条件: "n < 500"
+      不满足: BUDDY_LIMIT
+      找不到时: "count not found"
+
+输出:
+  since: { 说明: 成为好友的时间(已经是好友 = 以前的时间), 来自: 甲.since }
+  added: { 说明: 这次是不是新加的(已经是好友 = 否), 来自: 甲.新建 }
+
+业务规则:
+  - 情况: 对方正常、还不是好友、两边都没到上限
+    结果: 写双向两行,两边的个数各加一
+  - 情况: 已经是好友(重试、再加一次)
+    结果: 成功,什么都不改(个数不加),返回以前的时间
+  - 情况: 任何一边已经有 500 个好友
+    结果: BUDDY_LIMIT,什么都不写
+  - 情况: 对方已注销,或者是自己
+    结果: BUDDY_UNAVAILABLE,什么都不写
+  - 情况: 对方不存在
+    结果: 找不到
+
+例子:
+  现在: "2026-12-20 10:00"
+  登录者: m-1
+  准备数据:
+    members:
+      - { member_id: m-1, state: 1, joined_at: "2026-12-01 09:00" }
+      - { member_id: m-2, state: 1, joined_at: "2026-12-01 09:00" }
+      - { member_id: m-3, state: 2, joined_at: "2026-12-01 09:00" }
+      - { member_id: m-4, state: 1, joined_at: "2026-12-01 09:00" }
+      - { member_id: m-5, state: 1, joined_at: "2026-12-01 09:00" }
+    buddy_links:
+      - { member_id: m-1, buddy_id: m-4, since: "2026-12-10 09:00" }
+      - { member_id: m-4, buddy_id: m-1, since: "2026-12-10 09:00" }
+    buddy_counts:
+      - { member_id: m-1, n: 1 }
+      - { member_id: m-4, n: 1 }
+      - { member_id: m-5, n: 500 }
+  用例:
+    - 说明: 新加 → 双向两行,两边的个数各加一(对方第一次 = 计数的行新建)
+      输入: { buddy_id: m-2 }
+      结果: { since: "2026-12-20 10:00", added: true }
+      之后:
+        buddy_links:
+          - { member_id: m-1, buddy_id: m-4 }
+          - { member_id: m-4, buddy_id: m-1 }
+          - { member_id: m-1, buddy_id: m-2, since: "2026-12-20 10:00" }
+          - { member_id: m-2, buddy_id: m-1, since: "2026-12-20 10:00" }
+        buddy_counts:
+          - { member_id: m-1, n: 2 }
+          - { member_id: m-4, n: 1 }
+          - { member_id: m-5, n: 500 }
+          - { member_id: m-2, n: 1 }
+    - 说明: 已经是好友 → 成功,不改,个数不加
+      输入: { buddy_id: m-4 }
+      结果: { since: "2026-12-10 09:00", added: false }
+      之后: 不变
+    - 说明: 对方已经有 500 个好友 → BUDDY_LIMIT,什么都不写
+      输入: { buddy_id: m-5 }
+      错误: BUDDY_LIMIT
+      之后: 不变
+    - 说明: 对方已注销 → BUDDY_UNAVAILABLE
+      输入: { buddy_id: m-3 }
+      错误: BUDDY_UNAVAILABLE
+      之后: 不变
+    - 说明: 自己 → BUDDY_UNAVAILABLE
+      输入: { buddy_id: m-1 }
+      错误: BUDDY_UNAVAILABLE
+      之后: 不变
+    - 说明: 对方不存在 → 找不到
+      输入: { buddy_id: m-9 }
+      错误: 找不到
+      之后: 不变

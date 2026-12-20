@@ -95,7 +95,7 @@ func Run(ctx context.Context, baseURL, fixturesDB string, plan *ir.Plan, specs [
 		}
 		url := fmt.Sprintf("%s/%s.%s/%s", strings.TrimRight(baseURL, "/"), api.ProtoPackage, api.Service, api.Method)
 		// 访问级别 / 冒充的自动用例(auth.go)
-		results = append(results, accessResults(url, api)...)
+		results = append(results, accessResults(url, api, plan)...)
 		if api.Command != nil { // 命令: 每个用例从 fixtures 开始 + 之后的状态 + 状态差分测试(command.go)
 			rs, err := runCommand(ctx, d, url, plan, api, s)
 			if err != nil {

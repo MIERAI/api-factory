@@ -308,6 +308,9 @@ func genComposite(g *genCtx) (string, error) {
 	hasEach := false
 	for i, op := range cmd.Ops {
 		cg.item = nil
+		if op.Each != "" && (op.Only != "" || op.Skip) {
+			return "", fmt.Errorf("op %s: 每项 的操作不支持 仅当 / 不满足: 跳过", op.Name)
+		}
 		if op.Each != "" {
 			hasEach = true
 			lf := in.Field(op.Each)
@@ -392,13 +395,45 @@ func genComposite(g *genCtx) (string, error) {
 	for _, p := range pre {
 		fmt.Fprintf(&b, "\t%s\n", p)
 	}
-	if hasEach { // 每项(R5): 一个事务里按顺序执行,连续的同一个 每项 的操作 = 一个循环
+	onlyOps := map[string]bool{} // 仅当 的操作可能没有执行: 后面不能引用它的返回值(值是空的)
+	for _, op := range cmd.Ops {
+		if op.Only != "" && op.Each == "" {
+			onlyOps[op.Name] = true
+		}
+	}
+	for _, op := range cmd.Ops {
+		var xs []*ir.CmdExpr
+		for _, v := range append(append([]ir.CommandVal{}, op.Values...), op.Key...) {
+			xs = append(xs, v.Expr)
+		}
+		xs = append(xs, op.Cond)
+		for _, x := range xs {
+			if r := refTo(x, onlyOps); r != "" {
+				return "", fmt.Errorf("op %s: %s 有 仅当(可能没有执行),不能引用它的返回值", op.Name, r)
+			}
+		}
+	}
+	for _, o := range cmd.Outputs {
+		if onlyOps[o.Op] {
+			return "", fmt.Errorf("output %s: %s 有 仅当(可能没有执行),不能输出它的返回值", o.Field, o.Op)
+		}
+	}
+	flow := false // 仅当 / 不满足: 跳过(B4): 按顺序一个个执行(和消息处理器同样的写法)
+	for _, op := range cmd.Ops {
+		if op.Each == "" && (op.Only != "" || op.Skip) {
+			flow = true
+		}
+		if op.Updated {
+			fmt.Fprintf(&b, "\tvar updated%d bool // %s: 真的更新了(仅当 用)\n", idx[op.Name], op.Name)
+		}
+	}
+	if hasEach || flow { // 每项(R5): 一个事务里按顺序执行,连续的同一个 每项 的操作 = 一个循环
 		g.use("github.com/jackc/pgx/v5", "")
 		var body strings.Builder
 		for i := 0; i < len(cmd.Ops); {
 			op := cmd.Ops[i]
 			if op.Each == "" {
-				fmt.Fprintf(&body, "\t\tif err := txn.RunIn(ctx, tx,\n%s\n\t\t); err != nil {\n\t\t\treturn err\n\t\t}\n", ops[i])
+				body.WriteString(flowOp(op, i+1, ops[i], idx))
 				i++
 				continue
 			}
@@ -464,6 +499,54 @@ func genComposite(g *genCtx) (string, error) {
 	}
 	fmt.Fprintf(&b, "\treturn connect.NewResponse(&%s{\n%s\n\t}), nil\n}\n", g.pbType(out), strings.Join(res, "\n"))
 	return g.header(b.String()), nil
+}
+
+// flowOp: 不在 每项 里的一个操作(按顺序执行): 仅当 = 前面的幂等新建真的插入了 / 前面的更新真的更新了才执行;
+// 不满足: 跳过 = 条件不成立不是错误(updatedN = false)。
+func flowOp(op ir.CommandOp, n int, lit string, idx map[string]int) string {
+	var b strings.Builder
+	ind := "\t\t"
+	if op.Only != "" {
+		flag := "created"
+		if op.OnlyFlag == "已更新" {
+			flag = "updated"
+		}
+		fmt.Fprintf(&b, "%sif %s%d { // 仅当 %s.%s\n", ind, flag, idx[op.Only], op.Only, op.OnlyFlag)
+		ind += "\t"
+	}
+	switch {
+	case op.Skip && op.Updated:
+		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err == nil {\n%s\tupdated%d = true\n%s} else if txn.ReasonOf(err) != txn.Unmet { // 条件不成立: 跳过\n%s\treturn err\n%s}\n",
+			ind, lit, ind, ind, n, ind, ind, ind)
+	case op.Skip:
+		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil && txn.ReasonOf(err) != txn.Unmet { // 条件不成立: 跳过\n%s\treturn err\n%s}\n",
+			ind, lit, ind, ind, ind)
+	default:
+		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil {\n%s\treturn err\n%s}\n", ind, lit, ind, ind, ind)
+		if op.Updated {
+			fmt.Fprintf(&b, "%supdated%d = true\n", ind, n)
+		}
+	}
+	if op.Only != "" {
+		b.WriteString("\t\t}\n")
+	}
+	return b.String()
+}
+
+// refTo: 表达式引用了 ops 里的哪个操作的返回值(没有 = "")。
+func refTo(x *ir.CmdExpr, ops map[string]bool) string {
+	if x == nil {
+		return ""
+	}
+	if x.Op == "ref" && ops[x.Ref] {
+		return x.Ref
+	}
+	for _, a := range x.Args {
+		if r := refTo(a, ops); r != "" {
+			return r
+		}
+	}
+	return ""
 }
 
 // genVar: 生成.名字 的变量。

@@ -208,6 +208,10 @@ func Compile(specs []*spec.Spec) (*ir.Plan, error) {
 			if !ok {
 				continue
 			}
+			if len(e.Pair) == 2 && !seen["pair:"+table] {
+				seen["pair:"+table] = true
+				plan.Pairs = append(plan.Pairs, ir.Pair{Table: table, A: e.Pair[0], B: e.Pair[1]})
+			}
 			if e.ShardBy != "" && !seen["shard:"+table] {
 				seen["shard:"+table] = true
 				plan.Shards = append(plan.Shards, ir.Shard{Table: table, Column: e.ShardBy})

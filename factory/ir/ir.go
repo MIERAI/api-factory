@@ -29,6 +29,7 @@ type Plan struct {
 	// Buckets: 分桶的生产线(同时抢: 是;docs/design/hotspots.md): 数量列拆到桶表,写 / 读经过视图
 	Buckets []Bucket `json:"buckets,omitempty"`
 	Shards  []Shard  `json:"shards,omitempty"` // 分库的表(验收把数据写进分库键对应的库)
+	Pairs   []Pair   `json:"pairs,omitempty"`  // 成对的表(验收 / 性能造的数据: 每行加上 A、B 对调的行)
 	// ShardWithParent: 分库: 随父 的表(没有分库键的列;验收把行写进父行的库 / 每个库都写一份)
 	ShardWithParent []string `json:"shard_with_parent,omitempty"`
 }
@@ -580,6 +581,23 @@ type Bucket struct {
 }
 
 // Bucket: 表 t 有没有分桶(没有 = nil)。
+// Pair: 成对的表(领域的 成对: [A, B]): 有 (a, b) 的行就有 (b, a) 的行。
+type Pair struct {
+	Table string `json:"table"`
+	A     string `json:"a"`
+	B     string `json:"b"`
+}
+
+// PairOf: 表 t 的成对的声明(没有 = nil)。
+func (p *Plan) PairOf(t string) *Pair {
+	for i := range p.Pairs {
+		if p.Pairs[i].Table == t {
+			return &p.Pairs[i]
+		}
+	}
+	return nil
+}
+
 func (p *Plan) Bucket(t string) *Bucket {
 	for i := range p.Buckets {
 		if p.Buckets[i].Table == t {

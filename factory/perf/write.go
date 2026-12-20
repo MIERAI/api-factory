@@ -387,6 +387,19 @@ func genRequests(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[s
 	return envs, nil
 }
 
+// constCond: 条件的一个子句 列 比较 常数(整数)→ SQL(alias.列 op 常数);别的形状 → ""。
+func constCond(alias string, x *ir.CmdExpr) string {
+	if len(x.Args) != 2 || x.Args[0].Op != "col" || x.Args[1].Op != "const" || !cmpOps[x.Op] {
+		return ""
+	}
+	if _, err := strconv.ParseInt(x.Args[1].Value, 10, 64); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s.%s %s %s", alias, pgx.Identifier{x.Args[0].Name}.Sanitize(), x.Op, x.Args[1].Value)
+}
+
+var cmpOps = map[string]bool{"=": true, "<": true, "<=": true, ">": true, ">=": true}
+
 // digestKeys: 键是 摘要(输入.x) / 签名摘要(…, 输入.x) 的更新 / 删除(G2)。表里的值是随机的,原文推不出来:
 // 取已有的行,每行换成一个新的原文的摘要(测试的密钥),请求带原文;条件改成满足: col = 常数 → 那个常数,
 // 和 现在 比较(col > 现在 …,期限)→ 一年以后。同一行被取了几次(同时抢)= 同一个原文。
@@ -472,8 +485,16 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 				n = k.Expr.Op + ":" + k.Expr.Name
 			}
 			if c := slices.Index(names, n); c >= 0 && op.Table != t.name {
-				conds = append(conds, fmt.Sprintf("EXISTS (SELECT 1 FROM %s AS o WHERE o.%s = p.%s)",
-					pgx.Identifier{op.Table}.Sanitize(), pgx.Identifier{k.Column}.Sanitize(), pgx.Identifier{cols[c]}.Sanitize()))
+				extra := ""
+				if op.Kind == "update" { // and its condition holds there (col < 上限 …: a count that is not full yet)
+					for _, x := range conjuncts(op.Cond) {
+						if e := constCond("o", x); e != "" {
+							extra += " AND " + e
+						}
+					}
+				}
+				conds = append(conds, fmt.Sprintf("EXISTS (SELECT 1 FROM %s AS o WHERE o.%s = p.%s%s)",
+					pgx.Identifier{op.Table}.Sanitize(), pgx.Identifier{k.Column}.Sanitize(), pgx.Identifier{cols[c]}.Sanitize(), extra))
 			}
 		}
 		for _, v := range op.Values { // col = col - (another operation's value): small values there, large values here
@@ -524,6 +545,8 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 					conds = append(conds, fmt.Sprintf("p.%s::text = %s", col, quote(x.Args[1].Value)))
 				case x.Op == ">=" || x.Op == ">": // col >= an amount: not at its minimum
 					conds = append(conds, fmt.Sprintf("p.%s >= 10", col))
+				case (x.Op == "<" || x.Op == "<=") && x.Args[1].Op == "const": // col < 上限: not full yet
+					conds = append(conds, constCond("p", x))
 				}
 			}
 		}
@@ -545,8 +568,10 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 			from = op.WriteTo
 		}
 	}
-	q := fmt.Sprintf("SELECT concat_ws('|', %s), %s FROM %s AS p WHERE %s ORDER BY hashtext(concat_ws('|', %s)) LIMIT 400000",
-		strings.Join(pk, ", "), strings.Join(sel, ", "), pgx.Identifier{from}.Sanitize(), strings.Join(conds, " AND "), strings.Join(pk, ", "))
+	// the order mixes in the table's name: two tables with the same keys (a pair's members and their counts) give a
+	// request different rows (the same order would make the signed-in user and the other side the same person)
+	q := fmt.Sprintf("SELECT concat_ws('|', %s), %s FROM %s AS p WHERE %s ORDER BY hashtext(concat_ws('|', %s, %s)) LIMIT 400000",
+		strings.Join(pk, ", "), strings.Join(sel, ", "), pgx.Identifier{from}.Sanitize(), strings.Join(conds, " AND "), quote(t.name), strings.Join(pk, ", "))
 	rows, err := conn.Query(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("%w\n%s", err, q)

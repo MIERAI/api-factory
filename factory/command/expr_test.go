@@ -301,3 +301,42 @@ func TestG2Model(t *testing.T) {
 		t.Fatalf("digest input %q", n)
 	}
 }
+
+// 仅当 / 不满足: 跳过(G4,B4): 请求的组合命令也生效 —— 幂等命中时 仅当 的更新不做;跳过的条件不成立不是失败。
+func TestRunOnlyAndSkip(t *testing.T) {
+	links := &Table{Name: "links", PK: []string{"a"}, Uniques: [][]string{{"a"}},
+		Cols: []Column{{Name: "a", Type: "text", NotNull: true}}}
+	counts := &Table{Name: "counts", PK: []string{"k"}, Uniques: [][]string{{"k"}},
+		Cols: []Column{{Name: "k", Type: "text", NotNull: true}, {Name: "n", Type: "int4", NotNull: true}}}
+	st := &State{Tables: map[string]*TableState{
+		"links":  {T: links},
+		"counts": {T: counts, Rows: []Row{{"k": "c", "n": "0"}}},
+	}}
+	in := &ir.CmdExpr{Op: "input", Name: "a", Type: "text"}
+	n := &ir.CmdExpr{Op: "col", Name: "n", Type: "int4"}
+	one := &ir.CmdExpr{Op: "const", Value: "1", Type: "int4"}
+	key := []ir.CommandVal{{Column: "k", Type: "text", Expr: &ir.CmdExpr{Op: "const", Value: "c", Type: "text"}}}
+	ops := []ir.CommandOp{
+		{Name: "甲", Kind: "insert_idempotent", Table: "links", Conflict: []string{"a"}, Values: []ir.CommandVal{{Column: "a", Type: "text", Expr: in}}},
+		{Name: "加", Kind: "update", Table: "counts", Only: "甲", OnlyFlag: "新建", Key: key,
+			Values: []ir.CommandVal{{Column: "n", Type: "int4", Expr: &ir.CmdExpr{Op: "+", Type: "int4", Args: []*ir.CmdExpr{n, one}}}},
+			Cond:   &ir.CmdExpr{Op: "<", Args: []*ir.CmdExpr{n, {Op: "const", Value: "2", Type: "int4"}}}, Unmet: "LIMIT"},
+		{Name: "减", Kind: "update", Table: "counts", Key: key, Skip: true,
+			Values: []ir.CommandVal{{Column: "n", Type: "int4", Expr: n}},
+			Cond:   &ir.CmdExpr{Op: ">", Args: []*ir.CmdExpr{n, {Op: "const", Value: "5", Type: "int4"}}}, Unmet: "SKIP"},
+	}
+	run := func(a string) ProgResult { return st.Run(ops, Inputs{"a": a}, "2026-11-22T00:00:00Z") }
+	if r := run("x"); r.Outcome != OK || !r.Ops[1].Ran || r.Ops[2].Ran || r.Ops[2].Row == nil {
+		t.Fatalf("new: %+v", r)
+	}
+	if r := run("x"); r.Outcome != OK || r.Ops[1].Ran { // 幂等命中: 不加
+		t.Fatalf("hit: %+v", r)
+	}
+	if got := st.Tables["counts"].Rows[0]["n"]; got != "1" {
+		t.Fatalf("n = %s, want 1 (retry must not add)", got)
+	}
+	run("y")
+	if r := run("z"); r.Outcome != Unmet || r.Reason != "LIMIT" {
+		t.Fatalf("limit: %+v", r)
+	}
+}

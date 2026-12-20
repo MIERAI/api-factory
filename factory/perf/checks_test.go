@@ -21,6 +21,7 @@ func TestParseCheck(t *testing.T) {
 		{def: "CHECK ((char_length(sku) <= 32))", col: "sku", maxLen: 32},
 		{def: "CHECK ((account_id ~ '^[A-Z0-9-]{3,32}$'::text))", col: "account_id", regex: "^[A-Z0-9-]{3,32}$"},
 		{def: "CHECK ((category <> ''::text))", col: "category"},
+		{def: "CHECK ((member_id <> buddy_id))", col: "member_id"},
 		{def: "CHECK (isfinite(created_at))", col: "created_at"},
 		{def: "CHECK (((finished_at IS NULL) OR isfinite(finished_at)))", col: "finished_at"},
 		{def: "CHECK ((status = ANY (ARRAY[1, 2, 3])))", col: "status", literals: 3},
