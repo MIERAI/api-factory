@@ -159,8 +159,36 @@ func Fill(ctx context.Context, conn *pgx.Conn, plan *ir.Plan, opt Options) (map[
 		if err := fill(ctx, conn, t); err != nil {
 			return nil, fmt.Errorf("数据 %s: %w", t.name, err)
 		}
+		if pr := plan.PairOf(t.name); pr != nil { // 成对(G10): 每行加上 A、B 对调的行(双向的关系的另一半)
+			if err := mirrorPairs(ctx, conn, t, pr); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return tables, nil
+}
+
+// mirrorPairs: 成对的表的每行加上 A、B 对调的行(已经有的跳过)。
+func mirrorPairs(ctx context.Context, conn *pgx.Conn, t *table, pr *ir.Pair) error {
+	var cols, sel []string
+	for _, c := range t.cols {
+		name := c.Name
+		switch name {
+		case pr.A:
+			name = pr.B
+		case pr.B:
+			name = pr.A
+		}
+		cols = append(cols, pgx.Identifier{c.Name}.Sanitize())
+		sel = append(sel, pgx.Identifier{name}.Sanitize())
+	}
+	q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s <> %s ON CONFLICT DO NOTHING", pgx.Identifier{t.name}.Sanitize(),
+		strings.Join(cols, ", "), strings.Join(sel, ", "), pgx.Identifier{t.name}.Sanitize(), pgx.Identifier{pr.A}.Sanitize(), pgx.Identifier{pr.B}.Sanitize())
+	if _, err := conn.Exec(ctx, q); err != nil {
+		return fmt.Errorf("成对 %s: %w", t.name, err)
+	}
+	_, err := conn.Exec(ctx, "ANALYZE "+pgx.Identifier{t.name}.Sanitize())
+	return err
 }
 
 // quantile: 筛选的种类 → 取样的分位。

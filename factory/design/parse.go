@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -157,6 +158,7 @@ type Table struct {
 	Storage    *spec.Storage // 存储: JSON版本(逻辑表 → 物理表的映射)
 	ShardBy    string        // 分库: 分库键的列(按店铺分库等)
 	ShardWith  bool          // 分库: 随父(没有分库键的列: 行在关联到它的父行的那个库里)
+	Pair       []string      // 成对: 两个主键列(A, B)—— 有 (a, b) 的行就有 (b, a) 的行(双向的关系;验收 / 性能的数据也成对)
 }
 
 type Rule struct {
@@ -215,7 +217,7 @@ func loadDomain(dir string) (*Domain, error) {
 		d.Enums = append(d.Enums, en)
 	}
 	for _, p := range pairs(get(root, "表")) {
-		checkKeys(e, p.Val, "表 "+p.Key, append([]string{"说明", "主键", "更新方式", "列", "规则", "存储", "分库"}, sources.AllKeys()...)...)
+		checkKeys(e, p.Val, "表 "+p.Key, append([]string{"说明", "主键", "更新方式", "列", "规则", "存储", "分库", "成对"}, sources.AllKeys()...)...)
 		t := &Table{Name: p.Key, Desc: str(p.Val, "说明"), PrimaryKey: strs(e, get(p.Val, "主键"), "表 "+p.Key+" 的主键"), ColDesc: map[string]string{}, ColEnum: map[string]string{}, ColEncode: map[string]string{}}
 		switch str(p.Val, "更新方式") {
 		case "", "可以更新":
@@ -262,6 +264,12 @@ func loadDomain(dir string) (*Domain, error) {
 			for _, r := range rs.Content {
 				checkKeys(e, r, "表 "+p.Key+" 的规则", "规则", "数据库保证")
 				t.Rules = append(t.Rules, Rule{Text: str(r, "规则"), Enforced: str(r, "数据库保证") == "是"})
+			}
+		}
+		if get(p.Val, "成对") != nil {
+			t.Pair = strs(e, get(p.Val, "成对"), "表 "+p.Key+" 的成对")
+			if len(t.Pair) != 2 || t.Pair[0] == t.Pair[1] || !slices.Contains(t.PrimaryKey, t.Pair[0]) || !slices.Contains(t.PrimaryKey, t.Pair[1]) {
+				e.add(p.Line, "表 %s: 成对 写主键里的两个不同的列(例: [member_id, buddy_id]: 有 (a, b) 就有 (b, a))", p.Key)
 			}
 		}
 		t.ShardBy = str(p.Val, "分库")

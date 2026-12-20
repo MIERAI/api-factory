@@ -127,7 +127,21 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 			res.Outcome, res.Failed, res.Detail = Invalid, i, "no table "+op.Table
 			return false
 		}
+		if op.Only != "" && op.Each == "" { // 仅当(B4): 前面的幂等新建没有真的插入 / 前面的更新没有真的更新 → 不执行
+			p := res.Ops[refs[op.Only]]
+			flag := p.Created
+			if op.OnlyFlag == "已更新" {
+				flag = p.Ran
+			}
+			if !flag {
+				return true
+			}
+		}
 		r, outcome, detail := work.exec(ts, op, &evalCtx{in: in, item: item, now: now, prev: res.Ops[:i], refs: refs})
+		if outcome == Unmet && op.Skip { // 不满足: 跳过 —— 不是错误(Ran = false)
+			res.Ops[i] = OpResult{Row: r.Row}
+			return true
+		}
 		if outcome != OK {
 			res.Outcome, res.Failed, res.Detail = outcome, i, op.Name+": "+detail
 			if outcome == Unmet {

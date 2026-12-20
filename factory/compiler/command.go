@@ -257,6 +257,23 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 	if len(c.Output) != len(api.Response.Fields) {
 		return fmt.Errorf("composite command: %d outputs but %d response fields", len(c.Output), len(api.Response.Fields))
 	}
+	for i := range cmd.Ops { // 仅当(B4): 前面的操作要记下 新建 / 已更新(生成的代码按它决定执不执行)
+		o := &cmd.Ops[i]
+		if o.Only == "" {
+			continue
+		}
+		for j := 0; j < i; j++ {
+			if cmd.Ops[j].Name != o.Only {
+				continue
+			}
+			switch o.OnlyFlag {
+			case "新建":
+				cmd.Ops[j].Created = true
+			case "已更新":
+				cmd.Ops[j].Updated = true
+			}
+		}
+	}
 	for i, out := range c.Output {
 		if api.Response.Fields[i].Name != out.Field {
 			return fmt.Errorf("composite command: output %d is %s, response field is %s", i, out.Field, api.Response.Fields[i].Name)

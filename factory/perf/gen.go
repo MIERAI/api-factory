@@ -38,6 +38,7 @@ type table struct {
 	pattern    map[string]string               // text column / JSON key → request field format (digits / zip)
 	bounds     map[string]*bound               // CHECK ranges / lengths
 	regex      map[string]string               // CHECK col ~ 'regex'
+	distinct   [][2]string                     // CHECK col <> col2 (a pair: a <> b): generated rows where they are equal are dropped
 	refs       map[string]ref                  // column / JSON key → a parent's key
 	ymd        map[string]bool                 // integer column / JSON key read as a YYYYMMDD date (ymd)
 	serial     []string                        // identity / serial columns: the sequence continues after the data
@@ -204,6 +205,14 @@ func fill(ctx context.Context, conn *pgx.Conn, t *table) error {
 		exprs = append(exprs, e)
 	}
 	sql := fmt.Sprintf("INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM generate_series(1, %d) AS i", ident, strings.Join(cols, ", "), strings.Join(exprs, ", "), t.n)
+	if len(t.distinct) > 0 { // col <> col2: drop the few rows where the two happen to be equal
+		var conds []string
+		for _, d := range t.distinct {
+			conds = append(conds, fmt.Sprintf("g.%s IS DISTINCT FROM g.%s", pgx.Identifier{d[0]}.Sanitize(), pgx.Identifier{d[1]}.Sanitize()))
+		}
+		sql = fmt.Sprintf("INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT * FROM (SELECT %s FROM generate_series(1, %d) AS i) AS g(%s) WHERE %s",
+			ident, strings.Join(cols, ", "), strings.Join(exprs, ", "), t.n, strings.Join(cols, ", "), strings.Join(conds, " AND "))
+	}
 	if _, err := conn.Exec(ctx, sql); err != nil {
 		return fmt.Errorf("%w\n%s", err, sql)
 	}

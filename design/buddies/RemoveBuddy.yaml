@@ -1,0 +1,79 @@
+# ============================================================================
+# RemoveBuddy: 删好友(组合命令;双向两行一起删,两边的个数各减一)
+# ============================================================================
+API: RemoveBuddy
+说明: 登录者删掉一个好友(双向)
+背景: 双向的关系的样例(docs/design/g4-pairs-limits.md):两行一起删;表声明了 成对,验收造的数据里每行都有对调的行
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+同时抢: 否
+
+输入:
+  buddy_id: { 类型: 文本, 必填: 是, 长度: 1~64, 说明: 要删的好友 }
+
+操作:
+  - 甲:
+      删除: buddy_links
+      键: { member_id: 登录者, buddy_id: 输入.buddy_id }
+      找不到时: "not a buddy: {buddy_id}"
+  - 乙:
+      删除: buddy_links
+      键: { member_id: 输入.buddy_id, buddy_id: 登录者 }
+      找不到时: "buddy link broken: {buddy_id}"
+  - 计数甲:
+      幂等新建: buddy_counts
+      键: [member_id]
+      值: { member_id: 登录者, n: 0 }
+  - 减甲:
+      更新: buddy_counts
+      键: { member_id: 登录者 }
+      设置: { n: n - 1 }
+      条件: "n > 0"
+      不满足: 跳过
+      找不到时: "count not found"
+  - 计数乙:
+      幂等新建: buddy_counts
+      键: [member_id]
+      值: { member_id: 输入.buddy_id, n: 0 }
+  - 减乙:
+      更新: buddy_counts
+      键: { member_id: 输入.buddy_id }
+      设置: { n: n - 1 }
+      条件: "n > 0"
+      不满足: 跳过
+      找不到时: "count not found"
+
+输出:
+  buddy_id: { 说明: 删掉的好友, 来自: 甲.buddy_id }
+
+业务规则:
+  - 情况: 是好友
+    结果: 双向两行一起删,两边的个数各减一(已经是 0 就不减)
+  - 情况: 不是好友(删两次、本来就不是)
+    结果: 找不到,什么都不改
+
+例子:
+  登录者: m-1
+  准备数据:
+    buddy_links:
+      - { member_id: m-1, buddy_id: m-4, since: "2026-12-10 09:00" }
+      - { member_id: m-4, buddy_id: m-1, since: "2026-12-10 09:00" }
+    buddy_counts:
+      - { member_id: m-1, n: 1 }
+      - { member_id: m-4, n: 1 }
+  用例:
+    - 说明: 是好友 → 两行一起删,两边的个数各减一
+      输入: { buddy_id: m-4 }
+      结果: { buddy_id: m-4 }
+      之后:
+        buddy_links: []
+        buddy_counts:
+          - { member_id: m-1, n: 0 }
+          - { member_id: m-4, n: 0 }
+    - 说明: 不是好友 → 找不到
+      输入: { buddy_id: m-2 }
+      错误: 找不到
+      之后: 不变

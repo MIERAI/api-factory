@@ -225,6 +225,22 @@ func (e *progEnv) load() error {
 			}
 		})
 	}
+	// 成对(G10): 成对的两列 = 同一种东西(会员 ↔ 会员)。和它们连着的列都是同一种东西: 写进同一个请求值(登录者 / 输入.x)
+	// 的列、写进前面操作的返回值(操作.列)的列和那一列、条件里和登录者 / 输入比较的列。这些列用同一套值
+	// (entityPrefix-序号): 关系的两端、计数表、对方的行、码的主人才对得上
+	entity := e.entityColumns()
+	entityPrefix := ""
+	for _, pr := range e.plan.Pairs {
+		if entityPrefix == "" {
+			entityPrefix = strings.ToUpper(pr.A[:min(3, len(pr.A))])
+		}
+	}
+	var entityPool []any
+	if len(entity) > 0 {
+		for i := 0; i < entityKeys; i++ {
+			entityPool = append(entityPool, fmt.Sprintf("%s-%03d", entityPrefix, i+1))
+		}
+	}
 	e.state = &command.State{Tables: map[string]*command.TableState{}}
 	for _, t := range e.tables {
 		ct := e.cat[t]
@@ -235,6 +251,16 @@ func (e *progEnv) load() error {
 		}
 		for _, c := range ct.Cols {
 			h.pools[c.Name] = h.poolFor(c)
+		}
+		for _, c := range ct.Cols {
+			if entity[t+"."+c.Name] && len(entityPool) > 0 {
+				h.pools[c.Name] = entityPool
+				if h.entity == nil {
+					h.entity = map[string]bool{}
+				}
+				h.entity[c.Name] = true
+				h.entityPrefix = entityPrefix
+			}
 		}
 		digestKey := map[string]bool{}
 		for _, op := range e.ops { // 摘要的键(G2): 值域 = 原文的摘要(请求写原文,按摘要找行)
@@ -276,6 +302,12 @@ func (e *progEnv) load() error {
 								h.pools[a.Name] = append(h.pools[a.Name], v, v)
 							}
 						}
+						// 整数列和常数比大小(例: 个数 < 100 的上限): 值域加上常数和它的前后(上限刚好到 / 差一个都要出现)
+						if (x.Op == "<" || x.Op == "<=" || x.Op == ">" || x.Op == ">=") && a.Op == "col" && isIntSQL(a.Type) && b.Op == "const" && byCol[t][a.Name] == nil {
+							if v, err := strconv.ParseInt(b.Value, 10, 64); err == nil {
+								h.pools[a.Name] = append(h.pools[a.Name], v-1, v, v+1)
+							}
+						}
 						if a.Op == "col" && strings.HasPrefix(a.Type, "timestamp") && (b.Op == "now" || b.Op == "now_add") {
 							for _, d := range []time.Duration{-365 * 24 * time.Hour, -30 * 24 * time.Hour, -48 * time.Hour, -time.Minute,
 								time.Minute, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour} {
@@ -304,6 +336,15 @@ func (e *progEnv) load() error {
 		}
 		n := cmdInitialRows
 		perm := e.rnd.Perm(max(len(e.keys[t]), n))
+		if len(ct.PK) == 1 && h.entity[ct.PK[0]] && len(e.keys[t]) > entityKeys { // 成对的东西的表(计数 / 对方): 先用和关系的两端相同的那些键(大约 3/4)
+			head := e.rnd.Perm(entityKeys)[:entityKeys*3/4]
+			rest := e.rnd.Perm(len(e.keys[t]) - entityKeys)
+			perm = perm[:0]
+			perm = append(perm, head...)
+			for _, x := range rest {
+				perm = append(perm, x+entityKeys)
+			}
+		}
 		for i := 0; i < n; i++ {
 			row := map[string]any{}
 			if !generated {
@@ -341,6 +382,11 @@ func (e *progEnv) load() error {
 			}
 			_ = h.insertRaw(row) // 违反约束的被拒绝: 跳过
 		}
+		if pr := e.plan.PairOf(t); pr != nil { // 成对(G10): 每行加上 A、B 对调的行(双向的关系的另一半)
+			if err := mirrorPairs(e.ctx, e.conn, ct, pr); err != nil {
+				return err
+			}
+		}
 		// 序号的列(identity / serial;不只单列主键: 复合主键里的序号列也是,准备的行写了明确的值)→ 下一个值 = 最大值之后。
 		// 各表错开(不然两张表的新的 id 总是一样,"取错了操作的 id"测不出来)
 		var seqs [][2]string // 列, 序号
@@ -376,6 +422,31 @@ func (e *progEnv) load() error {
 }
 
 func contains(xs []string, x string) bool { return indexOf(xs, x) >= 0 }
+
+// mirrorPairs: 成对的表的每行加上 A、B 对调的行(已经有的 / 违反约束的跳过)。
+func mirrorPairs(ctx context.Context, conn *pgx.Conn, ct *command.Table, pr *ir.Pair) error {
+	var cols, sel []string
+	for _, c := range ct.Cols {
+		if c.Default != nil && c.Default.Generated {
+			continue
+		}
+		name := c.Name
+		switch name {
+		case pr.A:
+			name = pr.B
+		case pr.B:
+			name = pr.A
+		}
+		cols = append(cols, pgx.Identifier{c.Name}.Sanitize())
+		sel = append(sel, pgx.Identifier{name}.Sanitize())
+	}
+	q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE %s <> %s ON CONFLICT DO NOTHING", pgx.Identifier{pr.Table}.Sanitize(),
+		strings.Join(cols, ", "), strings.Join(sel, ", "), pgx.Identifier{pr.Table}.Sanitize(), pgx.Identifier{pr.A}.Sanitize(), pgx.Identifier{pr.B}.Sanitize())
+	if _, err := conn.Exec(ctx, q); err != nil {
+		return fmt.Errorf("成对 %s: %w", pr.Table, err)
+	}
+	return nil
+}
 
 func walkExpr(x *ir.CmdExpr, f func(*ir.CmdExpr)) {
 	if x == nil {
@@ -925,9 +996,13 @@ func hits(r command.ProgResult, a progAim) bool {
 		}
 		return len(r.Ops) > a.op && r.Ops[a.op].Ran
 	case command.Created, command.Hit:
-		return r.Outcome == command.OK && len(r.Ops) > a.op && r.Ops[a.op].Created == (a.out == command.Created)
+		return r.Outcome == command.OK && len(r.Ops) > a.op && r.Ops[a.op].Ran && r.Ops[a.op].Created == (a.out == command.Created)
 	case command.Invalid:
 		return r.Outcome == command.Invalid
+	case command.Unmet: // 不满足: 跳过 的操作: 没有执行、行在(Row = 现在的行)
+		if len(r.Ops) > a.op && !r.Ops[a.op].Ran && r.Ops[a.op].Row != nil {
+			return true
+		}
 	}
 	return r.Failed == a.op && r.Outcome == a.out
 }
@@ -952,6 +1027,30 @@ func (e *progEnv) find(a progAim) map[string]any {
 			continue
 		}
 		if hits(e.run(e.state.Clone(), req), a) {
+			return req
+		}
+	}
+	return nil
+}
+
+// findWrites: 抽样到成功、而且至少做 k 个写操作的请求(仅当 / 不满足: 跳过 的操作没有执行就不算写)。
+func (e *progEnv) findWrites(k int) map[string]any {
+	for i := 0; i < progSamples; i++ {
+		req := e.sample()
+		if bad, err := e.val.invalid(req); err != nil || bad {
+			continue
+		}
+		r := e.run(e.state.Clone(), req)
+		if r.Outcome != command.OK {
+			continue
+		}
+		n := len(e.api.Command.Emits)
+		for _, o := range r.Ops {
+			if o.Ran {
+				n++
+			}
+		}
+		if n >= k {
 			return req
 		}
 	}
@@ -1271,7 +1370,16 @@ func (e *progEnv) needs() []progAim {
 		out = append(out, progAim{i, command.OK, 0})
 		switch op.Kind {
 		case "update", "delete":
+			if e.mirrorOf(i) >= 0 { // 成对: 前面的操作删 / 改了对调的行,这一行一定在(不存在是数据坏了,不是要覆盖的结果)
+				if op.Cond != nil {
+					out = append(out, progAim{i, command.Unmet, 0})
+				}
+				continue
+			}
 			for _, k := range op.Key {
+				if e.ensured(i) { // 前面的幂等新建按同一个键建了这一行: 不会不存在
+					break
+				}
 				if _, dig := command.DigestInput(k.Expr); k.Expr.Op == "input" || dig {
 					out = append(out, progAim{i, command.NotFound, 0})
 					break
@@ -1292,6 +1400,114 @@ func (e *progEnv) needs() []progAim {
 		}
 	}
 	return out
+}
+
+// entityColumns: 成对的表的两列和连着的列("表.列")。没有成对的表 → 空。
+func (e *progEnv) entityColumns() map[string]bool {
+	parent := map[string]string{}
+	var find func(x string) string
+	find = func(x string) string {
+		if p, ok := parent[x]; ok && p != x {
+			r := find(p)
+			parent[x] = r
+			return r
+		}
+		parent[x] = x
+		return x
+	}
+	union := func(a, b string) { parent[find(a)] = find(b) }
+	tableOf := map[string]string{}
+	for _, op := range e.ops {
+		tableOf[op.Name] = op.Table
+	}
+	token := func(x *ir.CmdExpr) string {
+		if n, ok := reqName(x); ok {
+			return "req:" + n
+		}
+		if x != nil && x.Op == "ref" {
+			return "col:" + tableOf[x.Ref] + "." + x.Name
+		}
+		return ""
+	}
+	for _, op := range e.ops {
+		for _, v := range append(append([]ir.CommandVal{}, op.Key...), op.Values...) {
+			if tk := token(v.Expr); tk != "" {
+				union("col:"+op.Table+"."+v.Column, tk)
+			}
+		}
+		walkExpr(op.Cond, func(x *ir.CmdExpr) {
+			if (x.Op == "=" || x.Op == "<>") && len(x.Args) == 2 && x.Args[0].Op == "col" {
+				if tk := token(x.Args[1]); tk != "" {
+					union("col:"+op.Table+"."+x.Args[0].Name, tk)
+				}
+			}
+		})
+	}
+	roots := map[string]bool{}
+	for _, pr := range e.plan.Pairs {
+		for _, op := range e.ops {
+			if op.Table == pr.Table {
+				roots[find("col:"+pr.Table+"."+pr.A)] = true
+				roots[find("col:"+pr.Table+"."+pr.B)] = true
+			}
+		}
+	}
+	out := map[string]bool{}
+	for x := range parent {
+		if strings.HasPrefix(x, "col:") && roots[find(x)] {
+			out[strings.TrimPrefix(x, "col:")] = true
+		}
+	}
+	return out
+}
+
+// ensured: 操作 i(更新 / 删除)之前有同一张表的幂等新建,主键的每一列的值和 i 的键一样(行一定在)。
+func (e *progEnv) ensured(i int) bool {
+	op := e.ops[i]
+	for j := 0; j < i; j++ {
+		p := e.ops[j]
+		if p.Table != op.Table || p.Kind != "insert_idempotent" || p.Each != op.Each {
+			continue
+		}
+		vals := map[string]string{}
+		for _, v := range p.Values {
+			vals[v.Column] = command.Format(v.Expr)
+		}
+		same := len(op.Key) > 0
+		for _, k := range op.Key {
+			if x, ok := vals[k.Column]; !ok || x != command.Format(k.Expr) {
+				same = false
+			}
+		}
+		if same {
+			return true
+		}
+	}
+	return false
+}
+
+// mirrorOf: 操作 i 的键是前面某个同一张成对的表、同一种操作的键的 A、B 对调 → 那个操作的下标;否则 -1。
+func (e *progEnv) mirrorOf(i int) int {
+	op := e.ops[i]
+	pr := e.plan.PairOf(op.Table)
+	if pr == nil {
+		return -1
+	}
+	keyOf := func(o ir.CommandOp, col string) string {
+		for _, k := range o.Key {
+			if k.Column == col {
+				return command.Format(k.Expr)
+			}
+		}
+		return "?" + col
+	}
+	for j := 0; j < i; j++ {
+		p := e.ops[j]
+		if p.Table == op.Table && p.Kind == op.Kind && keyOf(p, pr.A) == keyOf(op, pr.B) && keyOf(p, pr.B) == keyOf(op, pr.A) {
+			return j
+		}
+	}
+	return -1
 }
 
 // inputUnique: 新建的某个唯一键的列全部来自输入(重复的键会冲突)。
@@ -1323,8 +1539,8 @@ func (e *progEnv) diff() []Result {
 		}
 	}
 	aims = append(aims, progAim{-1, command.Invalid, 0}, progAim{-1, command.Invalid, 0})
-	for _, a := range e.clauseAims() {
-		aims = append(aims, a, a)
+	for _, a := range e.clauseAims() { // 每个子句 3 次(变异的余量 ≥ 3: 去掉一个子句的变异要被 3 个用例抓到)
+		aims = append(aims, a, a, a)
 	}
 	total := max(cmdRequests, len(aims)+8)
 	for len(aims) < total {
@@ -1357,7 +1573,10 @@ func (e *progEnv) diff() []Result {
 			if o.Ran {
 				counts[progAim{k, command.OK, 0}]++
 			}
-			if e.ops[k].Kind == "insert_idempotent" {
+			if !o.Ran && o.Row != nil && e.ops[k].Skip { // 不满足: 跳过
+				counts[progAim{k, command.Unmet, 0}]++
+			}
+			if e.ops[k].Kind == "insert_idempotent" && o.Ran {
 				if o.Created {
 					counts[progAim{k, command.Created, 0}]++
 				} else {
@@ -1396,12 +1615,12 @@ func (e *progEnv) faults() []Result {
 	for k := 1; k <= len(e.ops)+len(e.api.Command.Emits); k++ { // 发出: outbox 的每一行也是一个写操作
 		for rep := 1; rep <= reps; rep++ {
 			name := fmt.Sprintf("故障注入: 第 %d 个写操作之后失败 #%d", k, rep)
-			req := e.find(progAim{-1, command.OK, 0})
-			for try := 0; req == nil && try < 3; try++ { // 这份随机初始状态里造不出来(例: 没有已下架的商品可以重新上架)→ 换一份
+			req := e.findWrites(k)
+			for try := 0; req == nil && try < 8; try++ { // 这份随机初始状态里造不出来(例: 没有已下架的商品可以重新上架;仅当 / 跳过 的操作都执行的组合少见)→ 换一份
 				if err := e.load(); err != nil {
 					break
 				}
-				req = e.find(progAim{-1, command.OK, 0})
+				req = e.findWrites(k)
 			}
 			if req == nil {
 				results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: false, Detail: "造不出全部成功的请求"}))

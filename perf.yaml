@@ -1,4 +1,5 @@
 # factory perf(make perf)的已知边界: API → 原因。列在这里的 API 的失败记为 ◇(已知边界),不挡 CI;
 # 不再失败时 perf 会提示删除。只写工厂 / 设计的边界(要改工厂才能修的),缺索引之类的直接修。
 # 2026-11-24: 以前的两项(筛选不下推过关联 / JSON 整数键对不上表达式索引)已在工厂修好(core/pushdown.go、core/keyindex.go)。
-boundaries: {}
+boundaries:
+  buddies.remove-buddy: "设计的取舍(docs/design/g4-pairs-limits.md §2.2): 删好友要改两个人的个数行,个数行被这个人的所有关系共用;perf 的数据每人有几百个好友,不同的关系同时删会等同一个人的个数行(锁等待 1~4%)。个数和关系要在同一个事务里,不拆"

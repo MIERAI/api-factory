@@ -8,6 +8,7 @@ package perf
 //	col  >|>=|<|<=  number                       a numeric range (bounds)
 //	length(col) / char_length(col)  op  number   a text length range
 //	col <> ''                                    not empty (generated text never is)
+//	col <> col2                                  two columns differ (a pair: a <> b): rows where they are equal are dropped
 //	col ~ 'regex'                                values generated from the regex (regex.go: classes, literals, {m,n})
 //	isfinite(col), col IS NULL OR …              no constraint on generated values
 //
@@ -33,6 +34,7 @@ var (
 	numRe    = regexp.MustCompile(`^\(?(-?\d+(?:\.\d+)?)\)?(?:::[\w ]+)?$`)
 	emptyRe  = regexp.MustCompile(`^''(?:::[\w ]+)?$`)
 	regexRe  = regexp.MustCompile(`^(\w+) ~ '((?:[^']|'')*)'(?:::text)?$`)
+	colNeRe  = regexp.MustCompile(`^([a-z_]\w*) <> ([a-z_]\w*)$`)
 	finiteRe = regexp.MustCompile(`^isfinite\((\w+)\)$`)
 	nullRe   = regexp.MustCompile(`^(\w+) IS (?:NOT )?NULL$`)
 	castRe   = regexp.MustCompile(`\((\w+)\)::(?:character varying|double precision|\w+)`)
@@ -89,6 +91,11 @@ func (t *table) parseAtom(a, def string) error {
 		}
 		t.checked[m[1]] = true
 		t.regex[m[1]] = re
+		return nil
+	}
+	if m := colNeRe.FindStringSubmatch(a); m != nil {
+		t.checked[m[1]], t.checked[m[2]] = true, true
+		t.distinct = append(t.distinct, [2]string{m[1], m[2]})
 		return nil
 	}
 	if m := cmpRe.FindStringSubmatch(a); m != nil {

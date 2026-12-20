@@ -37,6 +37,53 @@
     ]
   },
   {
+    "id": "buddies.add-buddy",
+    "method": "AddBuddy",
+    "summary": "登录者把一个会员加为好友(双向),返回成为好友的时间和这次是不是新加的",
+    "path": "/factory.buddies.v1.BuddyService/AddBuddy",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "新加 → 双向两行,两边的个数各加一(对方第一次 = 计数的行新建)",
+        "request": {
+          "buddy_id": "m-2"
+        },
+        "response": {
+          "added": true,
+          "since": "2026-12-20T01:00:00Z"
+        }
+      },
+      {
+        "name": "已经是好友 → 成功,不改,个数不加",
+        "request": {
+          "buddy_id": "m-4"
+        },
+        "response": {
+          "added": false,
+          "since": "2026-12-10T00:00:00Z"
+        }
+      }
+    ]
+  },
+  {
+    "id": "buddies.remove-buddy",
+    "method": "RemoveBuddy",
+    "summary": "登录者删掉一个好友(双向)",
+    "path": "/factory.buddies.v1.BuddyService/RemoveBuddy",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "是好友 → 两行一起删,两边的个数各减一",
+        "request": {
+          "buddy_id": "m-4"
+        },
+        "response": {
+          "buddy_id": "m-4"
+        }
+      }
+    ]
+  },
+  {
     "id": "catalog.get-product-label",
     "method": "GetProductLabel",
     "summary": "商品コードとラベルコードを指定して、ラベルの現在の文言を返す。なければ found = false",

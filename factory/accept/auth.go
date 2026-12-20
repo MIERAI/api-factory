@@ -193,7 +193,7 @@ func hasControl(s string) bool {
 //   - 登录者 / 运营: 没登录 → 401
 //   - 登录者: 以运营调用 → 403(级别不是包含关系);运营: 以登录者调用 → 403
 //   - 用到 登录者 的 API: 请求里没有绑定登录者的字段(客户端没有办法指定别人)
-func accessResults(rawURL string, api *ir.API) []Result {
+func accessResults(rawURL string, api *ir.API, plan *ir.Plan) []Result {
 	res := func(name string, ok bool, detail string) Result {
 		return Result{Spec: api.ID, Suite: "auto:访问", Case: name, Passed: ok, Detail: detail}
 	}
@@ -210,7 +210,7 @@ func accessResults(rawURL string, api *ir.API) []Result {
 		check("没登录 → 401", AnonymousActor, 401)
 		check("登录者调用运营的 API → 403", DefaultActor, 403)
 	}
-	if cols := actorColumns(api); len(cols) > 0 {
+	if cols := actorColumns(api, plan); len(cols) > 0 {
 		var bad []string
 		for _, c := range cols {
 			if api.Request.Field(c) != nil {
@@ -228,7 +228,7 @@ func accessResults(rawURL string, api *ir.API) []Result {
 
 // impersonation: 用到 登录者 的查询: 在人写的用例的请求里加上绑定登录者的列(值 = 别人)→ 结果和不加时一样(多余的字段被忽略)。
 func impersonation(rawURL string, api *ir.API, c spec.Case) []Result {
-	cols := actorColumns(api)
+	cols := actorColumns(api, nil)
 	if len(cols) == 0 || api.Pipeline == nil || c.Actor == "" || c.Expect.Code != "" || len(c.Steps) > 0 {
 		return nil
 	}
@@ -272,7 +272,8 @@ func testEntryResults(baseURL string) []Result {
 }
 
 // actorColumns: 和登录者绑定的列(查询: 列 = 登录者 的条件;命令: 键 / 值 = 登录者),排序去重。
-func actorColumns(api *ir.API) []string {
+// 成对的表(plan.Pairs)的两列不算: (登录者, 输入.x) 和 (输入.x, 登录者) 是双向的关系的两行,不是冒充。
+func actorColumns(api *ir.API, plan *ir.Plan) []string {
 	seen := map[string]bool{}
 	if api.Pipeline != nil {
 		var walk func(x *core.Expr)
@@ -299,7 +300,14 @@ func actorColumns(api *ir.API) []string {
 	}
 	if api.Command != nil {
 		for _, op := range command.OpsOf(api.Command) {
+			var pr *ir.Pair
+			if plan != nil {
+				pr = plan.PairOf(op.Table)
+			}
 			for _, v := range append(append([]ir.CommandVal{}, op.Key...), op.Values...) {
+				if pr != nil && (v.Column == pr.A || v.Column == pr.B) {
+					continue
+				}
 				if v.Expr != nil && v.Expr.Op == "actor" {
 					seen[v.Column] = true
 				}

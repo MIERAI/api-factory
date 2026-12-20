@@ -358,5 +358,17 @@ run "码: 响应里的码不是存的那个"                     $GI 's/Code:(\s
 run "用码: 没校验过期"                               $GR 's/txn\.And\(txn\.Cmp\(">", txn\.C\("expires_at"\), txn\.V\(clock\.Now\(ctx\)\)\), /txn.And(/'
 run "用码: 可以用两次"                               $GR 's/, txn\.Cmp\("=", txn\.C\("uses"\), txn\.V\(int32\(0\)\)\)\)/)/'
 run "用码: 按原文找(键不是摘要)"                     $GR 's/\{Name: "code_digest", Value: secret\.MustSign\("INVITE_KEY", "invite-v1", m\.GetCode\(\)\)\}/{Name: "code_digest", Value: m.GetCode()}/; s/\z/\nvar _ = secret.Digest\n/'
+# 成对、上限、对方已注销(docs/design/g4-pairs-limits.md): 只写一边 / 没查上限 / 重试时计数多加 / 没查已注销 → 差分测试(成对的数据)要抓到
+BA=internal/handler/buddies/add_buddy_gen.go
+BR=internal/handler/buddies/remove_buddy_gen.go
+run "成对: 加好友只写一边"                           $BA 's/\{Name: "member_id", Value: m\.GetBuddyId\(\)\},\n(\s+)\{Name: "buddy_id", Value: me\},/{Name: "member_id", Value: me},\n$1\{Name: "buddy_id", Value: m.GetBuddyId()},/'
+run "上限: 没查个数"                                 $BA 's/\n\s+Cond:\s+txn\.Cmp\("<", txn\.C\("n"\), txn\.V\(int32\(500\)\)\),//'
+run "上限: 上限差一(< 500 写成 <= 500)"                  $BA 's/txn\.Cmp\("<", txn\.C\("n"\), txn\.V\(int32\(500\)\)\)/txn.Cmp("<=", txn.C("n"), txn.V(int32(500)))/g'
+run "仅当: 已经是好友时计数也加(B4)"                 $BA 's/if created2 \{/if true {/'
+run "对方: 没查已注销"                               $BA 's/txn\.And\(txn\.Cmp\("=", txn\.C\("state"\), txn\.V\(int32\(1\)\)\), (txn\.Cmp\("<>", txn\.C\("member_id"\), txn\.V\(me\)\))\)/$1/'
+run "对方: 可以加自己"                               $BA 's/txn\.And\((txn\.Cmp\("=", txn\.C\("state"\), txn\.V\(int32\(1\)\)\)), txn\.Cmp\("<>", txn\.C\("member_id"\), txn\.V\(me\)\)\)/$1/'
+run "成对: 删好友只删一边"                           $BR 's/\{Name: "member_id", Value: m\.GetBuddyId\(\)\},\n(\s+)\{Name: "buddy_id", Value: me\},/{Name: "member_id", Value: me},\n$1\{Name: "buddy_id", Value: m.GetBuddyId()},/'
+run "删好友: 计数没减"                               $BR 's/Expr: txn\.Sub\(txn\.C\("n"\), txn\.V\(int32\(1\)\)\)/Expr: txn.C("n")/'
+run "跳过: 条件不成立当成错误"                       $BR 's/err != nil && txn\.ReasonOf\(err\) != txn\.Unmet \{/err != nil {/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short

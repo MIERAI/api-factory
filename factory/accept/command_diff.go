@@ -56,6 +56,10 @@ type cmdEnv struct {
 	rows0  int // 初始状态的行数
 	// wideKeys: 文本的主键的候选补零到更长(最小长度 > 7 的键;R3-2)
 	wideKeys bool
+	// entity: 成对(G10)的同一种东西的列(这张表里的);它们的主键的候选用同一套值(entityPrefix-序号),
+	// 关系的两端、计数表、对方的行才对得上。两列都在主键里(成对的表)→ 各种不同的组合
+	entity       map[string]bool
+	entityPrefix string
 }
 
 func runCommandDiff(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API) []Result {
@@ -272,6 +276,9 @@ func ratText(r *big.Rat) string {
 	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
 }
 
+// entityKeys: 成对的表的两端的候选的个数(单列主键的同一种东西的表: 前 entityKeys 个和它们相同)。
+const entityKeys = 24
+
 // keySpace: 主键的候选(n 个不同的、请求合法的值)。
 func (e *cmdEnv) keySpace(n int) [][]any {
 	var out [][]any
@@ -315,6 +322,24 @@ func (e *cmdEnv) keyValue(c command.Column, i, j int) any {
 	switch c.Type {
 	case "int2", "int4", "int8":
 		return int64(i + 1)
+	}
+	if e.entity[c.Name] && !e.wideKeys {
+		var ents []string
+		for _, col := range e.t.PK {
+			if e.entity[col] {
+				ents = append(ents, col)
+			}
+		}
+		k := i
+		if len(ents) == 2 { // 成对的表: (a, b) 的各种组合,a ≠ b
+			const m = entityKeys
+			a := i % m
+			k = a
+			if c.Name == ents[1] {
+				k = (a + 1 + (i/m)%(m-1)) % m
+			}
+		}
+		return fmt.Sprintf("%s-%03d", e.entityPrefix, k+1)
 	}
 	f := e.byCol[c.Name]
 	if d := constraints.DomainOf(f); d != nil && !e.wideKeys {
