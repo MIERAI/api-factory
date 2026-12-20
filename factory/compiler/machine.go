@@ -232,7 +232,7 @@ func machineIR(s *spec.Spec, api *ir.API, cat *catalog, md protoreflect.MethodDe
 		}
 		seen[t.On] = true
 		ct := m.Contract(t.On)
-		r := ir.MachineReceive{Type: t.On, Kind: ct.Kind, Version: ct.Version, Method: m.Name + "On" + pascalType(t.On), KeyField: ct.Subject}
+		r := ir.MachineReceive{Type: t.On, Kind: ct.Kind, Version: ct.Version, Method: spec.MachineHandlerMethod(m.Name, t.On), KeyField: ct.Subject}
 		late := map[string]bool{}
 		for _, u := range m.Transitions {
 			if u.On != t.On {
@@ -271,14 +271,6 @@ func reachable(from string, next map[string][]string) map[string]bool {
 	return seen
 }
 
-// pascalType: inventory.reservation_failed → InventoryReservationFailed。
-func pascalType(t string) string {
-	var b strings.Builder
-	for _, p := range strings.FieldsFunc(t, func(r rune) bool { return r == '.' || r == '_' }) {
-		b.WriteString(strings.ToUpper(p[:1]) + p[1:])
-	}
-	return b.String()
-}
 
 func upperSnakeName(pascal string) string {
 	var b strings.Builder

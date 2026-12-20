@@ -77,14 +77,14 @@ func config() cfg {
 }
 
 // The queues the generated wiring declares (cmd/server/wiring_gen.go of each project; the system's topology.json, applied
-// before the services start, has the same): <service>.<message type>.
+// before the services start, has the same): one per handler, <project>.<domain>.<handler>.
 var consumedQueues = []string{
-	"inventory.catalog.product_created",
-	"inventory.inventory.reserve", "inventory.inventory.commit", "inventory.inventory.release",
-	"payment.payment.charge",
-	"notification.order.confirmed", "notification.order.cancelled",
-	"order.inventory.reserved", "order.inventory.reservation_failed", "order.inventory.committed", "order.inventory.released",
-	"order.payment.succeeded", "order.payment.failed",
+	"inventory.inventory.InitStock",
+	"inventory.inventory.ReserveStock", "inventory.inventory.CommitStock", "inventory.inventory.ReleaseStock",
+	"payment.payment.ChargePayment",
+	"notification.notification.RecordOrderConfirmed", "notification.notification.RecordOrderCancelled",
+	"order.order.OrderSagaOnInventoryReserved", "order.order.OrderSagaOnInventoryReservationFailed", "order.order.OrderSagaOnInventoryCommitted", "order.order.OrderSagaOnInventoryReleased",
+	"order.order.OrderSagaOnPaymentSucceeded", "order.order.OrderSagaOnPaymentFailed",
 }
 
 func main() {
@@ -311,7 +311,7 @@ func (d *driver) run(ctx context.Context) {
 		return d.expectStock(a, 10, 0)
 	})
 	d.step("M13 product_created again (new id) → stock row unchanged", func() error {
-		h := map[string]string{"handler": "inventory.catalog.product_created", "outcome": "ok"}
+		h := map[string]string{"handler": "inventory.inventory.InitStock", "outcome": "ok"}
 		before, err := metric(d.c.inventoryMet, "factory_messages_total", h)
 		if err != nil {
 			return err
@@ -482,31 +482,31 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.expectStock(a, 7, 0); err != nil {
 			return err
 		}
-		if err := d.expectDLQ("order.inventory.released", released.ID, "poison"); err != nil {
+		if err := d.expectDLQ("order.order.OrderSagaOnInventoryReleased", released.ID, "poison"); err != nil {
 			return fmt.Errorf("the saga on an unknown order: %w", err)
 		}
-		return d.expectDLQ("order.inventory.reservation_failed", failed.ID, "poison")
+		return d.expectDLQ("order.order.OrderSagaOnInventoryReservationFailed", failed.ID, "poison")
 	})
 
 	// ── redelivery: the same message id is processed once ──
 	d.step("redeliver payment.charge (same id) → duplicate, no second reply", func() error {
-		return d.redeliver(charge1, message.Command, d.c.paymentMet, "payment.payment.charge", "payment.succeeded", o1, func() error {
+		return d.redeliver(charge1, message.Command, d.c.paymentMet, "payment.payment.ChargePayment", "payment.succeeded", o1, func() error {
 			return d.expectPayment(o1, "PAYMENT_STATUS_SUCCEEDED", "")
 		})
 	})
 	d.step("redeliver inventory.reserved (same id) → saga: duplicate, no second command", func() error {
-		return d.redeliver(reserved1, message.Event, d.c.orderMet, "order.inventory.reserved", "payment.charge", o1, func() error {
+		return d.redeliver(reserved1, message.Event, d.c.orderMet, "order.order.OrderSagaOnInventoryReserved", "payment.charge", o1, func() error {
 			return d.expectOrder(o1, "ORDER_STATUS_CONFIRMED")
 		})
 	})
 	d.step("redeliver order.confirmed (same id) → still one notification", func() error {
-		return d.redeliver(confirmed1, message.Event, d.c.notificationMet, "notification.order.confirmed", "", o1, func() error {
+		return d.redeliver(confirmed1, message.Event, d.c.notificationMet, "notification.notification.RecordOrderConfirmed", "", o1, func() error {
 			return d.expectNotifications(o1, []string{confirmed1.ID}, "NOTIFICATION_KIND_ORDER_CONFIRMED")
 		})
 	})
 	// ── late answers: the same content with a new id (a resend's second answer) is ignored by the saga ──
 	d.step("late inventory.reserved (new id) for a confirmed order → ignored", func() error {
-		before, err := metric(d.c.orderMet, "factory_messages_total", map[string]string{"handler": "order.inventory.reserved", "outcome": "business"})
+		before, err := metric(d.c.orderMet, "factory_messages_total", map[string]string{"handler": "order.order.OrderSagaOnInventoryReserved", "outcome": "business"})
 		if err != nil {
 			return err
 		}
@@ -515,7 +515,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publish(message.Event, late, nil); err != nil {
 			return err
 		}
-		if err := d.awaitMetric(d.c.orderMet, "factory_messages_total", map[string]string{"handler": "order.inventory.reserved", "outcome": "business"}, before+1); err != nil {
+		if err := d.awaitMetric(d.c.orderMet, "factory_messages_total", map[string]string{"handler": "order.order.OrderSagaOnInventoryReserved", "outcome": "business"}, before+1); err != nil {
 			return err
 		}
 		time.Sleep(d.c.quiet)
@@ -553,7 +553,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publishRaw(topology.DefaultExchanges.Commands, "inventory.reserve", id, "inventory.reserve", []byte("not json"), nil); err != nil {
 			return err
 		}
-		return d.expectDLQ("inventory.inventory.reserve", id, "poison")
+		return d.expectDLQ("inventory.inventory.ReserveStock", id, "poison")
 	})
 	d.step("poison: contract violation (qty 0) → DLQ, no reply", func() error {
 		o := d.nextOrder()
@@ -561,7 +561,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publish(message.Command, ev, nil); err != nil {
 			return err
 		}
-		if err := d.expectDLQ("inventory.inventory.reserve", ev.ID, "poison"); err != nil {
+		if err := d.expectDLQ("inventory.inventory.ReserveStock", ev.ID, "poison"); err != nil {
 			return err
 		}
 		return d.expectNone("inventory.", o)
@@ -572,7 +572,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publish(message.Command, ev, nil); err != nil {
 			return err
 		}
-		if err := d.expectDLQ("inventory.inventory.reserve", ev.ID, "poison"); err != nil {
+		if err := d.expectDLQ("inventory.inventory.ReserveStock", ev.ID, "poison"); err != nil {
 			return err
 		}
 		if err := d.expectNone("inventory.", o); err != nil {
@@ -587,7 +587,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publish(message.Command, ev, nil); err != nil {
 			return err
 		}
-		if err := d.expectDLQ("payment.payment.charge", ev.ID, "poison"); err != nil {
+		if err := d.expectDLQ("payment.payment.ChargePayment", ev.ID, "poison"); err != nil {
 			return err
 		}
 		return d.expectNone("payment.", o)
@@ -605,7 +605,7 @@ func (d *driver) run(ctx context.Context) {
 		if err := d.publish(message.Event, ev, nil); err != nil {
 			return err
 		}
-		if err := d.expectDLQ("order.inventory.committed", ev.ID, "poison"); err != nil {
+		if err := d.expectDLQ("order.order.OrderSagaOnInventoryCommitted", ev.ID, "poison"); err != nil {
 			return err
 		}
 		return d.expectOrder(o, "ORDER_STATUS_CANCELLED")

@@ -3655,6 +3655,33 @@
     ]
   },
   {
+    "id": "schedules.schedule-account-report",
+    "method": "ScheduleAccountReport",
+    "summary": "收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)(收到 account.opened v1;入口 = RabbitMQ 的队列,不是 HTTP)",
+    "path": "/factory.schedules.v1.ScheduleMessageHandlerService/ScheduleAccountReport",
+    "pattern": "message",
+    "cases": [
+      {
+        "name": "新账户 → 登记每天 3 点",
+        "request": {
+          "account_id": "ACC-002",
+          "balance": 1200,
+          "opened_at": "2026-11-22T00:59:00Z"
+        },
+        "response": {}
+      },
+      {
+        "name": "已经有设置的账户 → 不覆盖",
+        "request": {
+          "account_id": "ACC-001",
+          "balance": 5000,
+          "opened_at": "2026-11-22T00:59:00Z"
+        },
+        "response": {}
+      }
+    ]
+  },
+  {
     "id": "schedules.update-job-schedule",
     "method": "UpdateJobSchedule",
     "summary": "改一个任务类型的定时设置(执行的时刻、是否启用)。请求带读到的版本号,版本号不一致(别人先改过)时不改",

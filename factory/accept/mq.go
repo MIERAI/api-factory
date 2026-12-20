@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -129,6 +130,11 @@ func runMQ(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API, 
 		problems = append(problems, fmt.Sprintf("去重表 %d 行(应该 1)", len(p)))
 	}
 	add("同一个 id 再发 → 只处理一次", problems, "duplicate ✓")
+	// 同一个项目里别的领域也收这种消息: 每个订阅者一个队列,各收一份、各自去重、各自死信,故障只影响一方
+	subs := plan.Subscribers(api.Command.Receive.Type)
+	if len(subs) > 1 {
+		out = append(out, e.fanout(subs, base)...)
+	}
 	// 毒消息 → DLQ;requeue 保留 id → 还是毒消息 → 回到 DLQ
 	b := broker.New(amqpURL, "factory-accept")
 	defer b.Close()
@@ -172,6 +178,154 @@ func runMQ(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.API, 
 		problems = append(problems, fmt.Sprintf("去重表 %d 行(应该 1: 只生效一次)", len(p)))
 	}
 	add("暂时性错误 → 重试队列 → 成功(只生效一次)", problems, "✓")
+	return out
+}
+
+// fanout: 同一种消息的几个订阅者(同一个项目的几个领域)。e.queue 是其中之一。
+//   - 发 n 条: 每条在去重表里每个订阅者各一行(处理器名 = 各自的队列名)= 每个订阅者都收到了,没有互相抢
+//   - 毒消息: 每个订阅者的 DLQ 各一份
+//   - 故障只注入 e.queue(x-factory-fault-handler): 它经过重试队列(≥ 1s)才成功,别的订阅者不受影响(不经过重试)
+func (e *mqEnv) fanout(subs []ir.Subscriber, base *spec.Case) []Result {
+	var out []Result
+	add := func(name string, problems []string, ok string) {
+		out = append(out, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: "RabbitMQ: " + name, Passed: len(problems) == 0, Detail: strings.Join(append([]string{ok}, problems...), " | ")}))
+	}
+	want := map[string]bool{}
+	for _, s := range subs {
+		want[s.Queue] = true
+	}
+	if err := e.reset(); err != nil {
+		add("扇出", []string{err.Error()}, "")
+		return out
+	}
+	const n = 10
+	ids := make([]string, n)
+	var problems []string
+	for i := range ids {
+		ids[i] = message.NewID()
+		problems = append(problems, e.publish(e.envelope(ids[i], base.Request), ids[i], nil)...)
+	}
+	got := map[string]map[string]bool{} // id → 处理了它的处理器
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(150 * time.Millisecond) {
+		got = e.handlersOf(ids)
+		if complete(got, ids, want) {
+			break
+		}
+	}
+	short := 0
+	for _, id := range ids {
+		if !sameSet(got[id], want) {
+			short++
+			if short == 1 {
+				problems = append(problems, fmt.Sprintf("%s: 处理了它的 %v(期待每个订阅者各一次: %v)", id, keys(got[id]), keys(want)))
+			}
+		}
+	}
+	if short > 0 {
+		problems = append(problems, fmt.Sprintf("%d / %d 条没有被每个订阅者各处理一次", short, n))
+	}
+	add(fmt.Sprintf("%d 个订阅者(同一个项目的不同领域)各收到每一条、各自去重", len(subs)), problems, "✓")
+
+	// 毒消息 → 每个订阅者的 DLQ 各一份
+	b := broker.New(e.url, "factory-accept")
+	defer b.Close()
+	d0 := map[string]int{}
+	for q := range want {
+		d0[q], _ = consume.QueueDepth(e.ctx, b, topology.DLQ(q))
+	}
+	pid := message.NewID()
+	problems = e.publish(e.envelope(pid, map[string]any{}), pid, nil)
+	for q := range want {
+		problems = append(problems, waitDepth(e.ctx, b, topology.DLQ(q), d0[q]+1, 10*time.Second)...)
+		_, _ = consume.DLQDrop(e.ctx, b, q, 1000)
+	}
+	add("毒消息 → 每个订阅者的 DLQ 各一份", problems, "✓")
+
+	// 故障只注入 e.queue: 它经过重试才成功;别的订阅者马上处理、不经过重试
+	if err := e.reset(); err != nil {
+		add("故障只影响一方", []string{err.Error()}, "")
+		return out
+	}
+	fid := message.NewID()
+	start := time.Now()
+	problems = e.publish(e.envelope(fid, base.Request), fid, amqp.Table{message.HeaderFailAttempts: "1", message.HeaderFaultHandler: e.queue})
+	others := map[string]bool{}
+	for q := range want {
+		if q != e.queue {
+			others[q] = true
+		}
+	}
+	var othersAt time.Duration
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if h := e.handlersOf([]string{fid})[fid]; containsAll(h, others) {
+			othersAt = time.Since(start)
+			break
+		}
+	}
+	if othersAt == 0 {
+		problems = append(problems, fmt.Sprintf("别的订阅者 %v 10s 之内没有处理", keys(others)))
+	} else if othersAt >= 900*time.Millisecond {
+		problems = append(problems, fmt.Sprintf("别的订阅者 %v 之后才处理: 被注入的故障拖住了", othersAt))
+	}
+	problems = append(problems, e.waitProcessed(fid, 15*time.Second)...)
+	if el := time.Since(start); el < 900*time.Millisecond {
+		problems = append(problems, fmt.Sprintf("%s %v 就处理完了: 没有经过 1s 的重试队列", e.queue, el))
+	}
+	for q := range others {
+		if k, _ := consume.QueueDepth(e.ctx, b, topology.RetryQueue(q, 1)); k != 0 {
+			problems = append(problems, fmt.Sprintf("%s 的重试队列有 %d 条(故障不该影响它)", q, k))
+		}
+	}
+	add("故障只注入一个订阅者 → 它经过重试才成功,别的订阅者不受影响", problems, "✓")
+	return out
+}
+
+// handlersOf: 去重表里处理了这些 id 的处理器。
+func (e *mqEnv) handlersOf(ids []string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	rows, err := e.d.main.Query(e.ctx, `SELECT message_id::text, handler FROM factory_processed_messages WHERE message_id::text = ANY($1)`, ids)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, h string
+		if rows.Scan(&id, &h) == nil {
+			if out[id] == nil {
+				out[id] = map[string]bool{}
+			}
+			out[id][h] = true
+		}
+	}
+	return out
+}
+
+func complete(got map[string]map[string]bool, ids []string, want map[string]bool) bool {
+	for _, id := range ids {
+		if !sameSet(got[id], want) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameSet(a, b map[string]bool) bool { return len(a) == len(b) && containsAll(a, b) }
+
+func containsAll(a, b map[string]bool) bool {
+	for k := range b {
+		if !a[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func keys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
 	return out
 }
 

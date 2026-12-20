@@ -58,5 +58,10 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
 	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
+	}
 	return []server.Service{test}
 }

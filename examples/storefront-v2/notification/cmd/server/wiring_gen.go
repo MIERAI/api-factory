@@ -29,9 +29,9 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := notificationhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := notificationv1connect.NewNotificationServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh})
-		consumers = append(consumers, &consume.Consumer{Queue: "notification.order.cancelled", Handler: h.RecordOrderCancelled, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "notification.notification.RecordOrderCancelled", Legacy: "notification.order.cancelled", Handler: h.RecordOrderCancelled, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.cancelled", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "notification.order.confirmed", Handler: h.RecordOrderConfirmed, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "notification.notification.RecordOrderConfirmed", Legacy: "notification.order.confirmed", Handler: h.RecordOrderConfirmed, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "order.confirmed", Versions: []int{1}}}})
 	}
 	return append(out, messaging(deps, consumers)...)
@@ -47,8 +47,8 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 		return []server.Service{test}
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "notification.order.cancelled", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.cancelled"}}},
-		{Name: "notification.order.confirmed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.confirmed"}}},
+		{Name: "notification.notification.RecordOrderCancelled", Replaces: "notification.order.cancelled", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.cancelled"}}},
+		{Name: "notification.notification.RecordOrderConfirmed", Replaces: "notification.order.confirmed", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "order.confirmed"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -65,6 +65,14 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "notification.order.cancelled", To: []string{"notification.notification.RecordOrderCancelled"}},
+		{From: "notification.order.confirmed", To: []string{"notification.notification.RecordOrderConfirmed"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	return []server.Service{test}
 }

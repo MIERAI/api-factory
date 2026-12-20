@@ -12,7 +12,8 @@
 //     发送方都发(同名、同类型,接收方必填的发送方也必填)
 //
 // 拓扑清单(<contracts>/topology.json,runtime/topology 的.Manifest): 每个处理器的队列
-// (<服务>.<消息类型>,和生成的 wiring 同一个规则)、绑定、重试队列、DLQ,以及每种消息的发送方 / 接收方。
+// (每个处理器一个: <项目>.<领域>.<处理器>,和生成的 wiring 同一个规则)、绑定、重试队列、DLQ、取代的旧队列
+// (<项目>.<消息类型>),以及每种消息的发送方 / 接收方。
 // 平台在部署服务之前声明它(factory-runtime topology apply),订阅方第一次启动之前发出的事件也就有队列接收。
 package system
 
@@ -52,6 +53,7 @@ type Use struct {
 	Version  int
 	Consumes bool // true = 收到;false = 发出
 	Fields   []spec.ContractField
+	Queue    string // 收到的: 处理器的队列 <项目>.<领域>.<处理器>(和生成的 wiring 同一个规则)
 }
 
 // System: 一个系统。
@@ -140,8 +142,12 @@ func (p *Project) load() error {
 		for _, ct := range c.Contracts {
 			contract[ct.Type] = ct
 		}
+		parts, err := sp.RPCParts()
+		if err != nil {
+			return fmt.Errorf("%s: %w", sp.Path, err)
+		}
 		seen := map[string]bool{}
-		add := func(typ string, consumes bool) {
+		add := func(typ string, consumes bool, method string) {
 			key := fmt.Sprint(typ, consumes)
 			if typ == "" || seen[key] {
 				return
@@ -152,15 +158,18 @@ func (p *Project) load() error {
 			if consumes && c.Receive != nil && c.Receive.Type == typ {
 				u.Version = c.Receive.Version
 			}
+			if consumes {
+				u.Queue = topology.HandlerQueueName(p.Service, parts.Domain(), method)
+			}
 			p.Uses = append(p.Uses, u)
 		}
 		emits := func(es []spec.Emit) {
 			for _, e := range es {
-				add(e.Type, false)
+				add(e.Type, false, "")
 			}
 		}
 		if c.Receive != nil {
-			add(c.Receive.Type, true)
+			add(c.Receive.Type, true, parts.Method)
 		}
 		emits(c.Emit)
 		for _, r := range c.Results {
@@ -168,12 +177,12 @@ func (p *Project) load() error {
 		}
 		if m := c.Machine; m != nil {
 			for _, t := range m.Transitions {
-				add(t.On, true)
+				add(t.On, true, spec.MachineHandlerMethod(parts.Method, t.On))
 				emits(t.Emit)
 			}
 			for _, st := range m.States {
 				if st.Command != nil {
-					add(st.Command.Type, false)
+					add(st.Command.Type, false, "")
 				}
 				emits(st.DeadlineEmit)
 			}
@@ -290,6 +299,8 @@ func (s *System) Check() []string {
 		if cur.Kind == "command" {
 			if services := distinct(f.consumers); len(services) > 1 {
 				bad("%s (command): handled by %s; a command has exactly one handler (events can have many subscribers)", t, strings.Join(services, ", "))
+			} else if len(f.consumers) > 1 {
+				bad("%s (command): handled by %s; a command has exactly one handler (events can have many subscribers)", t, list(f.consumers))
 			}
 			for _, c := range f.consumers {
 				if owner != "" && c.project.Service != owner {
@@ -400,7 +411,8 @@ func covers(sent, want []spec.ContractField) string {
 	return ""
 }
 
-// Manifest: 系统级的拓扑清单。队列名、重试策略和生成的 wiring 一样(topology.QueueName(服务, 类型)、DefaultRetry)。
+// Manifest: 系统级的拓扑清单。队列名、重试策略和生成的 wiring 一样(topology.HandlerQueueName(项目, 领域, 处理器)、
+// DefaultRetry);replaces = 旧的队列名 topology.QueueName(项目, 类型)(apply 时解绑,不删)。
 func (s *System) Manifest() (topology.Manifest, error) {
 	m := topology.Manifest{
 		Version:   topology.ManifestVersion,
@@ -430,12 +442,18 @@ func (s *System) Manifest() (topology.Manifest, error) {
 			}
 		}
 		m.Messages = append(m.Messages, mm)
-		for _, svc := range mm.Consumers {
+		seen := map[string]bool{}
+		for _, c := range f.consumers { // 每个处理器一个队列(同一个项目的几个领域收同一种消息 = 几个队列)
+			if seen[c.use.Queue] {
+				continue
+			}
+			seen[c.use.Queue] = true
 			kind := message.Event
 			if mm.Kind == "command" {
 				kind = message.Command
 			}
-			q := topology.Queue{Name: topology.QueueName(svc, t), Subscriptions: []topology.Subscription{{Kind: kind, Type: t}}}
+			svc := c.project.Service
+			q := topology.Queue{Name: c.use.Queue, Replaces: topology.QueueName(svc, t), Subscriptions: []topology.Subscription{{Kind: kind, Type: t}}}
 			mq, err := topology.QueueOf(svc, q, spec)
 			if err != nil {
 				return m, err

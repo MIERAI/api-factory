@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -55,8 +56,12 @@ type Accept struct {
 
 // Consumer: 一个队列的处理器。零值的可选字段用默认值。
 type Consumer struct {
-	Queue   string   // 主队列(topology.QueueName(服务, 类型))
-	Name    string   // 去重的处理器名(factory_processed_messages.handler);默认 = Queue
+	Queue string // 主队列(topology.HandlerQueueName(项目, 领域, 处理器))
+	Name  string // 去重的处理器名(factory_processed_messages.handler);默认 = Queue
+	// Legacy: 迁移前的去重名(旧的队列名 <项目>.<类型>)。设了 = 用旧名字记过的消息 id 也算处理过
+	// (新旧版本交替时同一条消息在新旧两个队列里各有一份,不处理两次)。只在项目里只有这一个处理器收这种消息时设
+	// (几个处理器共用旧队列时,旧名字的记录分不清是谁处理的)
+	Legacy  string
 	Accept  []Accept // 空 = 不检查类型 / 版本
 	Handler Handler
 	Exec    *txn.Executor
@@ -268,8 +273,7 @@ func (c *Consumer) process(ctx context.Context, d Delivery) Result {
 	var business string
 	tctx = context.WithValue(tctx, businessKey{}, &business)
 	err = c.Exec.InTx(tctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO factory_processed_messages (handler, message_id, processed_at)
-VALUES ($1::text, $2::uuid, now()) ON CONFLICT DO NOTHING`, c.Name, env.ID)
+		tag, err := c.markProcessed(ctx, tx, env.ID)
 		if err != nil {
 			return err
 		}
@@ -305,6 +309,18 @@ VALUES ($1::text, $2::uuid, now()) ON CONFLICT DO NOTHING`, c.Name, env.ID)
 	return res
 }
 
+// markProcessed: 去重表记一行(处理过了 = 0 行)。Legacy 设了: 用旧名字记过的也算处理过。
+func (c *Consumer) markProcessed(ctx context.Context, tx pgx.Tx, id string) (pgconn.CommandTag, error) {
+	if c.Legacy == "" || c.Legacy == c.Name {
+		return tx.Exec(ctx, `INSERT INTO factory_processed_messages (handler, message_id, processed_at)
+VALUES ($1::text, $2::uuid, now()) ON CONFLICT DO NOTHING`, c.Name, id)
+	}
+	return tx.Exec(ctx, `INSERT INTO factory_processed_messages (handler, message_id, processed_at)
+SELECT $1::text, $2::uuid, now()
+WHERE NOT EXISTS (SELECT 1 FROM factory_processed_messages WHERE handler = $3::text AND message_id = $2::uuid)
+ON CONFLICT DO NOTHING`, c.Name, id, c.Legacy)
+}
+
 // call: 处理器;panic → 暂时性错误(生成代码 / 业务纯函数的 bug: 重试几次后进 DLQ,并计 panic 的指标)。
 func (c *Consumer) call(ctx context.Context, tx pgx.Tx, env message.Envelope) (err error) {
 	defer func() {
@@ -330,11 +346,12 @@ func (c *Consumer) context(ctx context.Context, d Delivery, env message.Envelope
 			ctx = message.WithTraceparent(ctx, tp)
 		}
 	}
-	k, err := txn.FaultFromHeader(headerView(d.Headers, message.HeaderFailAfter, txn.FaultHeader), txn.TestFaultsEnabled())
+	faults := txn.TestFaultsEnabled() && c.faultTarget(d)
+	k, err := txn.FaultFromHeader(headerView(d.Headers, message.HeaderFailAfter, txn.FaultHeader), faults)
 	if err != nil {
 		return ctx, err
 	}
-	if n, ok := message.HeaderInt(d.Headers, message.HeaderFailAttempts); ok && txn.TestFaultsEnabled() && k == 0 && attempt <= n {
+	if n, ok := message.HeaderInt(d.Headers, message.HeaderFailAttempts); ok && faults && k == 0 && attempt <= n {
 		k = 1 // 前 n 次: 第一个写操作之后失败
 	}
 	if k > 0 {

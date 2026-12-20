@@ -105,7 +105,7 @@ func runMachine(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.
 // 投递 / 超时 / 状态
 // ---------------------------------------------------------------------------
 
-func (e *machEnv) queue(typ string) string { return e.msg.source + "." + typ }
+func (e *machEnv) queue(typ string) string { return e.api.HandlerQueue(typ) }
 
 func (e *machEnv) body(typ, id string, data map[string]any) []byte {
 	ct := e.m.Contract(typ)
@@ -1438,7 +1438,7 @@ func runMachineMQ(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *i
 			return append(out, fail("%v", err)...)
 		}
 		ct := m.Contract(c.Message.Type)
-		e.queue = e.source + "." + c.Message.Type
+		e.queue = api.HandlerQueue(c.Message.Type)
 		id := message.NewID()
 		body, _ := json.Marshal(map[string]any{"id": id, "type": ct.Type, "version": ct.Version, "occurred_at": time.Now().UTC().Format(time.RFC3339),
 			"source": "factory-accept", "subject": fmt.Sprint(c.Message.Data[ct.Subject]), "data": c.Message.Data})
