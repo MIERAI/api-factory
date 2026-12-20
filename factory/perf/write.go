@@ -41,7 +41,7 @@ type writeSpec struct {
 	api     *ir.API
 	variant string
 	ops     []ir.CommandOp
-	queries []namedQuery // state machine: due / read / load (EXPLAIN only)
+	queries []namedQuery        // state machine: due / read / load (EXPLAIN only)
 	pool    map[string][]string // table → extra conditions on the rows used as keys (state = from)
 	used    map[string]bool     // rows already taken (table|primary key): the next phase takes others
 }
@@ -386,7 +386,6 @@ func deref(s *string) string {
 	return *s
 }
 
-
 // existingRows: rows of t (columns cols, as text) for the names bound to them. need = 0: all candidates (the caller
 // groups them). The candidates: rows in the state the operations' conditions want (col = constant), whose values
 // also exist where the same input is another table's key, without child rows when an operation deletes them; rows an
@@ -637,6 +636,8 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return time.Now(), nil
 	case "env":
 		return r.env.env, nil
+	case "actor": // 登录者: 压测里固定一个(写入的形状和真的登录者一样: 一个文本的参数)
+		return perfActor, nil
 	case "null":
 		return nil, nil
 	case "if":
@@ -744,7 +745,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "null", "if":
+	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}
@@ -896,3 +897,6 @@ func sortedTables(tables map[string]*table) []*table {
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
 }
+
+// perfActor: 压测的登录者(用到 登录者 的命令 / 查询都用这一个人)。
+const perfActor = "perf-user"

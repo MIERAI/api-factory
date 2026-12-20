@@ -28,7 +28,7 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		h := paymenthandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := paymentv1connect.NewPaymentServiceHandler(h, opts...)
-		out = append(out, server.Service{Path: path, Handler: hh})
+		out = append(out, server.Service{Path: path, Handler: hh, Access: paymenthandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "payment.payment.charge", Handler: h.ChargePayment, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "payment.charge", Versions: []int{1}}}})
 	}

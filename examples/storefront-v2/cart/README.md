@@ -39,13 +39,14 @@ What the service reads at start-up (`runtime/server`). The image already sets `P
 | `OTEL_RESOURCE_ATTRIBUTES` | optional | — | more resource attributes, e.g. `k8s.namespace.name=shop-prod,deployment.environment.name=prod` |
 | `OTEL_SDK_DISABLED` | optional | — | `true`: tracing off whatever else is set |
 | `OTEL_TRACES_EXPORTER` | optional | `otlp` | `none`: tracing off; only `otlp` otherwise |
-| `FACTORY_ACTOR_HEADER` | optional | — | name of the request header that carries the signed-in user, written by the gateway in front (aggregate commands keyed by 登录者). Set it only when the gateway always sets or strips that header |
+| `FACTORY_ACTOR_HEADER` | optional | — | name of the request header that carries the signed-in user (访问: 登录者 APIs, values from 登录者), written by the gateway in front, when main registers no authenticator (server.WithAuthenticator). Set it only when the gateway always sets or strips that header |
 
 Test environments only (never set them in production):
 
 - `INSTANCE_ID`: echoed by /healthz (tests: which process answered)
 - `FACTORY_TEST_CLOCK`: `1`: the request header X-Factory-Now sets now(); state machine timeouts are driven by the test entry
 - `FACTORY_TEST_FAULTS`: `1`: fault injection headers and the in-process message test entry are honoured
+- `FACTORY_TEST_ACTOR`: `1`: the request headers X-Factory-Actor (a signed-in user) / X-Factory-Operator (an operator) choose the caller; the authenticator is not called for such requests
 - `FACTORY_TEST_SEED`: `1`: the request header X-Factory-Seed sets the random seed of aggregate commands
 - `FACTORY_TEST_RELAY_CRASH`: with FACTORY_TEST_FAULTS=1: the relay exits at a crash point (crash tests)
 <!-- factory:env:end -->

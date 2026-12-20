@@ -370,6 +370,20 @@ func (c *ctx) examples(a *API, s *spec.Spec, req, resp *message, itemKey string,
 			}
 			cs.Now = utc(t)
 		}
+		// 登录者(docs/design/runtime-auth.md): 用到 登录者 的 API 的用例必须写(用例的 登录者 > 例子的 登录者)
+		who := str(n, "登录者")
+		if who == "" {
+			who = a.Actor
+		}
+		switch {
+		case a.UsesActor && who == "":
+			return wrap(fmt.Errorf("用例 %q: 固定条件(或命令的值)用到了 登录者,例子(或这个用例)要写 登录者(例: 登录者: user-1)", cs.Name))
+		case who != "" && a.Access != "signed_in":
+			return wrap(fmt.Errorf("用例 %q: 写了 登录者,但 访问 不是 登录者", cs.Name))
+		case len(who) > 256:
+			return wrap(fmt.Errorf("用例 %q: 登录者 最长 256 字节", cs.Name))
+		}
+		cs.Actor = who
 		s.Acceptance.Cases = append(s.Acceptance.Cases, cs)
 	}
 	for _, n := range a.LogicCases {

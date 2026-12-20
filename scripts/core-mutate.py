@@ -143,6 +143,8 @@ MUTANTS = [
     m("索引的键: 整数不检查范围", JK, ("(CASE WHEN (%s::numeric BETWEEN %s AND %s) THEN", "(CASE WHEN TRUE OR (%s::numeric BETWEEN %s AND %s) THEN")),
     m("索引的键: 日期不检查月末", JK, ("(CASE WHEN (%s BETWEEN 1 AND %s) THEN make_date", "(CASE WHEN (%s BETWEEN 1 AND 31 OR %s IS NULL) THEN make_date")),
     m("索引的键: 整数的正则不认空白", JK, ('return fmt.Sprintf("%s ~ %s", v, quoteLit(f.pattern))', 'return fmt.Sprintf("%s ~ %s", v, quoteLit(`^[0-9]+$`))')),
+    # ---- 登录者(expr_actor.go): 比较不区分大小写(别人的行被当成自己的)
+    m("登录者: SQL 不区分大小写", C + "expr_actor.go", ("s, _ := g.param(ActorParam)\n\t\t\treturn s, nil", 's, _ := g.param(ActorParam)\n\t\t\treturn "lower(" + s + ")", nil')),
 ]
 
 

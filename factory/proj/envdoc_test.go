@@ -8,7 +8,7 @@ import (
 )
 
 func TestEnvSection(t *testing.T) {
-	msg := EnvSection(Uses{Messaging: true, Machines: true, Aggregates: true})
+	msg := EnvSection(Uses{Messaging: true, Machines: true, Aggregates: true, SignedIn: true})
 	plain := EnvSection(Uses{})
 	for _, e := range server.Env { // every variable of the runtime's list appears (none hand-picked)
 		if !strings.Contains(msg, "`"+e.Name+"`") {

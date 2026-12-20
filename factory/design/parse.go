@@ -353,6 +353,8 @@ type API struct {
 	Rules      []Behavior
 	Fixtures   *yaml.Node
 	Now        string     // 例子.现在: 用例的请求开始时刻(用到 现在 的 API 必须固定;用例可以各自写 现在)
+	Actor      string     // 例子.登录者: 用例的登录者(用例可以各自写 登录者;docs/design/runtime-auth.md)
+	UsesActor  bool       // 固定条件 / 命令的值用到 登录者(编译时算出;例子的每个用例要有登录者)
 	Derived    []*Derived // 派生参数(不出现在请求里)
 	Cases      []*yaml.Node
 	LogicCases []*yaml.Node
@@ -514,14 +516,14 @@ func loadAPI(path string) (*API, error) {
 	}
 	e := &errs{file: path}
 	baseKeys := TopKeys()
-	checkKeys(e, get(root, "例子"), "例子", "准备数据", "用例", "现在")
+	checkKeys(e, get(root, "例子"), "例子", "准备数据", "用例", "现在", "登录者")
 	checkKeys(e, get(root, "分页"), "分页", "默认每页", "每页最多")
 	a := &API{
 		Path: path, Name: str(root, "API"), Desc: str(root, "说明"), Background: str(root, "背景"),
 		Owner: str(root, "负责人"), Source: str(root, "数据来源"), UseColumns: strs(e, get(root, "使用的列"), "使用的列"),
 		InputRules: strs(e, get(root, "输入之间的规则"), "输入之间的规则"), Where: strs(e, get(root, "固定条件"), "固定条件"),
 		ItemName: str(root, "输出行名"), ListField: str(root, "输出列表名"),
-		Fixtures: get(get(root, "例子"), "准备数据"), Now: str(get(root, "例子"), "现在"),
+		Fixtures: get(get(root, "例子"), "准备数据"), Now: str(get(root, "例子"), "现在"), Actor: str(get(root, "例子"), "登录者"),
 	}
 	if a.Name == "" {
 		e.add(root.Line, "缺少 API(API 的英文名,例如 ListJobs)")
@@ -692,7 +694,7 @@ func loadAPI(path string) (*API, error) {
 				checkKeys(e, x, "用例", AggregateCaseKeys()...)
 				continue
 			}
-			checkKeys(e, x, "用例", "说明", "输入", "消息", "结果", "现在", "错误", "之后", "发出", "超时")
+			checkKeys(e, x, "用例", "说明", "输入", "消息", "结果", "现在", "登录者", "错误", "之后", "发出", "超时")
 		}
 	}
 	if c := get(root, "计算例子"); c != nil {

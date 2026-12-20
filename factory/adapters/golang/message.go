@@ -50,7 +50,7 @@ func (cg *cmdGen) cmpOperand(x *ir.CmdExpr, ran map[string]bool) (expr, kind, gu
 		case x.Type == "numeric":
 			return fmt.Sprintf("%q", x.Value), "dec", "", nil
 		}
-	case "input", "item", "env":
+	case "input", "item", "env", "actor":
 		v, err := cg.value(x)
 		if err != nil {
 			return "", "", "", err
@@ -244,6 +244,8 @@ func (cg *cmdGen) emitValue(v ir.EmitVal, cf *ir.Field) (string, error) {
 		return g.resExpr("clock.Now(ctx)", "time.Time", cf)
 	case "env":
 		return "env.ID", nil
+	case "actor":
+		return g.resExpr("me", "string", cf)
 	case "const":
 		lit, err := constLit(x)
 		if err == nil && cf.Optional && !cf.List { // 常量写进可选的字段

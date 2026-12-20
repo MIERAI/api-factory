@@ -82,6 +82,8 @@ func explain(ctx context.Context, conn *pgx.Conn, plan *ir.Plan, api *ir.API, va
 		switch {
 		case d.Name == core.NowParam:
 			args[i] = sqlArg(perfNow)
+		case d.Name == core.ActorParam: // 登录者: 固定的一个人(写入的命令也用它: write.go)
+			args[i] = perfActor
 		case d.Name == "row_limit" && api.Keyset != nil:
 			args[i] = int64(api.Keyset.DefaultSize + 1)
 		case strings.HasPrefix(d.Name, "cursor_"): // 第一页

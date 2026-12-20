@@ -299,6 +299,7 @@ func (e *diffEnv) probeKeys() []string {
 
 // complete: 请求里缺少探针的参数时补上一组(按请求本身的内容确定地选,同一个请求总是同一组)。
 func (e *diffEnv) complete(ps core.Params) core.Params {
+	ps = e.withActor(ps) // 登录者(用到 登录者 的 API): 确定地补上一个
 	if len(e.tm.probes) == 0 {
 		return ps
 	}

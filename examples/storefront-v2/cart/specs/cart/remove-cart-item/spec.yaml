@@ -5,6 +5,7 @@ api:
     rpc: cart.cart.v1.CartService/RemoveCartItem
     owner: storefront
     risk_level: low
+    access: signed_in
     description: 购物车画面的「删除」
 pattern:
     kind: aggregate_command

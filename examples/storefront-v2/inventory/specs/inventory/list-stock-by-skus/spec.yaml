@@ -5,6 +5,7 @@ api:
     rpc: inventory.inventory.v1.InventoryService/ListStockBySkus
     owner: storefront
     risk_level: low
+    access: public
     description: 商品列表页一页最多 100 个商品,一次查完(不逐个调用 GetStock)
 pattern:
     kind: list_all

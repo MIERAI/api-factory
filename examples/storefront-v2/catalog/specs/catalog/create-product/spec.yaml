@@ -5,6 +5,7 @@ api:
     rpc: catalog.catalog.v1.CatalogService/CreateProduct
     owner: storefront
     risk_level: medium
+    access: public
     description: 商品管理画面登记新商品。SKU 由运营决定(印在包装上),重复登记要报错,不能覆盖已有的商品。inventory 收到事件后为这个 SKU 建一条库存为 0 的记录(InitStock),之后才能入库
 pattern:
     kind: command

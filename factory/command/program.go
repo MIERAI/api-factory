@@ -298,6 +298,12 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 		return Canon(x.Type, v)
 	case "env":
 		return ec.env, nil
+	case "actor": // 登录者: 验收的请求的 $actor(服务器: 运行库认证的登录者)
+		s, _ := ec.in[ActorInput].(string)
+		if s == "" {
+			return nil, fmt.Errorf("登录者没有给(请求要带 %s)", ActorInput)
+		}
+		return s, nil
 	case "null":
 		return nil, nil
 	case "if":

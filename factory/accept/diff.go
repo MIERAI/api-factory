@@ -45,17 +45,19 @@ const (
 )
 
 type diffEnv struct {
-	ctx    context.Context
-	conn   *pgx.Conn // 主库
-	db     *dbs      // 主库 + 分库
-	plan   *ir.Plan
-	api    *ir.API
-	table  string
-	cols   []core.NamedType
-	rnd    *rand.Rand
-	rows   []core.Row
-	rowDB  []*pgx.Conn          // 分库: 每一行在哪个库(期待值只用请求所在的库的行: 版本的选择在各个库里分别进行)
-	filter map[string]ir.Filter // 参数名 → 筛选
+	ctx   context.Context
+	conn  *pgx.Conn // 主库
+	db    *dbs      // 主库 + 分库
+	plan  *ir.Plan
+	api   *ir.API
+	table string
+	cols  []core.NamedType
+	rnd   *rand.Rand
+	rows  []core.Row
+	// actorCols: 和 登录者 比较的列(固定条件 列 = 登录者;docs/design/runtime-auth.md)。每个请求的登录者从这些列的值里选
+	actorCols []string
+	rowDB     []*pgx.Conn          // 分库: 每一行在哪个库(期待值只用请求所在的库的行: 版本的选择在各个库里分别进行)
+	filter    map[string]ir.Filter // 参数名 → 筛选
 	// shortMissing: 列 → 截到输入的最大长度的"不存在的值"(只有 长度 约束的文本)
 	shortMissing map[string]string
 	exit         *exits.Exit // 出口(期待值的定义)
@@ -158,10 +160,13 @@ func (e *diffEnv) collect() {
 				}
 				if x.Op == "cmp" && len(x.Args) == 2 {
 					a, b := x.Args[0], x.Args[1]
-					if a.Op == "const" && b.Op == "col" {
+					if (a.Op == "const" || a.Op == "actor") && b.Op == "col" {
 						a, b = b, a
 					}
 					switch {
+					case a.Op == "col" && b.Op == "actor": // 列 = 登录者: 值域密集(一个登录者有多行),请求的登录者从这一列选
+						e.actorCols = append(e.actorCols, name(a))
+						e.groupCols[name(a)], e.pinCols[name(a)] = true, true
 					case a.Op == "col" && b.Op == "const" && b.Value != nil:
 						e.constFor[name(a)] = append(e.constFor[name(a)], b.Value)
 					case a.Op == "col" && b.Op == "col":
@@ -1413,6 +1418,10 @@ func (e *diffEnv) request(ps core.Params) map[string]any {
 			req[NowKey] = nowText(v)
 			continue
 		}
+		if k == core.ActorParam { // 登录者: 请求头 X-Factory-Actor(不是请求字段)
+			req[ActorKey] = v
+			continue
+		}
 		if x, ok := e.presentInput(k, v); ok { // 派生参数的输入: 按参数的类型表示(没有对应的列)
 			req[k] = x
 			continue
@@ -2307,7 +2316,7 @@ func refersParam(x *core.Expr) bool {
 		return false
 	}
 	switch x.Op {
-	case "param", "absent", "in_list", "starts_with", "contains", "tuple_after", "in_tuples", "now":
+	case "param", "absent", "in_list", "starts_with", "contains", "tuple_after", "in_tuples", "now", "actor":
 		return true
 	}
 	for _, a := range x.Args {

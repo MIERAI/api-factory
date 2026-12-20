@@ -5,6 +5,7 @@ api:
     rpc: catalog.catalog.v1.CatalogService/DiscontinueProduct
     owner: storefront
     risk_level: medium
+    access: public
     description: 商品停止销售。下架是逻辑删除(行留着,订单历史还要看商品名);ListProducts 不再显示,GetProduct 照样返回
 pattern:
     kind: update

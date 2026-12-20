@@ -25,7 +25,8 @@ License: Apache-2.0 (`LICENSE` in this directory; the rest of the repository is 
 
 | Package | What it does |
 |---|---|
-| `server` | The HTTP/Connect server: health (`/healthz`, `X-App-Version`), metrics, authentication (`AUTH_MODE`), graceful shutdown, the database pool; the RabbitMQ connection (`AMQP_URL`) and background workers (`Deps.Workers`: outbox relay, consumers) |
+| `server` | The HTTP/Connect server: health (`/healthz`, `X-App-Version`), metrics, authentication (`AUTH_MODE`; the per-request authenticator `WithAuthenticator` and the access gate: every API's level, checked before routing → 401 / 403, test entries `TestPaths()` = operator), graceful shutdown, the database pool; the RabbitMQ connection (`AMQP_URL`) and background workers (`Deps.Workers`: outbox relay, consumers) |
+| `actor` | The caller: `Authenticator` (`Authenticate(ctx, *http.Request) → Principal{ID, Level}`), the levels (public / signed-in / operator), `actor.From(ctx)` = the signed-in user; `GatewayHeader` (the old gateway-header way, `FACTORY_ACTOR_HEADER`); in tests (`FACTORY_TEST_ACTOR=1`) the headers `X-Factory-Actor` / `X-Factory-Operator` choose the caller |
 | `apierr` | Maps database and validation errors to Connect error codes |
 | `paging` | Keyset page tokens: signed, bound to the request's filters |
 | `shard` | Routes a request to one of several databases by a shard key (e.g. per store) |

@@ -5,6 +5,7 @@ api:
     rpc: catalog.catalog.v1.CatalogService/UpdatePrice
     owner: storefront
     risk_level: medium
+    access: public
     description: 商品管理画面改价格。两个人同时改同一个商品时,后保存的不能悄悄覆盖先保存的(乐观锁)。已下架的商品也可以改价格(重新上架前准备)
 pattern:
     kind: update

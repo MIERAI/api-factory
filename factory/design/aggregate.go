@@ -317,6 +317,9 @@ func (c *ctx) compileAggregate(a *API) (*spec.Spec, string, error) {
 		if d.KeyType != "text" {
 			e.add(1, "键: 登录者 只能用于键是 文本 的聚合")
 		}
+		if a.Access != "signed_in" {
+			e.add(1, "键: 登录者: 访问 要写 登录者(没有登录的调用没有登录者)")
+		}
 	} else {
 		var kin *Input
 		for _, in := range a.Inputs {

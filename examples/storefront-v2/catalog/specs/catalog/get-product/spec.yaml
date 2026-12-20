@@ -5,6 +5,7 @@ api:
     rpc: catalog.catalog.v1.CatalogService/GetProduct
     owner: storefront
     risk_level: low
+    access: public
     description: 商品详情页、下单时确认价格。找不到不是错误(返回 found = false)
 pattern:
     kind: get_by_id

@@ -119,10 +119,14 @@ func prefixRows(api *ir.API, params []string, cols []string, now any) (string, [
 	}
 	var args []any
 	for _, d := range q.Params {
-		if d.Name != core.NowParam {
+		switch d.Name {
+		case core.NowParam:
+			args = append(args, sqlArg(now))
+		case core.ActorParam:
+			args = append(args, perfActor)
+		default:
 			return "", nil, fmt.Errorf("perf: 取样流水线还用到参数 %s", d.Name)
 		}
-		args = append(args, sqlArg(now))
 	}
 	return q.Text, args, nil
 }

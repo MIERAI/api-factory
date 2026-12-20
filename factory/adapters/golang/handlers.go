@@ -249,6 +249,14 @@ func (g *genCtx) paramAssignments(skip func(string) bool) ([]string, error) {
 			lines = append(lines, fmt.Sprintf("%s: clock.Now(ctx),", f.Name))
 			continue
 		}
+		if norm(f.Name) == norm(core.ActorParam) { // 登录者: 运行库认证的(访问: 登录者 的 API;请求里没有这个字段)
+			if f.Type != "string" {
+				return nil, fmt.Errorf("query param %s: type %s, want string", f.Name, f.Type)
+			}
+			g.use(runtimeModule+"/actor", "")
+			lines = append(lines, fmt.Sprintf("%s: actor.From(ctx),", f.Name))
+			continue
+		}
 		if e, ok, err := g.memberExpr(f.Name, f.Type); ok || err != nil { // 组的列表的一个字段
 			if err != nil {
 				return nil, err
@@ -310,6 +318,9 @@ func (g *genCtx) queryCall0() (string, error) {
 	case norm(g.query.ParamName) == norm(core.NowParam): // 唯一的参数是 now()
 		g.use(runtimeModule+"/clock", "")
 		return fmt.Sprintf("h.q.%s(ctx, clock.Now(ctx))", name), nil
+	case norm(g.query.ParamName) == norm(core.ActorParam): // 唯一的参数是 登录者
+		g.use(runtimeModule+"/actor", "")
+		return fmt.Sprintf("h.q.%s(ctx, actor.From(ctx))", name), nil
 	default:
 		rf, err := g.requestField(g.query.ParamName)
 		if err != nil {

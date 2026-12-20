@@ -5,6 +5,7 @@ api:
     rpc: cart.cart.v1.CartService/RegisterCartPrice
     owner: storefront
     risk_level: low
+    access: public
     description: 运营把新商品的价格同步到购物车的价目表(购物车加商品时按这里的价格)。重复登记要报错,不能覆盖(改价用 UpdateCartPrice)
 pattern:
     kind: command

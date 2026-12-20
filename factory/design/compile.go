@@ -758,7 +758,7 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 		}
 		s.Datasource.Derived = derived
 	}
-	timeOpt := where.Options{Time: true, Zone: c.d.TZ, YMD: func(col string) bool {
+	timeOpt := where.Options{Time: true, Actor: true, Zone: c.d.TZ, YMD: func(col string) bool {
 		t := c.d.Tables[table]
 		return t != nil && t.ColEncode[col] == EncodingYMD
 	}}
@@ -768,6 +768,16 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 			e.add(1, "%v", err)
 		}
 		whereTime = whereTime || where.UsesTime(w)
+		a.UsesActor = a.UsesActor || where.UsesActor(w)
+	}
+	a.UsesActor = a.UsesActor || a.Pattern.Command.UsesActor()
+	if a.UsesActor {
+		if a.Access != "signed_in" {
+			e.add(1, "用到了 登录者: 访问 要写 登录者(没有登录的调用没有登录者)")
+		}
+		if a.Exit.AI {
+			e.add(1, "登录者 不能用于 %s(代码由 AI 写)", a.Exit.Name)
+		}
 	}
 	for _, n := range nests { // 嵌套 / 子聚合的固定条件(子表的列;写法由编译器检查)
 		for _, w := range n.Where {

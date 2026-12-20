@@ -5,6 +5,7 @@ api:
     rpc: cart.cart.v1.CartService/UpdateCartPrice
     owner: storefront
     risk_level: medium
+    access: public
     description: 运营改价格 / 下架。已经在购物车里的行不变(下次加同一个 SKU 时换成新的价格)
 pattern:
     kind: update

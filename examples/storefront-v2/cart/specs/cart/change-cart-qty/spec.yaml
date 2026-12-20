@@ -5,6 +5,7 @@ api:
     rpc: cart.cart.v1.CartService/ChangeCartQty
     owner: storefront
     risk_level: low
+    access: signed_in
     description: 购物车画面的数量输入框。单价不变(加的时候的价格)
 pattern:
     kind: aggregate_command

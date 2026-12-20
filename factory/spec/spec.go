@@ -371,6 +371,35 @@ func (c *Command) UsesNow() bool {
 	return false
 }
 
+// ActorWord: 命令的表达式 / 固定条件里的登录者(docs/design/runtime-auth.md)。
+const ActorWord = "登录者"
+
+// UsesActor: 命令的值 / 条件 / 发出用到登录者(API 的 访问 要是 登录者;例子要写 登录者)。
+func (c *Command) UsesActor() bool {
+	if c == nil {
+		return false
+	}
+	has := func(xs []ColExpr) bool {
+		for _, x := range xs {
+			if strings.Contains(x.Expr, ActorWord) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range c.Ops {
+		if has(op.Key) || has(op.Values) || strings.Contains(op.Cond, ActorWord) {
+			return true
+		}
+	}
+	for _, e := range c.Emit {
+		if has(e.Values) {
+			return true
+		}
+	}
+	return false
+}
+
 // GroupBy: 按 keys 分组(NULL 是一组),每组一行 = 键 + 聚合。没有输入行 → 没有输出行。
 type GroupBy struct {
 	Keys []string `yaml:"keys"`

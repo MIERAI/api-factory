@@ -209,6 +209,34 @@ type Command struct {
 // IsAggregate: 聚合命令 / 聚合读取(R7)。
 func (c *Command) IsAggregate() bool { return c != nil && c.Op == "aggregate" }
 
+// UsesActor: 组合命令的值 / 键 / 条件 / 发出用到 登录者(docs/design/runtime-auth.md)。
+func (c *Command) UsesActor() bool {
+	if c == nil {
+		return false
+	}
+	vals := func(vs []CommandVal) bool {
+		for _, v := range vs {
+			if v.Expr.UsesActor() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range c.Ops {
+		if vals(op.Key) || vals(op.Values) || op.Cond.UsesActor() || (op.Lock != nil && op.Lock.Expr.UsesActor()) {
+			return true
+		}
+	}
+	for _, e := range c.Emits {
+		for _, v := range e.Values {
+			if v.Expr.UsesActor() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Aggregate: 聚合命令 / 聚合读取(R7, docs/design/r7-aggregates.md)。语义在运行时 aggexec;
 // 前半 = 聚合的声明,后半 = 这个 API。Inputs = 交给纯函数的请求字段(不含 request_id;键是请求字段时也在里面)。
 type Aggregate struct {
@@ -588,6 +616,22 @@ func (c *Command) UsesNow() bool {
 			}
 		}
 		if op.Cond.UsesNow() {
+			return true
+		}
+	}
+	return false
+}
+
+// UsesActor: 表达式里有 登录者。
+func (x *CmdExpr) UsesActor() bool {
+	if x == nil {
+		return false
+	}
+	if x.Op == "actor" {
+		return true
+	}
+	for _, a := range x.Args {
+		if a.UsesActor() {
 			return true
 		}
 	}

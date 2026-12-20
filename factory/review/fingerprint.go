@@ -48,6 +48,7 @@ func DesignInputs(designPath string, read Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	api = WithoutPublicAccess(api)
 	dir := filepath.Dir(designPath)
 	reviewPath := strings.TrimSuffix(designPath, ".yaml") + ".审查.yaml"
 	apiReview, err := optional(read, reviewPath)
@@ -280,4 +281,13 @@ func aggregateSlice(src []byte, tokens map[string]bool) ([]byte, error) {
 		return nil, nil
 	}
 	return yaml.Marshal(used) // map 的键排好序
+}
+
+// publicAccess: 设计书的 `访问: 公开`(顶层)/ 手写式样书的 `  access: public`(api: 下面)一行。
+var publicAccess = regexp.MustCompile(`(?m)^(访问:[ \t]*公开|  access:[ \t]*public)[ \t]*(#[^\n]*)?\n`)
+
+// WithoutPublicAccess: 去掉 `访问: 公开` 的一行(审查的输入)。访问 是后来加的必填项(docs/design/runtime-auth.md):
+// 以前的 API 都等于 公开,补写这一行不改变行为,不需要重新审查。改成 登录者 / 运营(或者从它们改回 公开)指纹会变 → 审查。
+func WithoutPublicAccess(b []byte) []byte {
+	return publicAccess.ReplaceAll(b, nil)
 }

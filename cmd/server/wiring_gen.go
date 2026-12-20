@@ -15,6 +15,7 @@ import (
 	"apifactory/gen/factory/jobs/v1/jobsv1connect"
 	"apifactory/gen/factory/ledger/v1/ledgerv1connect"
 	"apifactory/gen/factory/logistics/v1/logisticsv1connect"
+	"apifactory/gen/factory/notes/v1/notesv1connect"
 	"apifactory/gen/factory/receipts/v1/receiptsv1connect"
 	"apifactory/gen/factory/runs/v1/runsv1connect"
 	"apifactory/gen/factory/sales/v1/salesv1connect"
@@ -26,6 +27,7 @@ import (
 	jobshandler "apifactory/internal/handler/jobs"
 	ledgerhandler "apifactory/internal/handler/ledger"
 	logisticshandler "apifactory/internal/handler/logistics"
+	noteshandler "apifactory/internal/handler/notes"
 	receiptshandler "apifactory/internal/handler/receipts"
 	runshandler "apifactory/internal/handler/runs"
 	saleshandler "apifactory/internal/handler/sales"
@@ -89,6 +91,10 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 	{
 		path, h := logisticsv1connect.NewLogisticServiceHandler(logisticshandler.New(q, deps.Pager, deps.Shards), opts...)
 		out = append(out, server.Service{Path: path, Handler: h, Access: logisticshandler.Access})
+	}
+	{
+		path, h := notesv1connect.NewNoteServiceHandler(noteshandler.New(q, deps.Pager, deps.Shards, tx), opts...)
+		out = append(out, server.Service{Path: path, Handler: h, Access: noteshandler.Access})
 	}
 	{
 		path, h := receiptsv1connect.NewReceiptServiceHandler(receiptshandler.New(q, deps.Pager, deps.Shards), opts...)

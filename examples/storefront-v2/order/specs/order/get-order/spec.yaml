@@ -5,6 +5,7 @@ api:
     rpc: order.order.v1.OrderService/GetOrder
     owner: storefront
     risk_level: low
+    access: public
     description: 订单详情页。明细最多 50 行(下单时限制);超过 50 行的订单是数据的问题,不悄悄截断,整个请求报错
 pattern:
     kind: get_by_id

@@ -130,6 +130,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			return x.Type, ok
 		}
 		sc := command.Scope{
+			Actor: true,
 			Table: table,
 			Ref: func(ref, col string) (string, error) {
 				rt, ok := tables[ref]

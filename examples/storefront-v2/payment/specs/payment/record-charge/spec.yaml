@@ -5,6 +5,7 @@ api:
     rpc: payment.payment.v1.PaymentService/RecordCharge
     owner: storefront
     risk_level: high
+    access: public
     description: 扣款(payment.charge)的消息至少投递一次,同一个订单可能被扣款两次请求。订单号是扣款的幂等键,重复的请求必须得到第一次的结果,不能扣两次、也不能报错。真正的扣款流程(消息触发、模拟的支付网关、发出结果的事件)在 R4,这里只是写入的形状
 pattern:
     kind: command

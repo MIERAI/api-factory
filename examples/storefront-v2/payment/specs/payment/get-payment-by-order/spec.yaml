@@ -5,6 +5,7 @@ api:
     rpc: payment.payment.v1.PaymentService/GetPaymentByOrder
     owner: storefront
     risk_level: low
+    access: public
     description: 订单详情页、对账。还没有扣款的订单返回 found = false
 pattern:
     kind: get_by_id

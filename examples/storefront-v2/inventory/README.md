@@ -44,5 +44,6 @@ Test environments only (never set them in production):
 - `INSTANCE_ID`: echoed by /healthz (tests: which process answered)
 - `FACTORY_TEST_CLOCK`: `1`: the request header X-Factory-Now sets now(); state machine timeouts are driven by the test entry
 - `FACTORY_TEST_FAULTS`: `1`: fault injection headers and the in-process message test entry are honoured
+- `FACTORY_TEST_ACTOR`: `1`: the request headers X-Factory-Actor (a signed-in user) / X-Factory-Operator (an operator) choose the caller; the authenticator is not called for such requests
 - `FACTORY_TEST_RELAY_CRASH`: with FACTORY_TEST_FAULTS=1: the relay exits at a crash point (crash tests)
 <!-- factory:env:end -->
