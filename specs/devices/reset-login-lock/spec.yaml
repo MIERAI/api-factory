@@ -60,12 +60,16 @@ datasource:
 behavior:
     - when: 锁着
       then: 失败次数清零、解锁;审计记录 was_locked = 是
-    - when: 没有锁着、没有记录
+    - when: 没有锁着、login_locks 里没有这个用户的行
       then: 不改;审计记录照样写(was_locked = 否)
+    - when: 判断有没有记录
+      then: '只看 login_locks(device_users 里有没有这个用户不影响: 用户表不存在的编号 = 没有记录,login_locks 有行就照常解锁)'
     - when: user_id 在 device_users 里不存在
       then: '和没有锁定记录一样: 不改,unlocked = 否,审计记录照样写(was_locked = 否)'
     - when: 判断要不要解锁时
       then: '只看 login_locks 里这个用户的行,不管 device_users 里有没有这个用户: login_locks 没有这一行 → 不改,unlocked = 否,审计记录照样写(was_locked = 否);有这一行且 locked_until 有值 → 照常解锁,unlocked = 是(A1 的规则改成「login_locks 里没有这个用户的行」)'
+    - when: login_locks 里没有这个用户的行(不管 device_users 里有没有这个用户)
+      then: 不改,unlocked = 否,审计记录照样写(was_locked = 否)
 acceptance:
     fixtures:
         lock_resets:
@@ -164,3 +168,5 @@ review_decisions:
       decision: '保持现在的行为: 不存在的用户也当作没有记录'
     - question: 'login_locks 里有这个用户的锁定记录、但 device_users 里没有这个用户时(例: 例子里的 U1,准备数据的 device_users 是空的),运营解除是照常解锁,还是按 A1 的规则当作「不改」?'
       decision: '保持现在的行为: 只看 login_locks,不看 device_users'
+    - question: 业务规则里还留着 A1 的原文「user_id 在 device_users 里不存在 → 不改,unlocked = 否」,而 A2 已经决定「只看 login_locks」。按 A1 原文,例子里的 U1(device_users 是空的)应该不改;按 A2,U1 照常解锁。A1 这条要改成哪种写法?
+      decision: 把 A1 那条改成按 login_locks 判断(和 A2 一致)

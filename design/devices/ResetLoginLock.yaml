@@ -36,7 +36,7 @@ API: ResetLoginLock
   - 情况: 没有锁着、login_locks 里没有这个用户的行
     结果: 不改;审计记录照样写(was_locked = 否)
   - 情况: 判断有没有记录
-    结果: 只看 login_locks(device_users 里有没有这个用户不影响: 用户表不存在的编号 = 没有记录,login_locks 有行就照常解锁)
+    结果: "只看 login_locks(device_users 里有没有这个用户不影响: 用户表不存在的编号 = 没有记录,login_locks 有行就照常解锁)"
 
 例子:
   现在: "2026-12-20 10:00"
