@@ -45,6 +45,8 @@ behavior:
       then: 什么都不改,revoked = 0(不是错误)
     - when: 有效会话超过 100 个
       then: 前提不满足(FAILED_PRECONDITION,原因 TOO_MANY_ROWS),一个都不作废
+    - when: 账号被盗时,盗用者可以一直登录,把有效会话攒到 101 个以上。这时本人用「退出所有设备」会失败、一个都作废不了,本人还有什么办法?
+      then: '保持现在的行为: 正常一个人只有几个会话,超过 100 = 数据异常: 本人的请求失败(TOO_MANY_ROWS,什么都不改)并记异常计数,由运维处理(运维的强制退出有同样的上限: 运维先清理数据)。防止攒会话的办法在登录一侧(限制每个用户的有效会话数),不在这个接口'
 acceptance:
     fixtures:
         web_sessions:
@@ -87,4 +89,6 @@ acceptance:
                     - revoked_at: $absent
                       session_id: S4
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 账号被盗时,盗用者可以一直登录,把有效会话攒到 101 个以上。这时本人用「退出所有设备」会失败、一个都作废不了,本人还有什么办法?
+      decision: '保持现在的行为: 正常一个人只有几个会话,超过 100 = 数据异常: 本人的请求失败(TOO_MANY_ROWS,什么都不改)并记异常计数,由运维处理(运维的强制退出有同样的上限: 运维先清理数据)。防止攒会话的办法在登录一侧(限制每个用户的有效会话数),不在这个接口'
