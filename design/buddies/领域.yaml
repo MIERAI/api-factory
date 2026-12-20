@@ -39,3 +39,20 @@
     规则:
       - 规则: 个数在 0 到 500 之间
         数据库保证: 是
+  buddy_greetings:
+    说明: "打招呼(按招呼的编号去重: 同一个编号重发 = 同一次招呼)"
+    主键: [greeting_id]
+    更新方式: 只追加
+    列:
+      greeting_id: 招呼的编号(客户端生成)
+      member_id:   打招呼的会员
+      buddy_id:    对方
+      sent_at:     打招呼的时间
+  buddy_greet_pairs:
+    说明: "谁给谁打过招呼(第一次打招呼的时间;一对一行,单向)"
+    主键: [member_id, buddy_id]
+    更新方式: 只追加
+    列:
+      member_id: 打招呼的会员
+      buddy_id:  对方
+      first_at:  第一次打招呼的时间

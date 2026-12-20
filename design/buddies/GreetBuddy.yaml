@@ -1,0 +1,71 @@
+# ============================================================================
+# GreetBuddy: 打招呼(组合命令;招呼按编号去重 + 记下「第一次给这个人打招呼」)
+# ============================================================================
+API: GreetBuddy
+说明: 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+背景: |
+  验收的样例: 第一个幂等新建(招呼)和 新建 的输出(来自 首次)不是同一个操作。
+  招呼是新的、以前给这个人打过招呼时,同时发的请求没有一个回答 first = true ——
+  并发检查期望几个 新建 = true,要按参考模型一个一个执行的结果算,不能写死成 1
+负责人: platform-team
+风险: 低
+访问: 登录者
+
+种类: 组合命令
+
+输入:
+  greeting_id: { 类型: 文本, 必填: 是, 长度: 1~64, 说明: 招呼的编号(客户端生成;重发用同一个) }
+  buddy_id:    { 类型: 文本, 必填: 是, 长度: 1~64, 说明: 对方 }
+
+操作:
+  - 招呼:
+      幂等新建: buddy_greetings
+      键: [greeting_id]
+      值: { greeting_id: 输入.greeting_id, member_id: 登录者, buddy_id: 输入.buddy_id, sent_at: 现在 }
+  - 首次:
+      幂等新建: buddy_greet_pairs
+      键: [member_id, buddy_id]
+      值: { member_id: 登录者, buddy_id: 输入.buddy_id, first_at: 现在 }
+
+输出:
+  first_at: { 说明: 第一次给这个人打招呼的时间, 来自: 首次.first_at }
+  first:    { 说明: 这次是不是第一次给这个人打招呼, 来自: 首次.新建 }
+
+业务规则:
+  - 情况: 新的招呼、第一次给这个人打招呼
+    结果: 记下招呼和第一次的时间,first = true
+  - 情况: 新的招呼、以前给这个人打过招呼
+    结果: 只记下招呼,first = false,返回以前的时间
+  - 情况: 同一个招呼重发
+    结果: 成功,什么都不改
+
+例子:
+  现在: "2026-12-20 10:00"
+  登录者: m-1
+  准备数据:
+    buddy_greetings:
+      - { greeting_id: g-old, member_id: m-1, buddy_id: m-4, sent_at: "2026-12-10 09:00" }
+    buddy_greet_pairs:
+      - { member_id: m-1, buddy_id: m-4, first_at: "2026-12-10 09:00" }
+  用例:
+    - 说明: 第一次给 m-2 打招呼 → 记下招呼和第一次的时间
+      输入: { greeting_id: g-2, buddy_id: m-2 }
+      结果: { first_at: "2026-12-20 10:00", first: true }
+      之后:
+        buddy_greetings:
+          - { greeting_id: g-old }
+          - { greeting_id: g-2, member_id: m-1, buddy_id: m-2, sent_at: "2026-12-20 10:00" }
+        buddy_greet_pairs:
+          - { member_id: m-1, buddy_id: m-4 }
+          - { member_id: m-1, buddy_id: m-2, first_at: "2026-12-20 10:00" }
+    - 说明: 以前给 m-4 打过招呼、新的招呼 → 只记下招呼,first = false(并发检查的那种情况——招呼新建、首次没有新建)
+      输入: { greeting_id: g-4, buddy_id: m-4 }
+      结果: { first_at: "2026-12-10 09:00", first: false }
+      之后:
+        buddy_greetings:
+          - { greeting_id: g-old }
+          - { greeting_id: g-4, member_id: m-1, buddy_id: m-4, sent_at: "2026-12-20 10:00" }
+    - 说明: 同一个招呼重发 → 成功,什么都不改
+      输入: { greeting_id: g-old, buddy_id: m-4 }
+      结果: { first_at: "2026-12-10 09:00", first: false }
+      之后: 不变

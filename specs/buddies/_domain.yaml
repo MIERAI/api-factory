@@ -10,6 +10,19 @@ entities:
         invariants:
             - rule: 个数在 0 到 500 之间
               enforced: true
+    buddy_greet_pairs:
+        natural_key:
+            - member_id
+            - buddy_id
+        policy: versioned
+        columns: {}
+        invariants: []
+    buddy_greetings:
+        natural_key:
+            - greeting_id
+        policy: versioned
+        columns: {}
+        invariants: []
     buddy_links:
         natural_key:
             - member_id

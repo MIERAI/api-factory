@@ -127,6 +127,116 @@ func (x *AddBuddyResponse) GetAdded() bool {
 	return false
 }
 
+// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+type GreetBuddyRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 招呼的编号(客户端生成;重发用同一个)
+	GreetingId string `protobuf:"bytes,1,opt,name=greeting_id,json=greetingId,proto3" json:"greeting_id,omitempty"`
+	// 对方
+	BuddyId       string `protobuf:"bytes,2,opt,name=buddy_id,json=buddyId,proto3" json:"buddy_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GreetBuddyRequest) Reset() {
+	*x = GreetBuddyRequest{}
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GreetBuddyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GreetBuddyRequest) ProtoMessage() {}
+
+func (x *GreetBuddyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GreetBuddyRequest.ProtoReflect.Descriptor instead.
+func (*GreetBuddyRequest) Descriptor() ([]byte, []int) {
+	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GreetBuddyRequest) GetGreetingId() string {
+	if x != nil {
+		return x.GreetingId
+	}
+	return ""
+}
+
+func (x *GreetBuddyRequest) GetBuddyId() string {
+	if x != nil {
+		return x.BuddyId
+	}
+	return ""
+}
+
+// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+type GreetBuddyResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 第一次给这个人打招呼的时间
+	FirstAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=first_at,json=firstAt,proto3" json:"first_at,omitempty"`
+	// 这次是不是第一次给这个人打招呼
+	First         bool `protobuf:"varint,2,opt,name=first,proto3" json:"first,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GreetBuddyResponse) Reset() {
+	*x = GreetBuddyResponse{}
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GreetBuddyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GreetBuddyResponse) ProtoMessage() {}
+
+func (x *GreetBuddyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GreetBuddyResponse.ProtoReflect.Descriptor instead.
+func (*GreetBuddyResponse) Descriptor() ([]byte, []int) {
+	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GreetBuddyResponse) GetFirstAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstAt
+	}
+	return nil
+}
+
+func (x *GreetBuddyResponse) GetFirst() bool {
+	if x != nil {
+		return x.First
+	}
+	return false
+}
+
 // 登录者删掉一个好友(双向)
 type RemoveBuddyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -138,7 +248,7 @@ type RemoveBuddyRequest struct {
 
 func (x *RemoveBuddyRequest) Reset() {
 	*x = RemoveBuddyRequest{}
-	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[2]
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -150,7 +260,7 @@ func (x *RemoveBuddyRequest) String() string {
 func (*RemoveBuddyRequest) ProtoMessage() {}
 
 func (x *RemoveBuddyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[2]
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -163,7 +273,7 @@ func (x *RemoveBuddyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveBuddyRequest.ProtoReflect.Descriptor instead.
 func (*RemoveBuddyRequest) Descriptor() ([]byte, []int) {
-	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{2}
+	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RemoveBuddyRequest) GetBuddyId() string {
@@ -184,7 +294,7 @@ type RemoveBuddyResponse struct {
 
 func (x *RemoveBuddyResponse) Reset() {
 	*x = RemoveBuddyResponse{}
-	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[3]
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -196,7 +306,7 @@ func (x *RemoveBuddyResponse) String() string {
 func (*RemoveBuddyResponse) ProtoMessage() {}
 
 func (x *RemoveBuddyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[3]
+	mi := &file_factory_buddies_v1_buddies_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -209,7 +319,7 @@ func (x *RemoveBuddyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveBuddyResponse.ProtoReflect.Descriptor instead.
 func (*RemoveBuddyResponse) Descriptor() ([]byte, []int) {
-	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{3}
+	return file_factory_buddies_v1_buddies_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RemoveBuddyResponse) GetBuddyId() string {
@@ -228,13 +338,22 @@ const file_factory_buddies_v1_buddies_proto_rawDesc = "" +
 	"\bbuddy_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\abuddyId\"Z\n" +
 	"\x10AddBuddyResponse\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x14\n" +
-	"\x05added\x18\x02 \x01(\bR\x05added\":\n" +
+	"\x05added\x18\x02 \x01(\bR\x05added\"e\n" +
+	"\x11GreetBuddyRequest\x12*\n" +
+	"\vgreeting_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\n" +
+	"greetingId\x12$\n" +
+	"\bbuddy_id\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\abuddyId\"a\n" +
+	"\x12GreetBuddyResponse\x125\n" +
+	"\bfirst_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\afirstAt\x12\x14\n" +
+	"\x05first\x18\x02 \x01(\bR\x05first\":\n" +
 	"\x12RemoveBuddyRequest\x12$\n" +
 	"\bbuddy_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\abuddyId\"0\n" +
 	"\x13RemoveBuddyResponse\x12\x19\n" +
-	"\bbuddy_id\x18\x01 \x01(\tR\abuddyId2\xc5\x01\n" +
+	"\bbuddy_id\x18\x01 \x01(\tR\abuddyId2\xa2\x02\n" +
 	"\fBuddyService\x12U\n" +
-	"\bAddBuddy\x12#.factory.buddies.v1.AddBuddyRequest\x1a$.factory.buddies.v1.AddBuddyResponse\x12^\n" +
+	"\bAddBuddy\x12#.factory.buddies.v1.AddBuddyRequest\x1a$.factory.buddies.v1.AddBuddyResponse\x12[\n" +
+	"\n" +
+	"GreetBuddy\x12%.factory.buddies.v1.GreetBuddyRequest\x1a&.factory.buddies.v1.GreetBuddyResponse\x12^\n" +
 	"\vRemoveBuddy\x12&.factory.buddies.v1.RemoveBuddyRequest\x1a'.factory.buddies.v1.RemoveBuddyResponseB-Z+apifactory/gen/factory/buddies/v1;buddiesv1b\x06proto3"
 
 var (
@@ -249,25 +368,30 @@ func file_factory_buddies_v1_buddies_proto_rawDescGZIP() []byte {
 	return file_factory_buddies_v1_buddies_proto_rawDescData
 }
 
-var file_factory_buddies_v1_buddies_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_factory_buddies_v1_buddies_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_factory_buddies_v1_buddies_proto_goTypes = []any{
 	(*AddBuddyRequest)(nil),       // 0: factory.buddies.v1.AddBuddyRequest
 	(*AddBuddyResponse)(nil),      // 1: factory.buddies.v1.AddBuddyResponse
-	(*RemoveBuddyRequest)(nil),    // 2: factory.buddies.v1.RemoveBuddyRequest
-	(*RemoveBuddyResponse)(nil),   // 3: factory.buddies.v1.RemoveBuddyResponse
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*GreetBuddyRequest)(nil),     // 2: factory.buddies.v1.GreetBuddyRequest
+	(*GreetBuddyResponse)(nil),    // 3: factory.buddies.v1.GreetBuddyResponse
+	(*RemoveBuddyRequest)(nil),    // 4: factory.buddies.v1.RemoveBuddyRequest
+	(*RemoveBuddyResponse)(nil),   // 5: factory.buddies.v1.RemoveBuddyResponse
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
 }
 var file_factory_buddies_v1_buddies_proto_depIdxs = []int32{
-	4, // 0: factory.buddies.v1.AddBuddyResponse.since:type_name -> google.protobuf.Timestamp
-	0, // 1: factory.buddies.v1.BuddyService.AddBuddy:input_type -> factory.buddies.v1.AddBuddyRequest
-	2, // 2: factory.buddies.v1.BuddyService.RemoveBuddy:input_type -> factory.buddies.v1.RemoveBuddyRequest
-	1, // 3: factory.buddies.v1.BuddyService.AddBuddy:output_type -> factory.buddies.v1.AddBuddyResponse
-	3, // 4: factory.buddies.v1.BuddyService.RemoveBuddy:output_type -> factory.buddies.v1.RemoveBuddyResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	6, // 0: factory.buddies.v1.AddBuddyResponse.since:type_name -> google.protobuf.Timestamp
+	6, // 1: factory.buddies.v1.GreetBuddyResponse.first_at:type_name -> google.protobuf.Timestamp
+	0, // 2: factory.buddies.v1.BuddyService.AddBuddy:input_type -> factory.buddies.v1.AddBuddyRequest
+	2, // 3: factory.buddies.v1.BuddyService.GreetBuddy:input_type -> factory.buddies.v1.GreetBuddyRequest
+	4, // 4: factory.buddies.v1.BuddyService.RemoveBuddy:input_type -> factory.buddies.v1.RemoveBuddyRequest
+	1, // 5: factory.buddies.v1.BuddyService.AddBuddy:output_type -> factory.buddies.v1.AddBuddyResponse
+	3, // 6: factory.buddies.v1.BuddyService.GreetBuddy:output_type -> factory.buddies.v1.GreetBuddyResponse
+	5, // 7: factory.buddies.v1.BuddyService.RemoveBuddy:output_type -> factory.buddies.v1.RemoveBuddyResponse
+	5, // [5:8] is the sub-list for method output_type
+	2, // [2:5] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_factory_buddies_v1_buddies_proto_init() }
@@ -281,7 +405,7 @@ func file_factory_buddies_v1_buddies_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_factory_buddies_v1_buddies_proto_rawDesc), len(file_factory_buddies_v1_buddies_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

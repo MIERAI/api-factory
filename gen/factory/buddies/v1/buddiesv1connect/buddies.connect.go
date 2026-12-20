@@ -38,6 +38,8 @@ const (
 const (
 	// BuddyServiceAddBuddyProcedure is the fully-qualified name of the BuddyService's AddBuddy RPC.
 	BuddyServiceAddBuddyProcedure = "/factory.buddies.v1.BuddyService/AddBuddy"
+	// BuddyServiceGreetBuddyProcedure is the fully-qualified name of the BuddyService's GreetBuddy RPC.
+	BuddyServiceGreetBuddyProcedure = "/factory.buddies.v1.BuddyService/GreetBuddy"
 	// BuddyServiceRemoveBuddyProcedure is the fully-qualified name of the BuddyService's RemoveBuddy
 	// RPC.
 	BuddyServiceRemoveBuddyProcedure = "/factory.buddies.v1.BuddyService/RemoveBuddy"
@@ -47,6 +49,8 @@ const (
 type BuddyServiceClient interface {
 	// 登录者把一个会员加为好友(双向),返回成为好友的时间和这次是不是新加的
 	AddBuddy(context.Context, *connect.Request[v1.AddBuddyRequest]) (*connect.Response[v1.AddBuddyResponse], error)
+	// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+	GreetBuddy(context.Context, *connect.Request[v1.GreetBuddyRequest]) (*connect.Response[v1.GreetBuddyResponse], error)
 	// 登录者删掉一个好友(双向)
 	RemoveBuddy(context.Context, *connect.Request[v1.RemoveBuddyRequest]) (*connect.Response[v1.RemoveBuddyResponse], error)
 }
@@ -68,6 +72,12 @@ func NewBuddyServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(buddyServiceMethods.ByName("AddBuddy")),
 			connect.WithClientOptions(opts...),
 		),
+		greetBuddy: connect.NewClient[v1.GreetBuddyRequest, v1.GreetBuddyResponse](
+			httpClient,
+			baseURL+BuddyServiceGreetBuddyProcedure,
+			connect.WithSchema(buddyServiceMethods.ByName("GreetBuddy")),
+			connect.WithClientOptions(opts...),
+		),
 		removeBuddy: connect.NewClient[v1.RemoveBuddyRequest, v1.RemoveBuddyResponse](
 			httpClient,
 			baseURL+BuddyServiceRemoveBuddyProcedure,
@@ -80,12 +90,18 @@ func NewBuddyServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 // buddyServiceClient implements BuddyServiceClient.
 type buddyServiceClient struct {
 	addBuddy    *connect.Client[v1.AddBuddyRequest, v1.AddBuddyResponse]
+	greetBuddy  *connect.Client[v1.GreetBuddyRequest, v1.GreetBuddyResponse]
 	removeBuddy *connect.Client[v1.RemoveBuddyRequest, v1.RemoveBuddyResponse]
 }
 
 // AddBuddy calls factory.buddies.v1.BuddyService.AddBuddy.
 func (c *buddyServiceClient) AddBuddy(ctx context.Context, req *connect.Request[v1.AddBuddyRequest]) (*connect.Response[v1.AddBuddyResponse], error) {
 	return c.addBuddy.CallUnary(ctx, req)
+}
+
+// GreetBuddy calls factory.buddies.v1.BuddyService.GreetBuddy.
+func (c *buddyServiceClient) GreetBuddy(ctx context.Context, req *connect.Request[v1.GreetBuddyRequest]) (*connect.Response[v1.GreetBuddyResponse], error) {
+	return c.greetBuddy.CallUnary(ctx, req)
 }
 
 // RemoveBuddy calls factory.buddies.v1.BuddyService.RemoveBuddy.
@@ -97,6 +113,8 @@ func (c *buddyServiceClient) RemoveBuddy(ctx context.Context, req *connect.Reque
 type BuddyServiceHandler interface {
 	// 登录者把一个会员加为好友(双向),返回成为好友的时间和这次是不是新加的
 	AddBuddy(context.Context, *connect.Request[v1.AddBuddyRequest]) (*connect.Response[v1.AddBuddyResponse], error)
+	// 登录者给一个会员打招呼(按招呼的编号去重),返回第一次给这个人打招呼的时间和这次是不是第一次
+	GreetBuddy(context.Context, *connect.Request[v1.GreetBuddyRequest]) (*connect.Response[v1.GreetBuddyResponse], error)
 	// 登录者删掉一个好友(双向)
 	RemoveBuddy(context.Context, *connect.Request[v1.RemoveBuddyRequest]) (*connect.Response[v1.RemoveBuddyResponse], error)
 }
@@ -114,6 +132,12 @@ func NewBuddyServiceHandler(svc BuddyServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(buddyServiceMethods.ByName("AddBuddy")),
 		connect.WithHandlerOptions(opts...),
 	)
+	buddyServiceGreetBuddyHandler := connect.NewUnaryHandler(
+		BuddyServiceGreetBuddyProcedure,
+		svc.GreetBuddy,
+		connect.WithSchema(buddyServiceMethods.ByName("GreetBuddy")),
+		connect.WithHandlerOptions(opts...),
+	)
 	buddyServiceRemoveBuddyHandler := connect.NewUnaryHandler(
 		BuddyServiceRemoveBuddyProcedure,
 		svc.RemoveBuddy,
@@ -124,6 +148,8 @@ func NewBuddyServiceHandler(svc BuddyServiceHandler, opts ...connect.HandlerOpti
 		switch r.URL.Path {
 		case BuddyServiceAddBuddyProcedure:
 			buddyServiceAddBuddyHandler.ServeHTTP(w, r)
+		case BuddyServiceGreetBuddyProcedure:
+			buddyServiceGreetBuddyHandler.ServeHTTP(w, r)
 		case BuddyServiceRemoveBuddyProcedure:
 			buddyServiceRemoveBuddyHandler.ServeHTTP(w, r)
 		default:
@@ -137,6 +163,10 @@ type UnimplementedBuddyServiceHandler struct{}
 
 func (UnimplementedBuddyServiceHandler) AddBuddy(context.Context, *connect.Request[v1.AddBuddyRequest]) (*connect.Response[v1.AddBuddyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.buddies.v1.BuddyService.AddBuddy is not implemented"))
+}
+
+func (UnimplementedBuddyServiceHandler) GreetBuddy(context.Context, *connect.Request[v1.GreetBuddyRequest]) (*connect.Response[v1.GreetBuddyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.buddies.v1.BuddyService.GreetBuddy is not implemented"))
 }
 
 func (UnimplementedBuddyServiceHandler) RemoveBuddy(context.Context, *connect.Request[v1.RemoveBuddyRequest]) (*connect.Response[v1.RemoveBuddyResponse], error) {

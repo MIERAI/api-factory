@@ -1966,8 +1966,8 @@ func (e *progEnv) burstN(name string, aim progAim, spread bool, concurrentN int)
 	if s <= sMax {
 		problems = append(problems, e.burstEmits(req, rs, s, sMax)...)
 	}
-	if aim.out == command.Created && e.hasCreatedOutput() && created != 1 {
-		problems = append(problems, fmt.Sprintf("新建 = true 的回答有 %d 个(应该正好 1 个)", created))
+	if want, ok := wantCreated(e.outputs(), e.ops, rs); aim.out == command.Created && ok && created != want {
+		problems = append(problems, fmt.Sprintf("新建 = true 的回答有 %d 个(参考模型一个一个执行时 %d 个)", created, want))
 	}
 	db, err := e.readState()
 	if err != nil {
@@ -2000,13 +2000,31 @@ func abs(x int) int {
 	return x
 }
 
-func (e *progEnv) hasCreatedOutput() bool {
-	for _, o := range e.outputs() {
+// wantCreated: 同样的请求一个一个执行(参考模型的串行结果 rs)时,回答里 新建 = true 的个数。ok = 有 新建 的输出。
+// 不能写死成 1: 瞄准的幂等新建只新建一次,但 新建 的输出可能来自另一个操作 ——
+// 例: 码的使用记录是新的、好友关系本来就有 → 一个一个执行也没有一个回答是 新建 = true(0 个才对)。
+func wantCreated(outs []ir.CommandOut, ops []ir.CommandOp, rs []command.ProgResult) (int, bool) {
+	j := -1
+	for _, o := range outs {
 		if o.Created {
-			return true
+			for i, op := range ops {
+				if op.Name == o.Op {
+					j = i
+				}
+			}
+			break
 		}
 	}
-	return false
+	if j < 0 {
+		return 0, false
+	}
+	n := 0
+	for _, r := range rs {
+		if r.Outcome == command.OK && j < len(r.Ops) && r.Ops[j].Created {
+			n++
+		}
+	}
+	return n, true
 }
 
 func (e *progEnv) createdOf(got map[string]any) bool {

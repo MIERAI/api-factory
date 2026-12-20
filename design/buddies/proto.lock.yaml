@@ -5,6 +5,12 @@
     AddBuddyResponse:
         added: 2
         since: 1
+    GreetBuddyRequest:
+        buddy_id: 2
+        greeting_id: 1
+    GreetBuddyResponse:
+        first: 2
+        first_at: 1
     RemoveBuddyRequest:
         buddy_id: 1
     RemoveBuddyResponse:
