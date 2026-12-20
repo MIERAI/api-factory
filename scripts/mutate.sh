@@ -348,5 +348,15 @@ ND=internal/handler/notes/delete_my_note_gen.go
 run "登录者: 查询不按登录者筛选"                     $NQ 's/AND \(t1\.owner_id = \$2::text\)/AND (\$2::text IS NOT NULL)/'
 run "登录者: 新建写进固定的人"                       $NA 's/\{Name: "owner_id", Value: me\}/{Name: "owner_id", Value: "user-1"}/'
 run "登录者: 删除的键里没有登录者"                   $ND 's/\t*\{Name: "owner_id", Value: me\},\n//; s/(me := actor\.From\(ctx\))/$1\n\t_ = me/'
+# 随机码和摘要(docs/design/g2-random-digest.md): 存了原文 / 没校验过期 / 可以用两次 → 差分测试(模型按种子算出码和摘要)要抓到
+GI=internal/handler/invites/issue_invite_gen.go
+GR=internal/handler/invites/redeem_invite_gen.go
+run "码: 存了原文(不是摘要)"                         $GI 's/Value: secret\.MustSign\("INVITE_KEY", "invite-v1", genCode\)/Value: genCode/'
+run "码: 摘要少了一个值(前缀)"                       $GI 's/secret\.MustSign\("INVITE_KEY", "invite-v1", genCode\)/secret.MustSign("INVITE_KEY", genCode)/'
+run "码: 期限写错(24 小时 → 23 小时)"                $GI 's/Add\(86400 \* time\.Second\)/Add(82800 * time.Second)/'
+run "码: 响应里的码不是存的那个"                     $GI 's/Code:(\s+)genCode,/Code:${1}genCode[1:] + "0",/'
+run "用码: 没校验过期"                               $GR 's/txn\.And\(txn\.Cmp\(">", txn\.C\("expires_at"\), txn\.V\(clock\.Now\(ctx\)\)\), /txn.And(/'
+run "用码: 可以用两次"                               $GR 's/, txn\.Cmp\("=", txn\.C\("uses"\), txn\.V\(int32\(0\)\)\)\)/)/'
+run "用码: 按原文找(键不是摘要)"                     $GR 's/\{Name: "code_digest", Value: secret\.MustSign\("INVITE_KEY", "invite-v1", m\.GetCode\(\)\)\}/{Name: "code_digest", Value: m.GetCode()}/; s/\z/\nvar _ = secret.Digest\n/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short

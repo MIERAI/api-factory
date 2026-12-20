@@ -21,12 +21,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/MIERAI/api-factory/runtime/secret"
 	"github.com/MIERAI/api-factory/runtime/txn"
 	"github.com/jackc/pgx/v5"
 
@@ -379,7 +381,75 @@ func genRequests(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[s
 	if !itemsSet {
 		setItems(items)
 	}
+	if err := digestKeys(ctx, conn, ws, tables, bind, envs, pick); err != nil {
+		return nil, err
+	}
 	return envs, nil
+}
+
+// digestKeys: 键是 摘要(输入.x) / 签名摘要(…, 输入.x) 的更新 / 删除(G2)。表里的值是随机的,原文推不出来:
+// 取已有的行,每行换成一个新的原文的摘要(测试的密钥),请求带原文;条件改成满足: col = 常数 → 那个常数,
+// 和 现在 比较(col > 现在 …,期限)→ 一年以后。同一行被取了几次(同时抢)= 同一个原文。
+func digestKeys(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[string]*table, bind map[string]binding, envs []*reqEnv, pick func(n, i int) int) error {
+	for _, op := range ws.ops {
+		if op.Kind != "update" && op.Kind != "delete" {
+			continue
+		}
+		for _, k := range op.Key {
+			name, ok := command.DigestInput(k.Expr)
+			if !ok || envs[0].inputs[name] != nil {
+				continue
+			}
+			t := tables[op.Table]
+			if t == nil {
+				return fmt.Errorf("表 %s 不在 schema 里", op.Table)
+			}
+			free := ws // 条件(uses = 0 …)不用来挑行: 准备时改成满足的值(随机的数据里满足的行不够)
+			free.ops = slices.Clone(ws.ops)
+			for i := range free.ops {
+				if free.ops[i].Table == op.Table {
+					free.ops[i].Cond = nil
+				}
+			}
+			rows, err := existingRows(ctx, conn, free, tables, bind, t, []string{"digest:" + name}, []string{k.Column}, len(envs), pick)
+			if err != nil {
+				return fmt.Errorf("%s 的已有行(摘要的键): %w", op.Table, err)
+			}
+			sets := []string{pgx.Identifier{k.Column}.Sanitize() + " = $1"}
+			for _, x := range conjuncts(op.Cond) {
+				if len(x.Args) != 2 || x.Args[0].Op != "col" {
+					continue
+				}
+				col := pgx.Identifier{x.Args[0].Name}.Sanitize()
+				switch {
+				case (x.Op == ">" || x.Op == ">=") && (x.Args[1].Op == "now" || x.Args[1].Op == "now_add"):
+					sets = append(sets, col+" = now() + interval '365 days'")
+				case x.Op == "=" && x.Args[1].Op == "const" && x.Args[1].Value != "":
+					sets = append(sets, col+" = "+quote(x.Args[1].Value))
+				}
+			}
+			q := fmt.Sprintf("UPDATE %s SET %s WHERE %s = $2", pgx.Identifier{op.Table}.Sanitize(), strings.Join(sets, ", "), pgx.Identifier{k.Column}.Sanitize())
+			plain := map[string]string{}
+			base := time.Now().UnixNano()
+			for i, e := range envs {
+				old := deref(rows[i][0])
+				p, seen := plain[old]
+				if !seen {
+					p = fmt.Sprintf("PERF%016X%04d", base, i)
+					d, err := command.EvalValue(k.Expr, command.Inputs{name: p}, nil)
+					if err != nil {
+						return err
+					}
+					if _, err := conn.Exec(ctx, q, fmt.Sprint(d), old); err != nil {
+						return fmt.Errorf("%s 的摘要的键: %w", op.Table, err)
+					}
+					plain[old] = p
+				}
+				e.inputs[name] = p
+			}
+		}
+	}
+	return nil
 }
 
 func deref(s *string) string {
@@ -449,6 +519,7 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 				}
 				col := pgx.Identifier{x.Args[0].Name}.Sanitize()
 				switch {
+				case x.Args[1].Op == "now" || x.Args[1].Op == "now_add": // 期限(G2): 摘要的键的行准备时改(digestKeys)
 				case x.Op == "=" && x.Args[1].Op == "const":
 					conds = append(conds, fmt.Sprintf("p.%s::text = %s", col, quote(x.Args[1].Value)))
 				case x.Op == ">=" || x.Op == ">": // col >= an amount: not at its minimum
@@ -637,6 +708,32 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return typed(&x.Value, x.Type)
 	case "now":
 		return time.Now(), nil
+	case "now_add": // 现在 ± 时长(G2)
+		n, _ := strconv.ParseInt(x.Value, 10, 64)
+		return time.Now().Add(time.Duration(n) * time.Second), nil
+	case "gen": // 生成.名字(G2): 这一次执行的随机码(同一次执行里同一个值)
+		k := command.GenInputPrefix + x.Name
+		if v, ok := r.env.inputs[k]; ok {
+			return v, nil
+		}
+		v := secret.CodeFromSeed(rand.Uint64(), x.Name, 26, 0)
+		r.env.inputs[k] = v
+		return v, nil
+	case "digest", "sign": // 摘要 / 签名摘要(G2;测试的密钥)
+		parts := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			v, err := r.value(a)
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				parts[i] = fmt.Sprint(v)
+			}
+		}
+		if x.Op == "digest" {
+			return secret.Digest(parts[0]), nil
+		}
+		return secret.SignWith(secret.TestKey(x.Name), parts...), nil
 	case "env":
 		return r.env.env, nil
 	case "actor": // 登录者: 按键 / 条件绑定到行的 = 那一行的人(bindInputs);否则固定一个
@@ -751,7 +848,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if":
+	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "gen", "digest", "sign", "now_add":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}

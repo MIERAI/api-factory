@@ -219,3 +219,85 @@ func TestActorValue(t *testing.T) {
 		t.Error("Command.UsesActor")
 	}
 }
+
+// G2: 生成 / 摘要 / 签名摘要 / 现在 ± 时长。
+func TestG2Values(t *testing.T) {
+	sc := testScope(false)
+	sc.Actor = true
+	sc.Gen = func(n string) bool { return n == "code" }
+	ok := map[string][2]string{ // 写法 → 规范化之后, 列的类型
+		"生成.code":     {"生成.code", "text"},
+		"摘要(生成.code)": {"摘要(生成.code)", "text"},
+		"摘要（输入.sku）":  {"摘要(输入.sku)", "text"},
+		"签名摘要(TRANSFER_KEY, 'v1', 登录者, 生成.code)": {"签名摘要(TRANSFER_KEY, 'v1', 登录者, 生成.code)", "text"},
+		"现在 + 24 小时":        {"now() + 86400 秒", "timestamptz"},
+		"现在+15分钟":           {"now() + 900 秒", "timestamptz"},
+		"now() - 1 天 + 2 秒": {"now() - 86398 秒", "timestamptz"},
+		"now() + 86400 秒":   {"now() + 86400 秒", "timestamptz"},
+	}
+	for src, want := range ok {
+		x, err := ParseExpr(src, false)
+		if err == nil {
+			err = Resolve(x, sc, want[1], "", "")
+		}
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got := Format(x); got != want[0] {
+			t.Errorf("%s: %q, want %q", src, got, want[0])
+		}
+		y, err := ParseExpr(Format(x), false) // spec 的写法再读一遍
+		if err != nil || Resolve(y, sc, want[1], "", "") != nil || Format(y) != want[0] {
+			t.Errorf("%s: round trip %v", src, err)
+		}
+	}
+	bad := map[string]string{
+		"生成.other":            "没有声明",
+		"摘要(生成.code, 输入.sku)": "只有一个值",
+		"签名摘要(key, 生成.code)":  "环境变量的名字",
+		"签名摘要(K, available)":  "只能写",
+		"摘要(输入.delta)":        "要是文本",
+		"摘要(1)":               "常量写成",
+		"24 小时":               "时长只能写在",
+		"输入.delta + 1 小时":     "时长只能写在",
+		"签名摘要(TRANSFER_KEY)":  "签名摘要 写成",
+		"摘要 生成.code":          "摘要 写成",
+	}
+	for src, want := range bad {
+		x, err := ParseExpr(src, false)
+		if err == nil {
+			err = Resolve(x, sc, "text", "", "")
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", src, err, want)
+		}
+	}
+	noGen := testScope(false) // 消息处理 / 状态机: 没有 生成
+	for _, src := range []string{"生成.code", "摘要(输入.sku)", "现在 + 1 小时"} {
+		x, err := ParseExpr(src, false)
+		if err == nil {
+			err = Resolve(x, noGen, "text", "", "")
+		}
+		if err == nil {
+			t.Errorf("%s: want an error without 生成", src)
+		}
+	}
+}
+
+// G2: 参考模型的 摘要 / 签名摘要 / 现在 ± 时长 / 生成 的重来。
+func TestG2Model(t *testing.T) {
+	x, _ := ParseExpr("签名摘要(K, 'v1', 输入.c)", false)
+	v, err := EvalValue(x, Inputs{"c": "ABC"}, "2026-11-02T00:00:00Z")
+	if err != nil || v != secretSign("K", "v1", "ABC") {
+		t.Fatalf("sign %v %v", v, err)
+	}
+	y, _ := ParseExpr("现在 + 1 小时", false)
+	v, err = EvalValue(y, nil, "2026-11-02T00:00:00Z")
+	if err != nil || v != "2026-11-02T01:00:00Z" {
+		t.Fatalf("now_add %v %v", v, err)
+	}
+	if n, ok := DigestInput(x); !ok || n != "c" {
+		t.Fatalf("digest input %q", n)
+	}
+}

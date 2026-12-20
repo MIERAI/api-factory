@@ -387,6 +387,16 @@ func (c *ctx) examples(a *API, s *spec.Spec, req, resp *message, itemKey string,
 			return wrap(fmt.Errorf("用例 %q: 登录者 最长 256 字节", cs.Name))
 		}
 		cs.Actor = who
+		// 种子(G2): 有 生成 的组合命令的用例的随机种子(X-Factory-Seed;不写 = 1: 码、摘要都是确定的)
+		if seed := str(n, "种子"); seed != "" {
+			if cmd := a.Pattern.Command; cmd == nil || len(cmd.Gens) == 0 {
+				return wrap(fmt.Errorf("用例 %q: 写了 种子,但没有 生成", cs.Name))
+			}
+			if _, err := strconv.ParseUint(seed, 10, 64); err != nil {
+				return wrap(fmt.Errorf("用例 %q: 种子 写非负整数", cs.Name))
+			}
+			cs.Seed = seed
+		}
 		s.Acceptance.Cases = append(s.Acceptance.Cases, cs)
 	}
 	for _, n := range a.LogicCases {

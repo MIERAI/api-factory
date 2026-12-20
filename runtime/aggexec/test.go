@@ -35,6 +35,12 @@ func WithSeed(ctx context.Context, seed uint64) context.Context {
 	return context.WithValue(ctx, seedKey{}, seed)
 }
 
+// SeedFrom: ctx 里的这次请求的种子(测试的请求头 / WithSeed;没有 = false)。
+func SeedFrom(ctx context.Context) (uint64, bool) {
+	s, ok := ctx.Value(seedKey{}).(uint64)
+	return s, ok
+}
+
 // TestSeedEnabled: FACTORY_TEST_SEED=1。
 func TestSeedEnabled() bool { return os.Getenv(TestSeedEnv) == "1" }
 

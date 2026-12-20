@@ -137,6 +137,9 @@ func runCommandCase(ctx context.Context, d *dbs, url string, plan *ir.Plan, api 
 		}
 		before[n] = rows
 	}
+	if len(api.Command.Gens) > 0 && c.Seed == "" { // 生成(G2): 用例不写 种子 = 1(码、摘要是确定的)
+		c.Seed = "1"
+	}
 	ok, detail := runCase(url, c, &api.Response)
 	if !ok {
 		return false, detail

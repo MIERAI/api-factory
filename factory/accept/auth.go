@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/MIERAI/api-factory/runtime/actor"
+	"github.com/MIERAI/api-factory/runtime/aggexec"
 	"github.com/MIERAI/api-factory/runtime/server"
 
 	"apifactory/factory/command"
@@ -65,6 +66,16 @@ func levelOf(rawURL string) string {
 	return access.level[u.Path]
 }
 
+// SeedKey: 请求(map)里的这个键 = 随机的种子(请求头 X-Factory-Seed;有 生成 的组合命令,G2)。
+const SeedKey = "$seed"
+
+// setSeed: 请求头 X-Factory-Seed(请求里有 SeedKey 时)。
+func setSeed(h http.Header, req map[string]any) {
+	if s, ok := req[SeedKey]; ok && s != nil {
+		h.Set(aggexec.SeedHeader, fmt.Sprint(s))
+	}
+}
+
 // setCaller: 请求头 = 这个请求的调用方(ActorKey,没有 = 按 API 的级别的默认)。已经设置了测试的请求头的不改。
 // 部署后的验收(API_TOKEN): 服务器 AUTH_MODE=token 的令牌另外带上。
 func setCaller(h http.Header, rawURL string, req map[string]any) {
@@ -98,7 +109,7 @@ func setCaller(h http.Header, rawURL string, req map[string]any) {
 func withoutMeta(req map[string]any) map[string]any {
 	out := make(map[string]any, len(req))
 	for k, v := range req {
-		if k != NowKey && k != ActorKey {
+		if k != NowKey && k != ActorKey && k != SeedKey {
 			out[k] = v
 		}
 	}

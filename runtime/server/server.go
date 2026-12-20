@@ -33,6 +33,7 @@ import (
 	"github.com/MIERAI/api-factory/runtime/message"
 	"github.com/MIERAI/api-factory/runtime/metrics"
 	"github.com/MIERAI/api-factory/runtime/paging"
+	"github.com/MIERAI/api-factory/runtime/secret"
 	"github.com/MIERAI/api-factory/runtime/shard"
 	"github.com/MIERAI/api-factory/runtime/tracing"
 	"github.com/MIERAI/api-factory/runtime/txn"
@@ -143,7 +144,10 @@ func run(log *slog.Logger, build Builder, o options) error {
 		log.Warn(txn.TestFaultsEnv + "=1: the request header " + txn.FaultHeader + " makes writes fail (test environments only)")
 	}
 	if aggexec.TestSeedEnabled() {
-		log.Warn(aggexec.TestSeedEnv + "=1: the request header " + aggexec.SeedHeader + " sets the random seed of aggregate commands (test environments only)")
+		log.Warn(aggexec.TestSeedEnv + "=1: the request header " + aggexec.SeedHeader + " sets the random seed of aggregate commands and of generated codes; signing keys are test keys derived from their names (test environments only)")
+	}
+	if err := secret.CheckRequired(); err != nil { // 组合命令的 签名摘要 用到的密钥(名字由生成的代码登记;错误只带名字)
+		return err
 	}
 	authenticator, err := pickAuthenticator(o)
 	if err != nil {

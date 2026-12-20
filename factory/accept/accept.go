@@ -314,6 +314,9 @@ func runCase(url string, c spec.Case, out *ir.Message) (bool, string) {
 		if _, ok := req[ActorKey]; !ok && c.Actor != "" {
 			req[ActorKey] = c.Actor
 		}
+		if _, ok := req[SeedKey]; !ok && c.Seed != "" {
+			req[SeedKey] = c.Seed
+		}
 		ok, detail, got := runStep(url, req, st.Expect, out)
 		if len(steps) > 1 {
 			detail = fmt.Sprintf("step %d: %s", i+1, detail)
@@ -354,6 +357,7 @@ func runStep(url string, reqBody map[string]any, expect spec.Expect, out *ir.Mes
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Connect-Protocol-Version", "1")
 	setCaller(req.Header, url, reqBody) // 调用方(登录者 / 运营 / 匿名)+ 部署后的验收的 API_TOKEN
+	setSeed(req.Header, reqBody)        // 随机的种子(G2: 有 生成 的组合命令)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false, err.Error(), nil

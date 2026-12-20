@@ -9,6 +9,7 @@ package exits
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -179,10 +180,11 @@ const CreatedWord = "新建"
 func init() {
 	Register(&Exit{
 		Kind: "command", Name: "组合命令", Cardinality: "one", Command: true,
-		DesignKeys: []string{"操作", "发出"},
+		DesignKeys: []string{"操作", "发出", "生成"},
 		Parse: func(d Design, p *spec.Pattern) {
 			parseOps(d, p)
 			p.Command.Emit = parseEmits(d, d.Node("发出"), "发出")
+			p.Command.Gens = parseGens(d, d.Node("生成"))
 		},
 		Check: checkComposite,
 		IR: func(s *spec.Spec, api *ir.API) error {
@@ -190,6 +192,41 @@ func init() {
 			return nil
 		},
 	})
+}
+
+// GenMin / GenMax: 随机码的字符数(每个字符 5 位: 8 个 = 40 位,64 个 = 320 位)。
+const (
+	GenMin = 8
+	GenMax = 64
+)
+
+// parseGens: 生成(G2,docs/design/g2-random-digest.md): { 名字: { 随机码: 字符数 } }。
+func parseGens(d Design, n *yaml.Node) []spec.Gen {
+	if n == nil {
+		return nil
+	}
+	if n.Kind != yaml.MappingNode {
+		d.Err("生成: 写成 { 名字: { 随机码: 12 } }")
+		return nil
+	}
+	var out []spec.Gen
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		name, body := n.Content[i].Value, n.Content[i+1]
+		checkNodeKeys(d, body, "生成 "+name, "随机码")
+		v := nodeChild(body, "随机码")
+		k, err := strconv.Atoi(strings.TrimSpace(func() string {
+			if v == nil {
+				return ""
+			}
+			return v.Value
+		}()))
+		if err != nil || k < GenMin || k > GenMax {
+			d.Err("生成 %s: 随机码 写字符数 %d~%d(Crockford base32,每个字符 5 位)", name, GenMin, GenMax)
+			continue
+		}
+		out = append(out, spec.Gen{Name: name, Len: k})
+	}
+	return out
 }
 
 // parseOps: 操作的列表 → spec(表达式保持设计稿的写法;设计编译器解释名字、换掉枚举的值名)。
@@ -367,8 +404,18 @@ func checkComposite(s *spec.Spec) []string {
 		}
 	}
 	out = append(out, checkMessaging(c, "pattern command: ")...)
+	gens := map[string]bool{}
+	for _, g := range c.Gens {
+		if g.Len < GenMin || g.Len > GenMax {
+			add("gens %s: len %d (%d..%d)", g.Name, g.Len, GenMin, GenMax)
+		}
+		gens[g.Name] = true
+	}
 	for _, o := range c.Output {
-		if !names[o.Op] {
+		switch {
+		case o.Gen != "" && !gens[o.Gen]:
+			add("output %s: gen %q does not exist", o.Field, o.Gen)
+		case o.Gen == "" && !names[o.Op]:
 			add("output %s: op %q does not exist", o.Field, o.Op)
 		}
 	}

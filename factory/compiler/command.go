@@ -120,6 +120,11 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		}
 		return InputSQLType(f)
 	}
+	gens := map[string]bool{}
+	for _, g := range c.Gens { // 生成(G2)
+		gens[g.Name] = true
+		cmd.Gens = append(cmd.Gens, ir.Gen{Name: g.Name, Len: g.Len})
+	}
 	for _, op := range c.Ops {
 		if _, ok := cat.tables[op.Table]; !ok {
 			return fmt.Errorf("op %s: table %q is not in db/schema/*.sql", op.Name, op.Table)
@@ -148,6 +153,9 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			Item:    itemScope(api, c.Each+op.Each), // 每项: 消息处理器 = API 的;组合命令 = 操作的(R5)
 			RefEnum: refEnumScope(s, tables),
 			Env:     api.Command.Op == "message",
+		}
+		if api.Command.Op == "command" {
+			sc.Gen = func(name string) bool { return gens[name] }
 		}
 		val := func(x spec.ColExpr, rowCols bool) (ir.CommandVal, error) {
 			col, ok := cat.column(table, x.Column)
@@ -252,6 +260,13 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 	for i, out := range c.Output {
 		if api.Response.Fields[i].Name != out.Field {
 			return fmt.Errorf("composite command: output %d is %s, response field is %s", i, out.Field, api.Response.Fields[i].Name)
+		}
+		if out.Gen != "" { // 生成的码(G2)
+			if !gens[out.Gen] {
+				return fmt.Errorf("output %s: no 生成 %s", out.Field, out.Gen)
+			}
+			cmd.Outputs = append(cmd.Outputs, ir.CommandOut{Field: out.Field, Gen: out.Gen, Type: "text", NotNull: true})
+			continue
 		}
 		t, ok := tables[out.Op]
 		if !ok {
