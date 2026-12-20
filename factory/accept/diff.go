@@ -2417,10 +2417,50 @@ func (e *diffEnv) narrowedOut(col string) bool {
 // directed: 按条件的敏感度定向补请求。起作用的请求不到 3 个的条件,从数据的行(现存 + 旧版本)构造候选请求
 // (每个参数取那一行的值;多列单元另外取结束日 / 结束日 + 1 / 开始日 − 1),用参考求值器验证"去掉这个条件结果会变",补到 3 个。
 // 只看"存不存在"的 API(只输出键)里,随机的请求很难碰到"某个键在这个日期一个有效版本都没有"这类情况。
+// directedActors: 没有请求参数的查询(只按登录者筛选): 每个覆盖条件不足 3 个请求时,从 登录者 × 探针 里补
+// (随机的请求去重之后只剩「不传可选条件」一种,每组探针一个请求,登录者由请求的内容确定 → 常常不够)。
+func (e *diffEnv) directedActors(valid []core.Params, seen map[string]bool) []core.Params {
+	var out []core.Params
+	probes := max(len(e.tm.probes), 1)
+	for _, t := range e.sensTargets() {
+		n := 0
+		for _, ps := range valid {
+			if e.sensitiveTo(ps, t) {
+				if n++; n >= 3 {
+					break
+				}
+			}
+		}
+		for _, a := range e.actorCands() {
+			for k := 0; k < probes && n < 3; k++ {
+				ps := core.Params{core.ActorParam: a}
+				if len(e.tm.probes) > 0 {
+					ps = e.withProbe(ps, k)
+				}
+				key := e.describe(ps)
+				if seen[key] {
+					continue
+				}
+				if bad, err := e.invalid(e.request(ps)); err != nil || bad || !e.sensitiveTo(ps, t) {
+					continue
+				}
+				seen[key] = true
+				out = append(out, ps)
+				valid = append(valid, ps)
+				n++
+			}
+			if n >= 3 {
+				break
+			}
+		}
+	}
+	return out
+}
+
 func (e *diffEnv) directed(reqs []core.Params, seen map[string]bool) []core.Params {
 	var out []core.Params
 	params := e.userParams()
-	if len(params) == 0 {
+	if len(params) == 0 && len(e.actorCols) == 0 {
 		return nil
 	}
 	valid := []core.Params{}
@@ -2428,6 +2468,9 @@ func (e *diffEnv) directed(reqs []core.Params, seen map[string]bool) []core.Para
 		if bad, err := e.invalid(e.request(ps)); err == nil && !bad {
 			valid = append(valid, ps)
 		}
+	}
+	if len(params) == 0 { // 没有请求参数、只按登录者筛选(固定条件 列 = 登录者): 变化的只有登录者和探针
+		return e.directedActors(valid, seen)
 	}
 	rows := append(append([]core.Row(nil), e.anchors...), e.staleRows()...)
 	if len(rows) > 300 {
