@@ -81,7 +81,8 @@ func editJSON(t *testing.T, path string, edit func(doc map[string]any)) {
 }
 
 // The sample passes, its manifest on disk is up to date, and the manifest's queues are exactly the queues the generated
-// wirings consume and declare (one rule for the queue names: <service>.<type>).
+// wirings consume and declare (one rule for the queue names: <project>.<domain>.<handler>), each replacing the old
+// shared queue <project>.<type>.
 func TestSampleSystem(t *testing.T) {
 	s := mustLoad(t, sample)
 	if ps := s.Check(); len(ps) > 0 {
@@ -165,6 +166,15 @@ func TestSystemFindsProblems(t *testing.T) {
 		expectProblem(t, s, "inventory.reserve (command): handled by inventory, payment; a command has exactly one handler")
 		expectProblem(t, s, "handled by payment(payment.reserve-stock), but inventory owns it")
 	})
+	t.Run("a command with two handlers in one project (two domains)", func(t *testing.T) {
+		dir := copySystem(t)
+		src := filepath.Join(dir, "inventory", "specs", "inventory", "reserve-stock")
+		dst := filepath.Join(dir, "inventory", "specs", "audit", "reserve-stock")
+		os.MkdirAll(dst, 0o755)
+		b, _ := os.ReadFile(filepath.Join(src, "spec.yaml"))
+		os.WriteFile(filepath.Join(dst, "spec.yaml"), []byte(strings.ReplaceAll(string(b), "inventory.inventory.v1", "inventory.audit.v1")), 0o644)
+		expectProblem(t, mustLoad(t, dir), "inventory.reserve (command): handled by inventory(audit.reserve-stock), inventory(inventory.reserve-stock); a command has exactly one handler")
+	})
 	t.Run("projects disagree on the contracts directory", func(t *testing.T) {
 		dir := copySystem(t)
 		os.WriteFile(filepath.Join(dir, "payment", "factory.yaml"), []byte("proto:\n  package_prefix: payment\ncontracts: elsewhere\n"), 0o644)
@@ -172,4 +182,33 @@ func TestSystemFindsProblems(t *testing.T) {
 			t.Fatalf("want the shared-directory error, got %v", err)
 		}
 	})
+}
+
+// Two domains of one project subscribe to the same event: one queue each (publish-subscribe fan-out), both replacing the
+// old shared queue <project>.<type>.
+func TestOneQueuePerHandler(t *testing.T) {
+	dir := copySystem(t)
+	src := filepath.Join(dir, "notification", "specs", "notification", "record-order-confirmed")
+	dst := filepath.Join(dir, "notification", "specs", "audit", "record-order-confirmed")
+	os.MkdirAll(dst, 0o755)
+	b, _ := os.ReadFile(filepath.Join(src, "spec.yaml"))
+	os.WriteFile(filepath.Join(dst, "spec.yaml"), []byte(strings.ReplaceAll(string(b), "notification.notification.v1", "notification.audit.v1")), 0o644)
+	s := mustLoad(t, dir)
+	if ps := s.Check(); len(ps) > 0 {
+		t.Fatalf("two subscribers of an event in one project are fine: %q", ps)
+	}
+	m, err := s.Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, q := range m.Queues {
+		if q.Bindings[0].Type == "order.confirmed" {
+			got = append(got, q.Name+" replaces "+q.Replaces)
+		}
+	}
+	want := "notification.audit.RecordOrderConfirmed replaces notification.order.confirmed, notification.notification.RecordOrderConfirmed replaces notification.order.confirmed"
+	if strings.Join(got, ", ") != want {
+		t.Fatalf("queues for order.confirmed:\n  %v\nwant\n  %s", got, want)
+	}
 }

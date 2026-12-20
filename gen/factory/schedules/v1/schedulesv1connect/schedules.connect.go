@@ -26,6 +26,9 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// ScheduleServiceName is the fully-qualified name of the ScheduleService service.
 	ScheduleServiceName = "factory.schedules.v1.ScheduleService"
+	// ScheduleMessageHandlerServiceName is the fully-qualified name of the
+	// ScheduleMessageHandlerService service.
+	ScheduleMessageHandlerServiceName = "factory.schedules.v1.ScheduleMessageHandlerService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -39,6 +42,9 @@ const (
 	// ScheduleServiceUpdateJobScheduleProcedure is the fully-qualified name of the ScheduleService's
 	// UpdateJobSchedule RPC.
 	ScheduleServiceUpdateJobScheduleProcedure = "/factory.schedules.v1.ScheduleService/UpdateJobSchedule"
+	// ScheduleMessageHandlerServiceScheduleAccountReportProcedure is the fully-qualified name of the
+	// ScheduleMessageHandlerService's ScheduleAccountReport RPC.
+	ScheduleMessageHandlerServiceScheduleAccountReportProcedure = "/factory.schedules.v1.ScheduleMessageHandlerService/ScheduleAccountReport"
 )
 
 // ScheduleServiceClient is a client for the factory.schedules.v1.ScheduleService service.
@@ -111,4 +117,80 @@ type UnimplementedScheduleServiceHandler struct{}
 
 func (UnimplementedScheduleServiceHandler) UpdateJobSchedule(context.Context, *connect.Request[v1.UpdateJobScheduleRequest]) (*connect.Response[v1.UpdateJobScheduleResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.schedules.v1.ScheduleService.UpdateJobSchedule is not implemented"))
+}
+
+// ScheduleMessageHandlerServiceClient is a client for the
+// factory.schedules.v1.ScheduleMessageHandlerService service.
+type ScheduleMessageHandlerServiceClient interface {
+	// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)(收到 account.opened v1;入口 = RabbitMQ 的队列,不是 HTTP)
+	ScheduleAccountReport(context.Context, *connect.Request[v1.ScheduleAccountReportRequest]) (*connect.Response[v1.ScheduleAccountReportResponse], error)
+}
+
+// NewScheduleMessageHandlerServiceClient constructs a client for the
+// factory.schedules.v1.ScheduleMessageHandlerService service. By default, it uses the Connect
+// protocol with the binary Protobuf Codec, asks for gzipped responses, and sends uncompressed
+// requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewScheduleMessageHandlerServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ScheduleMessageHandlerServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	scheduleMessageHandlerServiceMethods := v1.File_factory_schedules_v1_schedules_proto.Services().ByName("ScheduleMessageHandlerService").Methods()
+	return &scheduleMessageHandlerServiceClient{
+		scheduleAccountReport: connect.NewClient[v1.ScheduleAccountReportRequest, v1.ScheduleAccountReportResponse](
+			httpClient,
+			baseURL+ScheduleMessageHandlerServiceScheduleAccountReportProcedure,
+			connect.WithSchema(scheduleMessageHandlerServiceMethods.ByName("ScheduleAccountReport")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// scheduleMessageHandlerServiceClient implements ScheduleMessageHandlerServiceClient.
+type scheduleMessageHandlerServiceClient struct {
+	scheduleAccountReport *connect.Client[v1.ScheduleAccountReportRequest, v1.ScheduleAccountReportResponse]
+}
+
+// ScheduleAccountReport calls
+// factory.schedules.v1.ScheduleMessageHandlerService.ScheduleAccountReport.
+func (c *scheduleMessageHandlerServiceClient) ScheduleAccountReport(ctx context.Context, req *connect.Request[v1.ScheduleAccountReportRequest]) (*connect.Response[v1.ScheduleAccountReportResponse], error) {
+	return c.scheduleAccountReport.CallUnary(ctx, req)
+}
+
+// ScheduleMessageHandlerServiceHandler is an implementation of the
+// factory.schedules.v1.ScheduleMessageHandlerService service.
+type ScheduleMessageHandlerServiceHandler interface {
+	// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)(收到 account.opened v1;入口 = RabbitMQ 的队列,不是 HTTP)
+	ScheduleAccountReport(context.Context, *connect.Request[v1.ScheduleAccountReportRequest]) (*connect.Response[v1.ScheduleAccountReportResponse], error)
+}
+
+// NewScheduleMessageHandlerServiceHandler builds an HTTP handler from the service implementation.
+// It returns the path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewScheduleMessageHandlerServiceHandler(svc ScheduleMessageHandlerServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	scheduleMessageHandlerServiceMethods := v1.File_factory_schedules_v1_schedules_proto.Services().ByName("ScheduleMessageHandlerService").Methods()
+	scheduleMessageHandlerServiceScheduleAccountReportHandler := connect.NewUnaryHandler(
+		ScheduleMessageHandlerServiceScheduleAccountReportProcedure,
+		svc.ScheduleAccountReport,
+		connect.WithSchema(scheduleMessageHandlerServiceMethods.ByName("ScheduleAccountReport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/factory.schedules.v1.ScheduleMessageHandlerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case ScheduleMessageHandlerServiceScheduleAccountReportProcedure:
+			scheduleMessageHandlerServiceScheduleAccountReportHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedScheduleMessageHandlerServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedScheduleMessageHandlerServiceHandler struct{}
+
+func (UnimplementedScheduleMessageHandlerServiceHandler) ScheduleAccountReport(context.Context, *connect.Request[v1.ScheduleAccountReportRequest]) (*connect.Response[v1.ScheduleAccountReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.schedules.v1.ScheduleMessageHandlerService.ScheduleAccountReport is not implemented"))
 }

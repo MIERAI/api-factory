@@ -66,7 +66,7 @@ type msgEnv struct {
 	d       *dbs
 	api     *ir.API
 	base    string // 服务器的根 URL
-	queue   string // 处理器的名字(= 队列)
+	queue   string // 处理器的名字(= 队列 <项目>.<领域>.<处理器>)
 	source  string
 	lastSeq int64
 }
@@ -79,7 +79,7 @@ func newMsgEnv(ctx context.Context, d *dbs, url string, api *ir.API) *msgEnv {
 	src := strings.Split(api.ProtoPackage, ".")[0]
 	e := &msgEnv{ctx: ctx, d: d, api: api, base: base, source: src}
 	if r := api.Command.Receive; r != nil {
-		e.queue = src + "." + r.Type
+		e.queue = api.HandlerQueue(r.Type)
 	}
 	return e
 }

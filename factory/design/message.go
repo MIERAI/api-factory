@@ -3,7 +3,7 @@ package design
 // 消息处理器(R4-2 / R4-3)和 发出(R4-1)在设计编译器里的部分:
 //   - 处理器的"请求" = 收到的契约的 data(字段来自契约,不在设计稿里写 输入;列表 = 组列表 → <API><元素> message)
 //   - 处理器不是 HTTP 的 RPC: proto 里另外一个服务 <领域>MessageHandlerService 列出处理器(只是类型的说明,不挂载;
-//     入口 = RabbitMQ 的队列 <服务>.<消息类型>),请求 = <API>Request(契约的 data),响应 = 空的 <API>Response
+//     入口 = RabbitMQ 的队列 <项目>.<领域>.<处理器>,每个处理器一个),请求 = <API>Request(契约的 data),响应 = 空的 <API>Response
 //   - 发出的契约的 data = <Type>V<N> message(protojson 和查询 API 同一种表示)
 
 import (

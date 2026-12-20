@@ -26,6 +26,107 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)
+type ScheduleAccountReportRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 账户 id
+	AccountId string `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// 开户金额
+	Balance int64 `protobuf:"varint,2,opt,name=balance,proto3" json:"balance,omitempty"`
+	// 开户时间
+	OpenedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScheduleAccountReportRequest) Reset() {
+	*x = ScheduleAccountReportRequest{}
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScheduleAccountReportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScheduleAccountReportRequest) ProtoMessage() {}
+
+func (x *ScheduleAccountReportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScheduleAccountReportRequest.ProtoReflect.Descriptor instead.
+func (*ScheduleAccountReportRequest) Descriptor() ([]byte, []int) {
+	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ScheduleAccountReportRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ScheduleAccountReportRequest) GetBalance() int64 {
+	if x != nil {
+		return x.Balance
+	}
+	return 0
+}
+
+func (x *ScheduleAccountReportRequest) GetOpenedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OpenedAt
+	}
+	return nil
+}
+
+// 收到开户的事件,给这个账户登记每天凌晨 3 点出账户报表的定时设置(任务类型 = 账户 id)
+type ScheduleAccountReportResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScheduleAccountReportResponse) Reset() {
+	*x = ScheduleAccountReportResponse{}
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScheduleAccountReportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScheduleAccountReportResponse) ProtoMessage() {}
+
+func (x *ScheduleAccountReportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScheduleAccountReportResponse.ProtoReflect.Descriptor instead.
+func (*ScheduleAccountReportResponse) Descriptor() ([]byte, []int) {
+	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{1}
+}
+
 // 改一个任务类型的定时设置(执行的时刻、是否启用)。请求带读到的版本号,版本号不一致(别人先改过)时不改
 type UpdateJobScheduleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -43,7 +144,7 @@ type UpdateJobScheduleRequest struct {
 
 func (x *UpdateJobScheduleRequest) Reset() {
 	*x = UpdateJobScheduleRequest{}
-	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[0]
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55,7 +156,7 @@ func (x *UpdateJobScheduleRequest) String() string {
 func (*UpdateJobScheduleRequest) ProtoMessage() {}
 
 func (x *UpdateJobScheduleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[0]
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68,7 +169,7 @@ func (x *UpdateJobScheduleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobScheduleRequest.ProtoReflect.Descriptor instead.
 func (*UpdateJobScheduleRequest) Descriptor() ([]byte, []int) {
-	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{0}
+	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *UpdateJobScheduleRequest) GetJobType() string {
@@ -118,7 +219,7 @@ type UpdateJobScheduleResponse struct {
 
 func (x *UpdateJobScheduleResponse) Reset() {
 	*x = UpdateJobScheduleResponse{}
-	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[1]
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -130,7 +231,7 @@ func (x *UpdateJobScheduleResponse) String() string {
 func (*UpdateJobScheduleResponse) ProtoMessage() {}
 
 func (x *UpdateJobScheduleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[1]
+	mi := &file_factory_schedules_v1_schedules_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -143,7 +244,7 @@ func (x *UpdateJobScheduleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateJobScheduleResponse.ProtoReflect.Descriptor instead.
 func (*UpdateJobScheduleResponse) Descriptor() ([]byte, []int) {
-	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{1}
+	return file_factory_schedules_v1_schedules_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *UpdateJobScheduleResponse) GetJobType() string {
@@ -185,7 +286,14 @@ var File_factory_schedules_v1_schedules_proto protoreflect.FileDescriptor
 
 const file_factory_schedules_v1_schedules_proto_rawDesc = "" +
 	"\n" +
-	"$factory/schedules/v1/schedules.proto\x12\x14factory.schedules.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9c\x01\n" +
+	"$factory/schedules/v1/schedules.proto\x12\x14factory.schedules.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc0\x01\n" +
+	"\x1cScheduleAccountReportRequest\x126\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x03\x18 2\f^[A-Z0-9-]+$R\taccountId\x12'\n" +
+	"\abalance\x18\x02 \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\abalance\x12?\n" +
+	"\topened_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\bopenedAt\"\x1f\n" +
+	"\x1dScheduleAccountReportResponse\"\x9c\x01\n" +
 	"\x18UpdateJobScheduleRequest\x12$\n" +
 	"\bjob_type\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\ajobType\x12\x1d\n" +
 	"\x04cron\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18dR\x04cron\x12\x18\n" +
@@ -199,7 +307,9 @@ const file_factory_schedules_v1_schedules_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt2\x87\x01\n" +
 	"\x0fScheduleService\x12t\n" +
-	"\x11UpdateJobSchedule\x12..factory.schedules.v1.UpdateJobScheduleRequest\x1a/.factory.schedules.v1.UpdateJobScheduleResponseB1Z/apifactory/gen/factory/schedules/v1;schedulesv1b\x06proto3"
+	"\x11UpdateJobSchedule\x12..factory.schedules.v1.UpdateJobScheduleRequest\x1a/.factory.schedules.v1.UpdateJobScheduleResponse2\xa2\x01\n" +
+	"\x1dScheduleMessageHandlerService\x12\x80\x01\n" +
+	"\x15ScheduleAccountReport\x122.factory.schedules.v1.ScheduleAccountReportRequest\x1a3.factory.schedules.v1.ScheduleAccountReportResponseB1Z/apifactory/gen/factory/schedules/v1;schedulesv1b\x06proto3"
 
 var (
 	file_factory_schedules_v1_schedules_proto_rawDescOnce sync.Once
@@ -213,21 +323,26 @@ func file_factory_schedules_v1_schedules_proto_rawDescGZIP() []byte {
 	return file_factory_schedules_v1_schedules_proto_rawDescData
 }
 
-var file_factory_schedules_v1_schedules_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_factory_schedules_v1_schedules_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_factory_schedules_v1_schedules_proto_goTypes = []any{
-	(*UpdateJobScheduleRequest)(nil),  // 0: factory.schedules.v1.UpdateJobScheduleRequest
-	(*UpdateJobScheduleResponse)(nil), // 1: factory.schedules.v1.UpdateJobScheduleResponse
-	(*timestamppb.Timestamp)(nil),     // 2: google.protobuf.Timestamp
+	(*ScheduleAccountReportRequest)(nil),  // 0: factory.schedules.v1.ScheduleAccountReportRequest
+	(*ScheduleAccountReportResponse)(nil), // 1: factory.schedules.v1.ScheduleAccountReportResponse
+	(*UpdateJobScheduleRequest)(nil),      // 2: factory.schedules.v1.UpdateJobScheduleRequest
+	(*UpdateJobScheduleResponse)(nil),     // 3: factory.schedules.v1.UpdateJobScheduleResponse
+	(*timestamppb.Timestamp)(nil),         // 4: google.protobuf.Timestamp
 }
 var file_factory_schedules_v1_schedules_proto_depIdxs = []int32{
-	2, // 0: factory.schedules.v1.UpdateJobScheduleResponse.updated_at:type_name -> google.protobuf.Timestamp
-	0, // 1: factory.schedules.v1.ScheduleService.UpdateJobSchedule:input_type -> factory.schedules.v1.UpdateJobScheduleRequest
-	1, // 2: factory.schedules.v1.ScheduleService.UpdateJobSchedule:output_type -> factory.schedules.v1.UpdateJobScheduleResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	4, // 0: factory.schedules.v1.ScheduleAccountReportRequest.opened_at:type_name -> google.protobuf.Timestamp
+	4, // 1: factory.schedules.v1.UpdateJobScheduleResponse.updated_at:type_name -> google.protobuf.Timestamp
+	2, // 2: factory.schedules.v1.ScheduleService.UpdateJobSchedule:input_type -> factory.schedules.v1.UpdateJobScheduleRequest
+	0, // 3: factory.schedules.v1.ScheduleMessageHandlerService.ScheduleAccountReport:input_type -> factory.schedules.v1.ScheduleAccountReportRequest
+	3, // 4: factory.schedules.v1.ScheduleService.UpdateJobSchedule:output_type -> factory.schedules.v1.UpdateJobScheduleResponse
+	1, // 5: factory.schedules.v1.ScheduleMessageHandlerService.ScheduleAccountReport:output_type -> factory.schedules.v1.ScheduleAccountReportResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_factory_schedules_v1_schedules_proto_init() }
@@ -241,9 +356,9 @@ func file_factory_schedules_v1_schedules_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_factory_schedules_v1_schedules_proto_rawDesc), len(file_factory_schedules_v1_schedules_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_factory_schedules_v1_schedules_proto_goTypes,
 		DependencyIndexes: file_factory_schedules_v1_schedules_proto_depIdxs,

@@ -29,13 +29,13 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		h := inventoryhandler.New(q, deps.Pager, deps.Shards, tx, ob)
 		path, hh := inventoryv1connect.NewInventoryServiceHandler(h, opts...)
 		out = append(out, server.Service{Path: path, Handler: hh})
-		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.commit", Handler: h.CommitStock, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.CommitStock", Legacy: "inventory.inventory.commit", Handler: h.CommitStock, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.commit", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "inventory.catalog.product_created", Handler: h.InitStock, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.InitStock", Legacy: "inventory.catalog.product_created", Handler: h.InitStock, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "catalog.product_created", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.release", Handler: h.ReleaseStock, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.ReleaseStock", Legacy: "inventory.inventory.release", Handler: h.ReleaseStock, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.release", Versions: []int{1}}}})
-		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.reserve", Handler: h.ReserveStock, Exec: tx, Broker: deps.AMQP,
+		consumers = append(consumers, &consume.Consumer{Queue: "inventory.inventory.ReserveStock", Legacy: "inventory.inventory.reserve", Handler: h.ReserveStock, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "inventory.reserve", Versions: []int{1}}}})
 	}
 	return append(out, messaging(deps, consumers)...)
@@ -51,10 +51,10 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 		return []server.Service{test}
 	}
 	spec := topology.Spec{Retry: topology.DefaultRetry, Queues: []topology.Queue{
-		{Name: "inventory.inventory.commit", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.commit"}}},
-		{Name: "inventory.catalog.product_created", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "catalog.product_created"}}},
-		{Name: "inventory.inventory.release", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.release"}}},
-		{Name: "inventory.inventory.reserve", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.reserve"}}},
+		{Name: "inventory.inventory.CommitStock", Replaces: "inventory.inventory.commit", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.commit"}}},
+		{Name: "inventory.inventory.InitStock", Replaces: "inventory.catalog.product_created", Subscriptions: []topology.Subscription{{Kind: message.Event, Type: "catalog.product_created"}}},
+		{Name: "inventory.inventory.ReleaseStock", Replaces: "inventory.inventory.release", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.release"}}},
+		{Name: "inventory.inventory.ReserveStock", Replaces: "inventory.inventory.reserve", Subscriptions: []topology.Subscription{{Kind: message.Command, Type: "inventory.reserve"}}},
 	}}
 	// 准备好了(/readyz 在那之前 503): 拓扑声明好了 + 每个消费循环订阅了。消费循环先等拓扑再订阅
 	topo := deps.Workers.Ready("topology")
@@ -71,6 +71,16 @@ func messaging(deps server.Deps, consumers []*consume.Consumer) []server.Service
 	for _, c := range consumers {
 		c.WaitFor, c.Subscribed = topo.C(), deps.Workers.Ready("consume "+c.Queue).Done
 		deps.Workers.Go("consume "+c.Queue, c.Run)
+	}
+	// 迁移: 旧的队列(<项目>.<类型>,几个处理器共用)里剩下的消息转到每个处理器的新队列(旧队列不存在 = 什么都不做)
+	for _, l := range []*consume.LegacyDrain{
+		{From: "inventory.catalog.product_created", To: []string{"inventory.inventory.InitStock"}},
+		{From: "inventory.inventory.commit", To: []string{"inventory.inventory.CommitStock"}},
+		{From: "inventory.inventory.release", To: []string{"inventory.inventory.ReleaseStock"}},
+		{From: "inventory.inventory.reserve", To: []string{"inventory.inventory.ReserveStock"}},
+	} {
+		l.Broker, l.WaitFor = deps.AMQP, topo.C()
+		deps.Workers.Go("legacy queue "+l.From, l.Run)
 	}
 	return []server.Service{test}
 }

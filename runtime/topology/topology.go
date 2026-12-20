@@ -5,7 +5,9 @@
 //
 //	交换机(E5)  factory.events    topic   路由键 = 消息类型   每个订阅者一个队列,按类型绑定(0..N 个订阅者)
 //	            factory.commands  direct  路由键 = 消息类型   只有拥有这个命令契约的服务绑定(恰好一个处理器)
-//	队列        <服务>.<消息类型>          classic、持久化;x-dead-letter-exchange = "" → <队列>.dlq
+//	队列        <项目>.<领域>.<处理器>     每个处理器一个(同一个项目里几个领域收同一种消息 = 几个队列,各收一份);
+//	                                      classic、持久化;x-dead-letter-exchange = "" → <队列>.dlq
+//	            旧的 <服务>.<消息类型>     迁移前的名字(Queue.Replaces): 解绑,剩下的消息转到新队列,不自动删
 //	重试(E6)    <队列>.retry.1 / .2 / .3  队列级 TTL 1s / 10s / 60s,无消费者,到期 → 回到 <队列>
 //	死信        <队列>.dlq                无 TTL,人来处理(consume 包的 DLQ 管理)
 //
@@ -88,8 +90,11 @@ type Subscription struct {
 
 // Queue: 一个处理器的队列。
 type Queue struct {
-	Name          string // QueueName(服务, 消息类型)
+	Name          string // HandlerQueueName(项目, 领域, 处理器)
 	Subscriptions []Subscription
+	// Replaces: 这个队列取代的旧队列(旧的命名规则 QueueName(项目, 类型);迁移)。声明好 Name 以后,旧队列存在就把它
+	// 从 Subscriptions 的绑定上解绑(不删: 里面剩下的消息由生成的 wiring 转到新队列;旧队列确认空了以后人来删)
+	Replaces string
 }
 
 // Spec: 一个服务要声明的全部东西(工厂生成)。
@@ -99,7 +104,14 @@ type Spec struct {
 	Queues    []Queue
 }
 
-// QueueName: <服务>.<消息类型>(例 notification.order.confirmed)。
+// HandlerQueueName: 一个消息处理器的队列 <项目>.<领域>.<处理器>(例 notification.notification.SendOrderConfirmation)。
+// 每个处理器一个队列(发布订阅的扇出): 同一个项目里两个领域收同一种消息,各自一个队列,交换机按路由键各投一份。
+func HandlerQueueName(project, domain, handler string) string {
+	return project + "." + domain + "." + handler
+}
+
+// QueueName: 旧的队列名 <服务>.<消息类型>(例 notification.order.confirmed)。同一个项目里收同一种消息的处理器
+// 共用它 = 互相抢消息,所以生成的代码不再用它;只用来找到旧部署留下的队列(迁移: Queue.Replaces)。
 func QueueName(service, msgType string) string { return service + "." + msgType }
 
 // RetryQueue: 第 tier 级(从 1 开始)的重试队列。
@@ -210,6 +222,66 @@ func Delete(ch Deleter, s Spec) error {
 	return errors.Join(errs...)
 }
 
+// UnbindLegacy: 每个队列的 Replaces(旧队列)存在 → 从 Subscriptions 的绑定上解绑(幂等;不存在 = 跳过)。
+// 先声明新队列再解绑: 中间的一刻消息两边都有一份(去重挡住),不会两边都没有。
+func UnbindLegacy(ctx context.Context, conn *broker.Conn, s Spec) error {
+	x := s.exchanges()
+	for _, q := range s.Queues {
+		if q.Replaces == "" || q.Replaces == q.Name {
+			continue
+		}
+		exists, err := queueExists(ctx, conn, q.Replaces)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		ch, err := conn.Channel(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errNoChannel, err)
+		}
+		for _, sub := range q.Subscriptions {
+			ex, err := x.For(sub.Kind)
+			if err == nil {
+				err = ch.QueueUnbind(q.Replaces, sub.Type, ex, nil)
+			}
+			if err != nil {
+				_ = ch.Close()
+				return fmt.Errorf("unbind the legacy queue %s from %s: %w", q.Replaces, sub.Type, err)
+			}
+		}
+		_ = ch.Close()
+	}
+	return nil
+}
+
+// errNoChannel: 连不上 / 开不了 channel(Ensure / Apply 退避重试)。
+var errNoChannel = errors.New("topology: no channel")
+
+// retryable: 声明途中连接断了 / 开不了 channel → 重试;服务器拒绝了(参数不一致、没有权限等)→ 不重试。
+func retryable(err error) bool {
+	var ae *amqp.Error
+	return errors.Is(err, errNoChannel) || (errors.As(err, &ae) && ae.Code == amqp.ChannelError)
+}
+
+// queueExists: 被动声明(不存在 = 404,服务器关掉那个 channel)。
+func queueExists(ctx context.Context, conn *broker.Conn, name string) (bool, error) {
+	ch, err := conn.Channel(ctx)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errNoChannel, err)
+	}
+	defer ch.Close()
+	if _, err := ch.QueueDeclarePassive(name, true, false, false, false, nil); err != nil {
+		var ae *amqp.Error
+		if errors.As(err, &ae) && ae.Code == amqp.NotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // Ensure: 服务启动时声明 s(生成的 wiring 的后台任务调用)。RabbitMQ 连不上 → 退避(1s → 30s)重试,直到 ctx 结束
 // (返回 nil);连上之后声明的错误(参数和已有的不一致 = PRECONDITION_FAILED 等)→ 返回错误 = 启动失败(不悄悄改)。
 // 生成的 wiring 在它成功之后给出"拓扑准备好了"的信号(server.Workers.Ready):消费循环等这个信号再订阅,/readyz 也等它。
@@ -223,8 +295,10 @@ func Ensure(ctx context.Context, conn *broker.Conn, s Spec) error {
 		if err == nil {
 			derr := Declare(ch, s)
 			_ = ch.Close()
-			var ae *amqp.Error
-			if derr == nil || !errors.As(derr, &ae) || ae.Code != amqp.ChannelError {
+			if derr == nil {
+				derr = UnbindLegacy(ctx, conn, s)
+			}
+			if derr == nil || !retryable(derr) {
 				return derr // 成功,或者服务器拒绝了声明(参数不一致等)
 			}
 			err = derr // 声明途中连接断了: 重试
