@@ -131,7 +131,7 @@ func prefixRows(api *ir.API, params []string, cols []string, now any) (string, [
 	return q.Text, args, nil
 }
 
-// stepRefs: the step uses request parameter name ("" = any request parameter; now() is not one).
+// stepRefs: the step uses request parameter name ("" = any request parameter; now() is not one, actor() is: core.ActorParam).
 func stepRefs(st core.Step, name string) bool {
 	if exprRefs(st.Pred, name) || (st.AsOf != nil && exprRefs(st.AsOf.Ref, name)) || st.Param != "" && (name == "" || st.Param == name) {
 		return true
@@ -156,6 +156,10 @@ func exprRefs(e *core.Expr, name string) bool {
 	switch e.Op {
 	case "param", "absent":
 		if name == "" || e.Name == name {
+			return true
+		}
+	case "actor": // 登录者: 也是每个请求不同的值(参数 core.ActorParam)
+		if name == "" || name == core.ActorParam {
 			return true
 		}
 	}

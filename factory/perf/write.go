@@ -119,6 +119,9 @@ func bindInputs(ops []ir.CommandOp) map[string]binding {
 		if x != nil && (x.Op == "input" || x.Op == "item") {
 			return x.Op + ":" + x.Name
 		}
+		if x != nil && x.Op == "actor" { // 登录者: 和输入一样从行里取(按键找到的是这个登录者自己的行)
+			return "input:" + command.ActorInput
+		}
 		return ""
 	}
 	for _, op := range ops { // col >= input (an amount) / col = col - input: the smallest amount, so the condition holds
@@ -636,7 +639,10 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return time.Now(), nil
 	case "env":
 		return r.env.env, nil
-	case "actor": // 登录者: 压测里固定一个(写入的形状和真的登录者一样: 一个文本的参数)
+	case "actor": // 登录者: 按键 / 条件绑定到行的 = 那一行的人(bindInputs);否则固定一个
+		if v, ok := r.env.inputs[command.ActorInput]; ok {
+			return v, nil
+		}
 		return perfActor, nil
 	case "null":
 		return nil, nil
@@ -898,5 +904,5 @@ func sortedTables(tables map[string]*table) []*table {
 	return out
 }
 
-// perfActor: 压测的登录者(用到 登录者 的命令 / 查询都用这一个人)。
+// perfActor: 压测的登录者(没有绑定到行的命令 / 查询都用这一个人)。
 const perfActor = "perf-user"
