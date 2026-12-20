@@ -101,7 +101,7 @@ func WithServer(ctx context.Context, serverBin, databaseURL, logPath string, cmd
 			return fmt.Errorf("%w (see %s)", err, lp)
 		}
 		c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
-		c.Env = append(os.Environ(), "BASE_URL="+base)
+		c.Env = append(os.Environ(), "BASE_URL="+base, "FACTORY_SERVER_LOG="+lp) // 验收: 敏感的值不进日志(G7)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 		runErr := c.Run()
 		stop()

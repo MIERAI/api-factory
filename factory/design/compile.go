@@ -406,7 +406,8 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 		c.handlerInputs(a, e)
 	}
 	for _, in := range a.Inputs {
-		if in.Sensitive { // G6: 别的种类的输入直接进 SQL / 写进表,没有「只存预处理之后的」这一步
+		if in.Sensitive && a.Pattern.Command != nil && a.Pattern.Command.Verify != nil && a.Pattern.Command.Verify.Code == in.Name { // G7: 验证 的码(composite.go 检查)
+		} else if in.Sensitive { // G6: 别的种类的输入直接进 SQL / 写进表,没有「只存预处理之后的」这一步
 			e.add(in.Line, "输入 %s: 敏感 只用于聚合命令(要和 预处理 一起写)", in.Name)
 		}
 	}

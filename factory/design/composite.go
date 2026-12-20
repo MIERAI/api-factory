@@ -110,6 +110,10 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 			}
 		}
 	}
+	var verified func(string) (string, bool) // 验证(G7): 验证.名字 → 类型
+	if v := cmd.Verify; v != nil {
+		verified = c.verifyCheck(a, v, inputs, used, handler, e)
+	}
 	gens := map[string]bool{} // 生成(G2): 名字 → 声明了
 	for _, g := range cmd.Gens {
 		switch {
@@ -225,6 +229,7 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 				genUsed[name] = gens[name]
 				return gens[name]
 			},
+			Verified: verified,
 			Enum: func(table, col, name string) (string, bool) {
 				tt := c.d.Tables[table]
 				if tt == nil || tt.ColEnum[col] == "" {
@@ -350,8 +355,72 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		if op.Kind == "update_many" || op.Kind == "delete_many" { // G13: 按条件改 / 删多行
 			c.manyOp(a, op, sc, colType, handler, norm, mark, e)
 		}
-		if op.Cond != "" && op.Kind != "update" && op.Kind != "update_many" && op.Kind != "delete_many" {
-			e.add(1, "%s: 条件 只能用于 更新 / 更新多行 / 删除多行", where)
+		if op.Kind == "check" || op.Kind == "upsert" { // G7: 只读的检查 / 新建或更新
+			if handler || op.Each != "" || op.Only != "" {
+				e.add(1, "%s: 检查 / 新建或更新 只能用在请求的组合命令里(不能写 每项 / 仅当)", where)
+			}
+			if op.Kind == "check" {
+				for j := range op.Key {
+					mark("键", op.Key[j].Column)
+					norm("键", &op.Key[j], false)
+				}
+				got := map[string]bool{}
+				for _, k := range op.Key {
+					got[k.Column] = true
+				}
+				okPK := len(got) == len(t.PrimaryKey)
+				for _, p := range t.PrimaryKey {
+					okPK = okPK && got[p]
+				}
+				if !okPK {
+					e.add(1, "%s: 检查 的 键 必须正好是表 %s 的主键 %v", where, op.Table, t.PrimaryKey)
+				}
+				if len(op.Values) > 0 || op.Lock != nil || len(op.Conflict) > 0 {
+					e.add(1, "%s: 检查 只读: 不写 值 / 设置 / 乐观锁", where)
+				}
+				if op.NotFound == "" {
+					e.add(1, "%s: 检查 要写 找不到时(一句话,或者 { 原因: …, 错误: … })", where)
+				}
+			} else {
+				for j := range op.Values {
+					mark("值", op.Values[j].Column)
+					norm("值", &op.Values[j], false)
+				}
+				if !isUniqueKey(uniques[op.Table], t.PrimaryKey, op.Conflict) {
+					e.add(1, "%s: 新建或更新 的 键 %v 必须正好是表 %s 的主键或唯一约束", where, op.Conflict, op.Table)
+				}
+				for _, k := range op.Conflict {
+					if _, ok := seen[k]; !ok {
+						e.add(1, "%s: 新建或更新 的键 %s 要写在 值 里", where, k)
+					}
+					if cc, ok := c.column(op.Table, k); ok && !cc.NotNull {
+						e.add(1, "%s: 新建或更新 的键 %s 可能为空(空值不冲突): 列要 NOT NULL", where, k)
+					}
+				}
+				if len(op.Values) <= len(op.Conflict) {
+					e.add(1, "%s: 新建或更新 的 值 里除了键还要有列(有了那一行时更新它们)", where)
+				}
+				if len(op.Key) > 0 || op.Lock != nil || op.NotFound != "" || op.NotFoundSkip {
+					e.add(1, "%s: 新建或更新 不写 找不到时 / 乐观锁;键 写成列的列表([列, …])", where)
+				}
+			}
+			if op.Cond != "" {
+				tree, err := command.ParseExpr(op.Cond, true)
+				if err == nil {
+					s2 := sc
+					s2.Column = colType // 检查: 这一行;新建或更新: 已有的那一行(更新之前)
+					s2.Flag = nil
+					err = command.Resolve(tree, s2, "", "", "")
+				}
+				if err != nil {
+					e.add(1, "%s: 条件: %v", where, err)
+				} else {
+					op.Cond = command.Format(tree)
+				}
+			}
+		}
+		if op.Cond != "" && op.Kind != "update" && op.Kind != "update_many" && op.Kind != "delete_many" && op.Kind != "check" && op.Kind != "upsert" {
+			e.add(1, "%s: 条件 只能用于 更新 / 更新多行 / 删除多行 / 检查 / 新建或更新", where)
 		}
 		if op.Only != "" {
 			ref, flag, _ := strings.Cut(op.Only, ".")
@@ -614,4 +683,72 @@ func compositeTables(cmd *spec.Command) []string {
 		}
 	}
 	return out
+}
+
+// verifyCheck: 验证(G7)的设计检查: 码 = 必填、文本、敏感 的输入,只写在 验证 里;方式的密钥、路径。返回 验证.名字 的类型。
+func (c *ctx) verifyCheck(a *API, v *spec.Verify, inputs map[string]*Input, used map[string]bool, handler bool, e *errs) func(string) (string, bool) {
+	if handler {
+		e.add(1, "验证 只能用在请求的组合命令里")
+	}
+	in := inputs[v.Code]
+	switch {
+	case in == nil:
+		e.add(1, "验证: 码 输入.%s 不是输入", v.Code)
+	case !in.Sensitive || !in.Required || in.Type != "文本":
+		e.add(in.Line, "输入 %s: 验证 的码要写 类型: 文本, 必填: 是, 敏感: 是(原文不落库、不进日志)", in.Name)
+	default:
+		used[v.Code] = true
+	}
+	for _, x := range a.Inputs { // 敏感的输入只写在 验证.码
+		if x.Sensitive && x.Name != v.Code {
+			e.add(x.Line, "输入 %s: 组合命令里 敏感 只用于 验证 的码", x.Name)
+		}
+	}
+	cmd := a.Pattern.Command
+	ref := command.InputPrefix + v.Code
+	usesCode := func(expr string) bool {
+		for _, tok := range strings.FieldsFunc(expr, func(r rune) bool { return strings.ContainsRune(" ()+-*,<>=", r) }) {
+			if tok == ref {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range cmd.Ops {
+		all := append(append([]spec.ColExpr{}, op.Key...), op.Values...)
+		if op.Lock != nil {
+			all = append(all, *op.Lock)
+		}
+		bad := usesCode(op.Cond)
+		for _, x := range all {
+			bad = bad || usesCode(x.Expr)
+		}
+		if bad {
+			e.add(1, "操作 %s: 不能用 %s(敏感: 原文不落库),写 验证.名字", op.Name, ref)
+		}
+	}
+	for _, em := range cmd.Emit {
+		for _, x := range em.Values {
+			if usesCode(x.Expr) {
+				e.add(1, "发出 %s: 不能用 %s(敏感)", em.Type, ref)
+			}
+		}
+	}
+	for _, o := range a.Outputs {
+		if usesCode(o.From) {
+			e.add(o.Line, "输出 %s: 不能用 %s(敏感)", o.Name, ref)
+		}
+	}
+	types := map[string]string{"文本": "text", "整数32": "int4", "整数64": "int8"}
+	return func(name string) (string, bool) {
+		if name == command.MethodField {
+			return "text", true
+		}
+		for _, f := range v.Fields {
+			if f.Name == name {
+				return types[f.Type], types[f.Type] != ""
+			}
+		}
+		return "", false
+	}
 }

@@ -1,0 +1,138 @@
+# ============================================================================
+# ScanVenue: 扫地点的码打卡(组合命令 + 验证: 二维码、NFC 贴纸、每碰一次新签名的 NFC 标签走同一个入口)
+# ============================================================================
+API: ScanVenue
+说明: 扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻
+背景: "码的核对的中立样例(docs/design/g7-code-verify.md)。码 = 地点 + 码的版本 + 截断的签名;
+  换密钥期间新旧两把都认;计数标签的计数器只增不减(重放 = 拒绝);同一个人 1 分钟之内只能打一次(太频繁 = 资源耗尽)。
+  码的原文不落库、不进日志"
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+
+输入:
+  code: { 类型: 文本, 必填: 是, 长度: 1~512, 敏感: 是, 说明: 扫到 / 碰到的内容(URL 或者码) }
+
+验证:
+  码: 输入.code
+  得到:
+    venue_id: { 类型: 文本, 长度: 1~16 }
+    version:  { 类型: 整数32 }
+  方式:
+    - 二维码: { 签名码: { 密钥: VENUE_CODE_KEYS, 域: venue-code-v1, 路径: /v/, 签名: 16 } }
+    - 贴纸:   { 签名码: { 密钥: VENUE_CODE_KEYS, 域: venue-nfc-v1, 路径: /n/, 签名: 16 } }
+    - 标签:   { 计数标签: { 密钥: VENUE_TAG_KEYS, 路径: /t/ } }
+  不通过: { 原因: VENUE_CODE_INVALID, 错误: 参数错误 }
+  重放:   { 原因: VENUE_CODE_REPLAYED, 错误: 前提不满足 }
+
+生成:
+  scan_id: { 随机码: 26, 前缀: S }
+
+操作:
+  - 版本:
+      检查: venues
+      键: { venue_id: 验证.venue_id }
+      条件: "code_version = 验证.version"
+      不满足: VENUE_CODE_REVOKED
+      找不到时: { 原因: VENUE_CODE_INVALID, 错误: 参数错误 }
+  - 开放:
+      检查: venues
+      键: { venue_id: 验证.venue_id }
+      条件: "status = 1"
+      不满足: VENUE_PAUSED
+      找不到时: { 原因: VENUE_CODE_INVALID, 错误: 参数错误 }
+  - 闸门:
+      新建或更新: venue_scan_gate
+      键: [member_id]
+      值: { member_id: 登录者, last_scanned_at: 现在 }
+      条件: "last_scanned_at <= 现在 - 1 分钟"
+      不满足: { 原因: SCAN_TOO_SOON, 错误: 资源耗尽 }
+  - 记录:
+      新建: venue_scans
+      值: { scan_id: 生成.scan_id, member_id: 登录者, venue_id: 验证.venue_id, code_version: 验证.version, via: 验证.方式, scanned_at: 现在 }
+
+输出:
+  scan_id:    { 说明: 记录的编号, 来自: 生成.scan_id }
+  venue_id:   { 说明: 地点, 来自: 记录.venue_id }
+  scanned_at: { 说明: 扫码的时刻, 来自: 记录.scanned_at }
+
+业务规则:
+  - 情况: 码的签名对(新密钥或者旧密钥)、地点存在、版本是现在的、地点开放、上次打卡在 1 分钟以前(或者第一次)
+    结果: 记一次(记下方式),上次扫码的时刻改成现在
+  - 情况: 码的形状不对、签名不对、截断的长度不对,或者地点不存在
+    结果: 参数错误(VENUE_CODE_INVALID),什么都不改;错误里不带码的内容
+  - 情况: 码的版本不是现在的(重新印过码)
+    结果: 前提不满足(VENUE_CODE_REVOKED),什么都不改
+  - 情况: 地点停用
+    结果: 前提不满足(VENUE_PAUSED),什么都不改
+  - 情况: 上次打卡不到 1 分钟(正好 1 分钟可以)
+    结果: 资源耗尽(SCAN_TOO_SOON),什么都不改
+  - 情况: 计数标签的计数器不比上次认过的大(重放、倒退)
+    结果: 前提不满足(VENUE_CODE_REPLAYED),什么都不改;后面的检查失败时计数器也不前进
+
+例子:
+  现在: "2026-12-21 10:00"
+  登录者: m-1
+  准备数据:
+    venues:
+      - { venue_id: V1, code_version: 2, status: 1 }
+      - { venue_id: V2, code_version: 1, status: 2 }
+  用例:
+    - 说明: 新密钥签的二维码 → 记一次(种子 1 → 确定的编号)
+      种子: 1
+      输入: { code: "https://x.example/v/V1.2.vKSUyXDJEBtRaV6BFBwGrQ" }
+      结果: { scan_id: SCHDT1EB5EJZGBM9ZV81DCQXKA6, venue_id: V1, scanned_at: "2026-12-21 10:00" }
+      之后:
+        venue_scan_gate:
+          - { member_id: m-1, last_scanned_at: "2026-12-21 10:00" }
+        venue_scans:
+          - { scan_id: SCHDT1EB5EJZGBM9ZV81DCQXKA6, member_id: m-1, venue_id: V1, code_version: 2, via: 二维码, scanned_at: "2026-12-21 10:00" }
+    - 说明: 旧密钥签的码(只有本体)→ 也认
+      种子: 1
+      输入: { code: V1.2.VHBBaNuFlTj0yEVVJ2tHbg }
+      结果: { scan_id: SCHDT1EB5EJZGBM9ZV81DCQXKA6, venue_id: V1, scanned_at: "2026-12-21 10:00" }
+      之后:
+        venue_scan_gate:
+          - { member_id: m-1, last_scanned_at: "2026-12-21 10:00" }
+        venue_scans:
+          - { scan_id: SCHDT1EB5EJZGBM9ZV81DCQXKA6, member_id: m-1, venue_id: V1, code_version: 2, via: 二维码, scanned_at: "2026-12-21 10:00" }
+    - 说明: NFC 贴纸 → 记下方式
+      种子: 2
+      输入: { code: "https://x.example/n/V1.2.wc2ojalGYyEwYK-m4Ns89w" }
+      结果: { scan_id: S332P3HPF00KCGHHS39KAS68XSZ, venue_id: V1, scanned_at: "2026-12-21 10:00" }
+      之后:
+        venue_scan_gate:
+          - { member_id: m-1, last_scanned_at: "2026-12-21 10:00" }
+        venue_scans:
+          - { scan_id: S332P3HPF00KCGHHS39KAS68XSZ, member_id: m-1, venue_id: V1, code_version: 2, via: 贴纸, scanned_at: "2026-12-21 10:00" }
+    - 说明: 计数标签 → 记一次
+      种子: 3
+      输入: { code: "https://x.example/t/V1.2?uid=04DE5F1EACC040&ctr=050000&cmac=EF5423BC438C921D" }
+      结果: { scan_id: S7FKHC4HSPQ0SPVAFDR1CXXQXWS, venue_id: V1, scanned_at: "2026-12-21 10:00" }
+      之后:
+        venue_scan_gate:
+          - { member_id: m-1, last_scanned_at: "2026-12-21 10:00" }
+        venue_scans:
+          - { scan_id: S7FKHC4HSPQ0SPVAFDR1CXXQXWS, member_id: m-1, venue_id: V1, code_version: 2, via: 标签, scanned_at: "2026-12-21 10:00" }
+    - 说明: 签名改了一个字符 → 参数错误
+      输入: { code: "https://x.example/v/V1.2.vKSUyXDJEBtRaV6BFBwGrA" }
+      错误: VENUE_CODE_INVALID
+      之后: 不变
+    - 说明: 签名少一个字符(截断的长度不对)→ 参数错误
+      输入: { code: "https://x.example/v/V1.2.vKSUyXDJEBtRaV6BFBwGr" }
+      错误: VENUE_CODE_INVALID
+      之后: 不变
+    - 说明: 码的版本是旧的 → 作废
+      输入: { code: "https://x.example/v/V1.1.M9rbznNJBpBqyIbIo2J6ug" }
+      错误: VENUE_CODE_REVOKED
+      之后: 不变
+    - 说明: 地点停用
+      输入: { code: "https://x.example/v/V2.1.CzpNWxLJqR5RzvnQ2UiPZw" }
+      错误: VENUE_PAUSED
+      之后: 不变
+    - 说明: 地点不存在 → 参数错误
+      输入: { code: "https://x.example/v/V9.1.gD5Zu0_Ei-0SH-HtleL6mg" }
+      错误: VENUE_CODE_INVALID
+      之后: 不变

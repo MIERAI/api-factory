@@ -177,14 +177,15 @@ func clearGenerated() {
 }
 
 type service struct {
-	Domain       string // jobs
-	Service      string // JobService
-	ProtoPackage string // factory.jobs.v1
-	ConnectPkg   string // jobsv1connect
-	ConnectPath  string // apifactory/gen/factory/jobs/v1/jobsv1connect
-	HandlerPath  string // apifactory/internal/handler/jobs
-	Commands     bool   // 有命令(写入)的 API: Handler 带事务执行器,commands_gen.go
-	Unmets       bool   // 有条件更新(组合命令的 条件): writeError 多一种原因(业务原因码)
+	Domain       string            // jobs
+	Service      string            // JobService
+	ProtoPackage string            // factory.jobs.v1
+	ConnectPkg   string            // jobsv1connect
+	ConnectPath  string            // apifactory/gen/factory/jobs/v1/jobsv1connect
+	HandlerPath  string            // apifactory/internal/handler/jobs
+	Commands     bool              // 有命令(写入)的 API: Handler 带事务执行器,commands_gen.go
+	Unmets       bool              // 有条件更新(组合命令的 条件): writeError 多一种原因(业务原因码)
+	Reasons      map[string]string // G7: 写了错误码的原因码 → 错误码(没写的 = FAILED_PRECONDITION)
 	// R4: 有消息(发出 / 消息处理器)= Handler 带 outbox 的 Writer,messages_gen.go;Handlers = 这个领域的消息处理器;
 	// HandlerOnly = 领域里只有消息处理器(没有 HTTP 的服务)
 	Messages    bool
@@ -229,6 +230,7 @@ func serviceFor(services []service, pkg, name string) service {
 
 func servicesFrom(plan *ir.Plan) []service {
 	commands, unmets := map[string]bool{}, map[string]bool{}
+	reasons := map[string]map[string]string{}                    // G7: 服务 → 原因码 → 错误码
 	messages, handlerSvc := map[string]bool{}, map[string]bool{} // 按 proto 包: 有消息;处理器的服务(不挂载)
 	handlers := map[string][]handlerInfo{}
 	machines := map[string][]string{}
@@ -262,6 +264,15 @@ func servicesFrom(plan *ir.Plan) []service {
 			commands[a.ProtoPackage+"."+a.Service] = true
 			if len(a.Command.Unmets()) > 0 {
 				unmets[a.ProtoPackage+"."+a.Service] = true
+			}
+			for r, st := range a.Command.ReasonStatuses() { // G7
+				k := a.ProtoPackage + "." + a.Service
+				if reasons[k] == nil {
+					reasons[k] = map[string]string{}
+				}
+				if _, ok := reasons[k][r]; !ok { // 同一个原因码两种错误码: 设计检查(design)挡住
+					reasons[k][r] = st
+				}
 			}
 			aggHandler := a.Command.IsAggregate() && a.Command.Receive != nil // 聚合消息处理(R7-2)
 			if len(a.Command.Emits) > 0 || a.Command.IsHandler() || aggHandler {
@@ -298,6 +309,7 @@ func servicesFrom(plan *ir.Plan) []service {
 			HandlerPath:  modulePath + "/internal/handler/" + s.Domain,
 			Commands:     commands[s.ProtoPackage+"."+s.Name] || messages[s.ProtoPackage],
 			Unmets:       unmets[s.ProtoPackage+"."+s.Name],
+			Reasons:      reasons[s.ProtoPackage+"."+s.Name],
 			Messages:     messages[s.ProtoPackage],
 			Handlers:     handlers[s.ProtoPackage],
 			HandlerOnly:  handlerSvc[s.ProtoPackage+"."+s.Name],

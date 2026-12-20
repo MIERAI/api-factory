@@ -48,7 +48,14 @@ type ProgResult struct {
 	Ops     []OpResult
 	Detail  string
 	Gens    map[string]any // G2: 生成的码(最后一次的;输出 来自 生成.名字)
+	// Via: 验证(G7)认出来的方式(用旧密钥的 + "|旧";验收的覆盖条件)
+	Via string
+	// Status: 设计稿里写了的错误码(G7: 不满足 / 找不到时 / 验证 的 { 原因, 错误 });空 = 按 Outcome
+	Status string
 }
+
+// VerifyInputPrefix: 参考模型的输入里 验证.名字 的值的键($v.名字;验收核对之后放进去)。
+const VerifyInputPrefix = "$v."
 
 // EvalValue: 一个不看行的值(输入 / 生成 / 登录者 / 常量 / 摘要 …)在输入 in 上的值(验收: 摘要的键的准备数据)。
 func EvalValue(x *ir.CmdExpr, in Inputs, now any) (any, error) {
@@ -111,6 +118,9 @@ func (s *State) RunGen(ops []ir.CommandOp, gens []ir.Gen, in Inputs, now any, co
 
 // ProgCode: 结果 → 错误码。
 func (r ProgResult) Code() string {
+	if r.Status != "" && r.Outcome != OK {
+		return r.Status
+	}
 	switch r.Outcome {
 	case Unmet:
 		return "FAILED_PRECONDITION"
@@ -140,6 +150,11 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 				return true
 			}
 		}
+		if op.Name == CounterOpName { // 计数器(G7): 只有认出来的是计数标签时才有这个写操作(静态的码没有)
+			if _, ok := in[VerifyInputPrefix+TagField]; !ok {
+				return true
+			}
+		}
 		r, outcome, detail := work.exec(ts, op, &evalCtx{in: in, item: item, now: now, prev: res.Ops[:i], refs: refs})
 		if outcome == Unmet && op.Skip { // 不满足: 跳过 —— 不是错误(Ran = false)
 			res.Ops[i] = OpResult{Row: r.Row}
@@ -152,10 +167,13 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 		if outcome != OK {
 			res.Outcome, res.Failed, res.Detail = outcome, i, op.Name+": "+detail
 			if outcome == Unmet {
-				res.Reason = op.Unmet
+				res.Reason, res.Status = op.Unmet, op.UnmetStatus
 				if op.Kind == "update_many" || op.Kind == "delete_many" { // G13: 超过上限
 					res.Reason = TooManyRows
 				}
+			}
+			if outcome == NotFound && op.NotFoundCode != "" { // G7: 找不到时 的原因码
+				res.Reason, res.Status = op.NotFoundCode, op.NotFoundStatus
 			}
 			res.Ops = res.Ops[:i]
 			return false
@@ -289,6 +307,85 @@ func (s *State) exec(ts *TableState, op ir.CommandOp, ec *evalCtx) (OpResult, Ou
 		return OpResult{Ran: true, Row: row, Created: true}, OK, ""
 	case "update_many", "delete_many": // G13: 条件选出的全部行(主键的顺序);超过上限 = 不改任何行
 		return s.execMany(ts, op, ec)
+	case "check": // G7: 只读的检查: 找不到 / 条件不成立;Row = 这一行
+		key := Row{}
+		for _, k := range op.Key {
+			x, err := ec.eval(k.Expr)
+			if err != nil {
+				return OpResult{}, Check, err.Error()
+			}
+			key[k.Column] = x
+		}
+		i := ts.find(key)
+		if i < 0 {
+			return OpResult{}, NotFound, ""
+		}
+		ec.row = ts.Rows[i]
+		if op.Cond != nil {
+			ok, err := ec.cond(op.Cond)
+			if err != nil {
+				return OpResult{}, Check, err.Error()
+			}
+			if !ok {
+				return OpResult{Row: ts.Rows[i]}, Unmet, Format(op.Cond)
+			}
+		}
+		return OpResult{Ran: true, Row: ts.Rows[i]}, OK, ""
+	case "upsert": // G7: 没有那一行 = 新建;有了 = 条件(已有的行)成立才更新 值 里不是键的列
+		row := Row{}
+		for _, c := range ts.T.Cols {
+			switch {
+			case c.Default == nil:
+				row[c.Name] = nil
+			case c.Default.Generated:
+				row[c.Name] = NewGen()
+			default:
+				row[c.Name] = c.Default.Value
+			}
+		}
+		vals := Row{}
+		for _, v := range op.Values {
+			x, err := ec.eval(v.Expr)
+			if err != nil {
+				return OpResult{}, Check, err.Error()
+			}
+			row[v.Column], vals[v.Column] = x, x
+		}
+		for _, c := range ts.T.Cols { // NOT NULL 在冲突的判定之前
+			if c.NotNull && row[c.Name] == nil {
+				return OpResult{}, NotNull, c.Name
+			}
+		}
+		j := conflictRow(ts, row, op.Conflict)
+		if j < 0 {
+			if r, bad := s.violates(ts, row, -1); bad {
+				return OpResult{}, r.Outcome, r.Detail
+			}
+			ts.Rows = append(ts.Rows, row)
+			return OpResult{Ran: true, Row: row, Created: true}, OK, ""
+		}
+		old := ts.Rows[j]
+		ec.row = old
+		if op.Cond != nil {
+			ok, err := ec.cond(op.Cond)
+			if err != nil {
+				return OpResult{}, Check, err.Error()
+			}
+			if !ok {
+				return OpResult{Row: old}, Unmet, Format(op.Cond)
+			}
+		}
+		upd := old.clone()
+		for c, x := range vals {
+			if !contains(op.Conflict, c) {
+				upd[c] = x
+			}
+		}
+		if r, bad := s.violates(ts, upd, j); bad {
+			return OpResult{}, r.Outcome, r.Detail
+		}
+		ts.Rows[j] = upd
+		return OpResult{Ran: true, Row: upd}, OK, ""
 	case "update", "delete":
 		key := Row{}
 		for _, k := range op.Key {
@@ -492,6 +589,12 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 		return Canon(x.Type, v)
 	case "env":
 		return ec.env, nil
+	case "verified": // 验证.名字(G7): 验收核对之后放进输入($v.名字)
+		v, ok := ec.in[VerifyInputPrefix+x.Name]
+		if !ok {
+			return nil, fmt.Errorf("验证.%s: no value", x.Name)
+		}
+		return v, nil
 	case "gen": // 生成.名字(G2): 调用方放进输入的码(RunGen)
 		v, ok := ec.in[GenInputPrefix+x.Name]
 		if !ok {

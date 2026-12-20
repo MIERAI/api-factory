@@ -125,6 +125,29 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		gens[g.Name] = true
 		cmd.Gens = append(cmd.Gens, ir.Gen{Name: g.Name, Len: g.Len, Prefix: g.Prefix})
 	}
+	if v := c.Verify; v != nil { // 验证(G7)
+		if api.Request.Field(v.Code) == nil {
+			return fmt.Errorf("verify: code 输入.%s is not a request field", v.Code)
+		}
+		iv := &ir.Verify{Code: v.Code, Invalid: ir.Reject(v.Invalid)}
+		if v.Replay != nil {
+			r := ir.Reject(*v.Replay)
+			iv.Replay = &r
+		}
+		for _, f := range v.Fields {
+			t := map[string]string{"文本": "text", "整数32": "int4", "整数64": "int8"}[f.Type]
+			iv.Fields = append(iv.Fields, ir.VerifyField{Name: f.Name, Type: t, Min: f.Min, Max: f.Max})
+		}
+		bare := false
+		for _, m := range v.Methods {
+			vm := ir.VerifyMethod{Name: m.Name, Kind: m.Kind, Key: m.Key, Domain: m.Domain, Path: m.Path, SigBytes: m.SigBytes}
+			if m.Kind == "signed" && !bare { // 只有本体的码: 第一个签名码
+				vm.Bare, bare = true, true
+			}
+			iv.Methods = append(iv.Methods, vm)
+		}
+		cmd.Verify = iv
+	}
 	for _, op := range c.Ops {
 		if _, ok := cat.tables[op.Table]; !ok {
 			return fmt.Errorf("op %s: table %q is not in db/schema/*.sql", op.Name, op.Table)
@@ -153,6 +176,12 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			Item:    itemScope(api, c.Each+op.Each), // 每项: 消息处理器 = API 的;组合命令 = 操作的(R5)
 			RefEnum: refEnumScope(s, tables),
 			Env:     api.Command.Op == "message",
+		}
+		if cmd.Verify != nil {
+			sc.Verified = func(name string) (string, bool) {
+				f, ok := cmd.Verify.Field(name)
+				return f.Type, ok
+			}
 		}
 		if api.Command.Op == "command" {
 			sc.Gen = func(name string) bool { return gens[name] }
@@ -196,7 +225,8 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			return ir.CommandVal{Column: x.Column, Type: col.Type, NotNull: col.NotNull, Expr: tree}, nil
 		}
 		o := ir.CommandOp{Name: op.Name, Kind: op.Kind, Table: table, Conflict: op.Conflict, Unmet: op.Unmet, NotFound: op.NotFound, Skip: op.Skip,
-			NotFoundSkip: op.NotFoundSkip, Each: op.Each, EachKey: op.EachKey, Limit: op.Limit}
+			NotFoundSkip: op.NotFoundSkip, Each: op.Each, EachKey: op.EachKey, Limit: op.Limit,
+			UnmetStatus: op.UnmetStatus, NotFoundCode: op.NotFoundCode, NotFoundStatus: op.NotFoundStatus}
 		if o.Many() { // G13: 锁行的顺序 = 主键
 			if s.Domain == nil || len(s.Domain.Entities[table].NaturalKey) == 0 {
 				return fmt.Errorf("op %s: %s: no primary key for table %s", op.Name, op.Kind, table)

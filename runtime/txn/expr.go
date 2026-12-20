@@ -72,14 +72,21 @@ var typeName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var cmpOps = map[string]bool{"=": true, "<>": true, "<": true, "<=": true, ">": true, ">=": true}
 
 // sqlExpr: 表达式 → SQL(参数接在 args 后面)。
-func sqlExpr(b *strings.Builder, x *Expr, args *[]any) error {
+func sqlExpr(b *strings.Builder, x *Expr, args *[]any) error { return sqlExprIn(b, x, args, "") }
+
+// sqlExprIn: 同 sqlExpr,列写成 qual.列(qual = 已经加了引号的表名;"" = 不加)。G7 的新建或更新: 条件里的列 = 已有的行。
+func sqlExprIn(b *strings.Builder, x *Expr, args *[]any, qual string) error {
 	if x == nil {
 		return errors.New("txn: nil expression")
 	}
+	sqlExpr := func(b *strings.Builder, x *Expr, args *[]any) error { return sqlExprIn(b, x, args, qual) }
 	switch {
 	case x.Op == "col":
 		if x.Name == "" {
 			return errors.New("txn: column without a name")
+		}
+		if qual != "" {
+			b.WriteString(qual + ".")
 		}
 		b.WriteString(pgx.Identifier{x.Name}.Sanitize())
 	case x.Op == "val":

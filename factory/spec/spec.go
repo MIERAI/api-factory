@@ -201,6 +201,8 @@ type Command struct {
 	Output []OutputFrom `yaml:"output,omitempty"`
 	// G2(docs/design/g2-random-digest.md): 生成 = 请求开始时生成的随机码(组合命令;值 / 输出用 生成.名字)
 	Gens []Gen `yaml:"gens,omitempty"`
+	// G7(docs/design/g7-code-verify.md): 验证 = 扫码 / 碰卡的核对(事务之前;值用 验证.名字 / 验证.方式)
+	Verify *Verify `yaml:"verify,omitempty"`
 
 	// R4(docs/design/r4-events-messages.md): 消息。
 	//   Emit: 组合命令的 发出(操作全部成功时,同一个事务里写进 outbox)
@@ -330,6 +332,45 @@ type CommandOp struct {
 	// G13(docs/design/g13-multi-row-writes.md): 更新多行 / 删除多行(Kind update_many / delete_many): Cond = 选哪些行
 	// (必须有「属于谁」的子句),Limit = 最多几行(超过 → 整个回滚,TOO_MANY_ROWS)
 	Limit int `yaml:"limit,omitempty"`
+	// G7(docs/design/g7-code-verify.md): 检查(check)/ 新建或更新(upsert);不满足 / 找不到时 的错误码和原因码
+	// (UnmetStatus 空 = FAILED_PRECONDITION;NotFoundCode 空 = 没有原因码、NOT_FOUND)
+	UnmetStatus    string `yaml:"unmet_status,omitempty"`
+	NotFoundCode   string `yaml:"not_found_code,omitempty"`
+	NotFoundStatus string `yaml:"not_found_status,omitempty"`
+}
+
+// Verify: 验证(G7)。Code = 码的输入(敏感);Fields = 得到;Methods = 方式(按顺序认);Invalid = 不通过;Replay = 重放(计数标签)。
+type Verify struct {
+	Code    string         `yaml:"code"`
+	Fields  []VerifyField  `yaml:"fields"`
+	Methods []VerifyMethod `yaml:"methods"`
+	Invalid Reject         `yaml:"invalid"`
+	Replay  *Reject        `yaml:"replay,omitempty"`
+}
+
+// VerifyField: 码里的一个字段。Type = 设计语言的类型(文本 / 整数32 / 整数64);Min / Max = 文本的长度、整数的范围。
+type VerifyField struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+	Min  int64  `yaml:"min"`
+	Max  int64  `yaml:"max"`
+}
+
+// VerifyMethod: 一种验证方式。Kind = signed(签名码)/ sun(计数标签);Key = 密钥环的名字;
+// Domain = 签名的域(签名码);Path = 路径的前缀;SigBytes = 截断到几个字节(签名码)。
+type VerifyMethod struct {
+	Name     string `yaml:"name"`
+	Kind     string `yaml:"kind"`
+	Key      string `yaml:"key"`
+	Domain   string `yaml:"domain,omitempty"`
+	Path     string `yaml:"path"`
+	SigBytes int    `yaml:"sig_bytes,omitempty"`
+}
+
+// Reject: 原因码 + 错误码(G7: INVALID_ARGUMENT / FAILED_PRECONDITION / RESOURCE_EXHAUSTED / NOT_FOUND)。
+type Reject struct {
+	Reason string `yaml:"reason"`
+	Status string `yaml:"status"`
 }
 
 // ColExpr: 列 ← 表达式。

@@ -164,7 +164,180 @@ func checkCommand(kind string, s *spec.Spec) []string {
 
 // OpKinds: 操作的写法 → 内部名。
 var OpKinds = map[string]string{"新建": "insert", "幂等新建": "insert_idempotent", "更新": "update", "删除": "delete",
-	"更新多行": "update_many", "删除多行": "delete_many"} // G13: 按条件改 / 删多行(docs/design/g13-multi-row-writes.md)
+	"更新多行": "update_many", "删除多行": "delete_many", // G13: 按条件改 / 删多行(docs/design/g13-multi-row-writes.md)
+	"检查": "check", "新建或更新": "upsert"} // G7: 只读的检查 / 没有就新建、有了就按条件更新(docs/design/g7-code-verify.md)
+
+// StatusWords: 错误的写法(G7: 不满足 / 找不到时 / 不通过 / 重放 的 { 原因: …, 错误: … })→ 错误码。
+var StatusWords = map[string]string{"参数错误": "INVALID_ARGUMENT", "前提不满足": "FAILED_PRECONDITION", "资源耗尽": "RESOURCE_EXHAUSTED", "找不到": "NOT_FOUND"}
+
+// StatusOK: 业务原因码能用的错误码(G7)。
+func StatusOK(s string) bool {
+	for _, v := range StatusWords {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// parseReject: { 原因: 原因码, 错误: 参数错误 | 前提不满足 | 资源耗尽 | 找不到 }(G7)。
+func parseReject(d Design, where string, v *yaml.Node) (spec.Reject, bool) {
+	if v == nil || v.Kind != yaml.MappingNode {
+		d.Err("%s: 写成 { 原因: 原因码, 错误: 参数错误 / 前提不满足 / 资源耗尽 / 找不到 }", where)
+		return spec.Reject{}, false
+	}
+	checkNodeKeys(d, v, where, "原因", "错误")
+	var r spec.Reject
+	if n := nodeChild(v, "原因"); n != nil {
+		r.Reason = strings.TrimSpace(n.Value)
+	}
+	if n := nodeChild(v, "错误"); n != nil {
+		r.Status = StatusWords[strings.TrimSpace(n.Value)]
+		if r.Status == "" {
+			d.Err("%s: 错误 写 参数错误 / 前提不满足 / 资源耗尽 / 找不到(不是 %s)", where, n.Value)
+			return r, false
+		}
+	}
+	if !reasonCode(r.Reason) || r.Status == "" {
+		d.Err("%s: 原因 写原因码(大写英文字母、数字、_),错误 写 参数错误 / 前提不满足 / 资源耗尽 / 找不到", where)
+		return r, false
+	}
+	return r, true
+}
+
+// VerifyKinds: 验证方式的写法 → 内部名(G7)。
+var VerifyKinds = map[string]string{"签名码": "signed", "计数标签": "sun"}
+
+// SigBytesDefault / SigBytesMin / SigBytesMax: 签名码的签名截断到几个字节。
+const (
+	SigBytesDefault = 16
+	SigBytesMin     = 8
+	SigBytesMax     = 32
+)
+
+// parseVerify: 验证(G7): { 码: 输入.x, 得到: { 名字: { 类型, 长度 / 范围 } }, 方式: [ - 名字: { 签名码 / 计数标签: {…} } ], 不通过, 重放 }。
+func parseVerify(d Design, n *yaml.Node) *spec.Verify {
+	if n == nil {
+		return nil
+	}
+	if n.Kind != yaml.MappingNode {
+		d.Err("验证: 写成 { 码: 输入.code, 得到: {…}, 方式: [...], 不通过: {…} }")
+		return nil
+	}
+	checkNodeKeys(d, n, "验证", "码", "得到", "方式", "不通过", "重放")
+	v := &spec.Verify{}
+	if c := nodeChild(n, "码"); c != nil {
+		name, ok := strings.CutPrefix(strings.TrimSpace(c.Value), "输入.")
+		if !ok || name == "" {
+			d.Err("验证: 码 写成 输入.名字(敏感的输入)")
+		}
+		v.Code = name
+	} else {
+		d.Err("验证: 缺少 码(输入.名字)")
+	}
+	if f := nodeChild(n, "得到"); f != nil && f.Kind == yaml.MappingNode && len(f.Content) > 0 {
+		for i := 0; i+1 < len(f.Content); i += 2 {
+			name, body := f.Content[i].Value, f.Content[i+1]
+			where := "验证 得到 " + name
+			checkNodeKeys(d, body, where, "类型", "长度", "范围", "说明")
+			fd := spec.VerifyField{Name: name}
+			if t := nodeChild(body, "类型"); t != nil {
+				fd.Type = strings.TrimSpace(t.Value)
+			}
+			switch fd.Type {
+			case "文本":
+				fd.Min, fd.Max = 1, 64
+				if l := nodeChild(body, "长度"); l != nil {
+					lo, hi, ok := intRange(l.Value)
+					if !ok || lo < 1 || hi > 64 || lo > hi {
+						d.Err("%s: 长度 写 1~64 以内的 下限~上限", where)
+					}
+					fd.Min, fd.Max = lo, hi
+				}
+			case "整数32", "整数64":
+				fd.Min, fd.Max = 1, 1<<31-1
+				if fd.Type == "整数64" {
+					fd.Max = 1<<53 - 1
+				}
+				if r := nodeChild(body, "范围"); r != nil {
+					lo, hi, ok := intRange(r.Value)
+					if !ok || lo < 1 || hi > fd.Max || lo > hi {
+						d.Err("%s: 范围 写 1~%d 以内的 下限~上限(码里的整数是正数)", where, fd.Max)
+					}
+					fd.Min, fd.Max = lo, hi
+				}
+			default:
+				d.Err("%s: 类型 写 文本 / 整数32 / 整数64", where)
+			}
+			v.Fields = append(v.Fields, fd)
+		}
+	} else {
+		d.Err("验证: 缺少 得到(码里的字段: { 名字: { 类型: 文本, 长度: 1~16 } })")
+	}
+	if m := nodeChild(n, "方式"); m != nil && m.Kind == yaml.SequenceNode && len(m.Content) > 0 {
+		for _, item := range m.Content {
+			if item.Kind != yaml.MappingNode || len(item.Content) != 2 || item.Content[1].Kind != yaml.MappingNode || len(item.Content[1].Content) != 2 {
+				d.Err("验证 方式 第 %d 行: 写成 - 名字: { 签名码: { … } } / - 名字: { 计数标签: { … } }", item.Line)
+				continue
+			}
+			name := item.Content[0].Value
+			kw, body := item.Content[1].Content[0].Value, item.Content[1].Content[1]
+			kind, ok := VerifyKinds[kw]
+			where := "验证 方式 " + name
+			if !ok {
+				d.Err("%s: 写 签名码 / 计数标签(不是 %s)", where, kw)
+				continue
+			}
+			vm := spec.VerifyMethod{Name: name, Kind: kind}
+			if kind == "signed" {
+				checkNodeKeys(d, body, where, "密钥", "域", "路径", "签名")
+				vm.SigBytes = SigBytesDefault
+				if sb := nodeChild(body, "签名"); sb != nil {
+					k, err := strconv.Atoi(strings.TrimSpace(sb.Value))
+					if err != nil || k < SigBytesMin || k > SigBytesMax {
+						d.Err("%s: 签名 写截断的字节数 %d~%d", where, SigBytesMin, SigBytesMax)
+					}
+					vm.SigBytes = k
+				}
+				if dm := nodeChild(body, "域"); dm != nil {
+					vm.Domain = strings.TrimSpace(dm.Value)
+				}
+			} else {
+				checkNodeKeys(d, body, where, "密钥", "路径")
+			}
+			if k := nodeChild(body, "密钥"); k != nil {
+				vm.Key = strings.TrimSpace(k.Value)
+			}
+			if p := nodeChild(body, "路径"); p != nil {
+				vm.Path = strings.TrimSpace(p.Value)
+			}
+			v.Methods = append(v.Methods, vm)
+		}
+	} else {
+		d.Err("验证: 缺少 方式(- 名字: { 签名码: { 密钥, 域, 路径, 签名 } } / - 名字: { 计数标签: { 密钥, 路径 } })")
+	}
+	if r := nodeChild(n, "不通过"); r != nil {
+		v.Invalid, _ = parseReject(d, "验证 不通过", r)
+	} else {
+		d.Err("验证: 缺少 不通过({ 原因: 原因码, 错误: 参数错误 })")
+	}
+	if r := nodeChild(n, "重放"); r != nil {
+		x, _ := parseReject(d, "验证 重放", r)
+		v.Replay = &x
+	}
+	return v
+}
+
+// intRange: "1~16" → 1, 16。
+func intRange(s string) (int64, int64, bool) {
+	a, b, ok := strings.Cut(strings.TrimSpace(s), "~")
+	if !ok {
+		return 0, 0, false
+	}
+	lo, err1 := strconv.ParseInt(strings.TrimSpace(a), 10, 64)
+	hi, err2 := strconv.ParseInt(strings.TrimSpace(b), 10, 64)
+	return lo, hi, err1 == nil && err2 == nil
+}
 
 // OpKeys: 一个操作可以写的键(除了种类本身)。
 var OpKeys = []string{"键", "值", "设置", "条件", "不满足", "乐观锁", "找不到时", "仅当", "每项", "上限"}
@@ -187,11 +360,12 @@ const ManyLimitMax = 1000
 func init() {
 	Register(&Exit{
 		Kind: "command", Name: "组合命令", Cardinality: "one", Command: true,
-		DesignKeys: []string{"操作", "发出", "生成"},
+		DesignKeys: []string{"操作", "发出", "生成", "验证"},
 		Parse: func(d Design, p *spec.Pattern) {
 			parseOps(d, p)
 			p.Command.Emit = parseEmits(d, d.Node("发出"), "发出")
 			p.Command.Gens = parseGens(d, d.Node("生成"))
+			p.Command.Verify = parseVerify(d, d.Node("验证"))
 		},
 		Check: checkComposite,
 		IR: func(s *spec.Spec, api *ir.API) error {
@@ -306,6 +480,12 @@ func parseOps(d Design, p *spec.Pattern) {
 			case "条件":
 				op.Cond = strings.TrimSpace(v.Value)
 			case "不满足":
+				if v.Kind == yaml.MappingNode { // G7: { 原因, 错误 }
+					if r, ok := parseReject(d, "操作 "+name+" 不满足", v); ok {
+						op.Unmet, op.UnmetStatus = r.Reason, r.Status
+					}
+					continue
+				}
 				if u := strings.TrimSpace(v.Value); u == SkipWord {
 					op.Skip = true
 				} else {
@@ -314,6 +494,13 @@ func parseOps(d Design, p *spec.Pattern) {
 			case "仅当":
 				op.Only = strings.TrimSpace(v.Value)
 			case "找不到时":
+				if v.Kind == yaml.MappingNode { // G7: { 原因, 错误 }
+					if r, ok := parseReject(d, "操作 "+name+" 找不到时", v); ok {
+						op.NotFoundCode, op.NotFoundStatus = r.Reason, r.Status
+						op.NotFound = "not found"
+					}
+					continue
+				}
 				if strings.TrimSpace(v.Value) == SkipWord { // G5: 行不存在不是错误,这个操作不做
 					op.NotFoundSkip = true
 					continue
@@ -337,7 +524,7 @@ func parseOps(d Design, p *spec.Pattern) {
 			}
 		}
 		if op.Kind == "" {
-			d.Err("操作 %s: 要写 新建 / 幂等新建 / 更新 / 删除 / 更新多行 / 删除多行 中的一个(值 = 表)", name)
+			d.Err("操作 %s: 要写 新建 / 幂等新建 / 更新 / 删除 / 更新多行 / 删除多行 / 检查 / 新建或更新 中的一个(值 = 表)", name)
 		}
 		p.Command.Ops = append(p.Command.Ops, op)
 	}
@@ -369,14 +556,40 @@ func reasonCode(s string) bool {
 }
 
 // IsReasonCode: 例子的 错误: 写的是业务原因码(不是错误码)。
+// ReasonStatus: 原因码的错误码(G7: 设计稿写了 { 原因, 错误 } 的那个;没写的 = FAILED_PRECONDITION)。
+func ReasonStatus(c *spec.Command, s string) string {
+	if c != nil {
+		for _, op := range c.Ops {
+			if op.Unmet == s && op.UnmetStatus != "" {
+				return op.UnmetStatus
+			}
+			if op.NotFoundCode == s && op.NotFoundStatus != "" {
+				return op.NotFoundStatus
+			}
+		}
+		if v := c.Verify; v != nil {
+			if v.Invalid.Reason == s && v.Invalid.Status != "" {
+				return v.Invalid.Status
+			}
+			if v.Replay != nil && v.Replay.Reason == s && v.Replay.Status != "" {
+				return v.Replay.Status
+			}
+		}
+	}
+	return "FAILED_PRECONDITION"
+}
+
 func IsReasonCode(c *spec.Command, s string) bool {
 	if c == nil {
 		return false
 	}
 	for _, op := range c.Ops {
-		if op.Unmet == s || (s == "TOO_MANY_ROWS" && (op.Kind == "update_many" || op.Kind == "delete_many")) {
+		if op.Unmet == s || op.NotFoundCode == s || (s == "TOO_MANY_ROWS" && (op.Kind == "update_many" || op.Kind == "delete_many")) {
 			return true
 		}
+	}
+	if v := c.Verify; v != nil && (v.Invalid.Reason == s || (v.Replay != nil && v.Replay.Reason == s)) {
+		return true
 	}
 	return false
 }
@@ -396,7 +609,7 @@ func checkComposite(s *spec.Spec) []string {
 	}
 	names := map[string]bool{}
 	codes := map[string]bool{"OK": true, "NOT_FOUND": true, "ABORTED": true, "ALREADY_EXISTS": true, "INVALID_ARGUMENT": true,
-		"FAILED_PRECONDITION": true, "INTERNAL": true, "UNAVAILABLE": true}
+		"FAILED_PRECONDITION": true, "INTERNAL": true, "UNAVAILABLE": true, "RESOURCE_EXHAUSTED": true}
 	for i, op := range c.Ops {
 		if op.Name == "" || names[op.Name] {
 			add("ops[%d]: name %q is empty or used twice", i, op.Name)
@@ -415,6 +628,20 @@ func checkComposite(s *spec.Spec) []string {
 			}
 			if (op.Kind == "insert_idempotent") != (len(op.Conflict) > 0) {
 				add("%s: conflict (the idempotency key) is required for insert_idempotent and only for it", op.Name)
+			}
+		case "check": // G7: 只读的检查
+			if len(op.Key) == 0 || len(op.Values) > 0 || op.Lock != nil || len(op.Conflict) > 0 || op.Skip || op.NotFoundSkip || op.Each != "" {
+				add("%s: check needs key (+ cond / unmet, not_found); no values / lock / conflict / skip / each", op.Name)
+			}
+			if op.NotFound == "" {
+				add("%s: not_found is required for check", op.Name)
+			}
+		case "upsert": // G7: 没有就新建,有了就按条件更新
+			if len(op.Key) > 0 || op.Lock != nil || op.NotFound != "" || op.NotFoundSkip || op.Skip || op.Each != "" {
+				add("%s: upsert has conflict (the key) + values + cond / unmet; no key / lock / not_found / skip / each", op.Name)
+			}
+			if len(op.Conflict) == 0 || len(op.Values) <= len(op.Conflict) {
+				add("%s: upsert needs conflict (the key) and values with at least one column besides the key", op.Name)
 			}
 		case "update", "delete":
 			if len(op.Key) == 0 {
@@ -452,7 +679,13 @@ func checkComposite(s *spec.Spec) []string {
 				add("%s: each is not for %s", op.Name, op.Kind)
 			}
 		default:
-			add("%s: kind %q (insert / insert_idempotent / update / delete / update_many / delete_many)", op.Name, op.Kind)
+			add("%s: kind %q (insert / insert_idempotent / update / delete / update_many / delete_many / check / upsert)", op.Name, op.Kind)
+		}
+		if op.UnmetStatus != "" && (op.Unmet == "" || !StatusOK(op.UnmetStatus)) {
+			add("%s: unmet_status %q needs unmet and one of %v", op.Name, op.UnmetStatus, StatusWords)
+		}
+		if (op.NotFoundCode != "") != (op.NotFoundStatus != "") || (op.NotFoundCode != "" && (!reasonCode(op.NotFoundCode) || !StatusOK(op.NotFoundStatus))) {
+			add("%s: not_found_code and not_found_status go together (an UPPER_SNAKE reason and an error code)", op.Name)
 		}
 		if op.Limit != 0 && op.Kind != "update_many" && op.Kind != "delete_many" {
 			add("%s: limit is for update_many / delete_many", op.Name)
@@ -470,6 +703,7 @@ func checkComposite(s *spec.Spec) []string {
 		}
 	}
 	out = append(out, checkMessaging(c, "pattern command: ")...)
+	out = append(out, checkVerify(s, c)...)
 	gens := map[string]bool{}
 	for _, g := range c.Gens {
 		if g.Len < GenMin || g.Len > GenMax {
@@ -499,4 +733,110 @@ func checkComposite(s *spec.Spec) []string {
 		}
 	}
 	return out
+}
+
+// checkVerify: 验证(G7)的形状。
+func checkVerify(s *spec.Spec, c *spec.Command) []string {
+	v := c.Verify
+	if v == nil {
+		return nil
+	}
+	var out []string
+	add := func(f string, a ...any) { out = append(out, fmt.Sprintf("pattern command: verify: "+f, a...)) }
+	if v.Code == "" {
+		add("code (the sensitive input) is required")
+	}
+	if len(v.Fields) == 0 || len(v.Methods) == 0 {
+		add("fields and methods are required")
+	}
+	seen := map[string]bool{}
+	for _, f := range v.Fields {
+		if !isFieldName(f.Name) || seen[f.Name] {
+			add("field %q: a lower_snake name, not repeated", f.Name)
+		}
+		seen[f.Name] = true
+		switch f.Type {
+		case "文本", "整数32", "整数64":
+		default:
+			add("field %s: type %q (文本 / 整数32 / 整数64)", f.Name, f.Type)
+		}
+		if f.Min < 1 || f.Min > f.Max {
+			add("field %s: range %d..%d", f.Name, f.Min, f.Max)
+		}
+	}
+	names, paths := map[string]bool{}, map[string]bool{}
+	counter := false
+	for _, m := range v.Methods {
+		if m.Name == "" || names[m.Name] || len(m.Name) > 64 {
+			add("method %q: a name (≤ 64 bytes), not repeated", m.Name)
+		}
+		names[m.Name] = true
+		if !EnvNameOK(m.Key) {
+			add("method %s: key %q must be an environment variable name", m.Name, m.Key)
+		}
+		if !pathOK(m.Path) || paths[m.Path] {
+			add("method %s: path %q: /…/ (A-Z a-z 0-9 _ -), different for each method", m.Name, m.Path)
+		}
+		paths[m.Path] = true
+		switch m.Kind {
+		case "signed":
+			if m.Domain == "" || strings.ContainsAny(m.Domain, "|\n") || m.SigBytes < SigBytesMin || m.SigBytes > SigBytesMax {
+				add("method %s: signed needs domain (no |) and sig_bytes %d..%d", m.Name, SigBytesMin, SigBytesMax)
+			}
+		case "sun":
+			counter = true
+			if m.Domain != "" || m.SigBytes != 0 {
+				add("method %s: domain / sig_bytes are for signed", m.Name)
+			}
+		default:
+			add("method %s: kind %q (signed / sun)", m.Name, m.Kind)
+		}
+	}
+	if counter != (v.Replay != nil) {
+		add("replay (reason + status) is required when (and only when) a method is sun (a counter tag)")
+	}
+	for _, r := range append([]*spec.Reject{&v.Invalid}, v.Replay) {
+		if r != nil && (!reasonCode(r.Reason) || !StatusOK(r.Status)) {
+			add("reject %q / %q: an UPPER_SNAKE reason and an error code", r.Reason, r.Status)
+		}
+	}
+	return out
+}
+
+func isFieldName(s string) bool {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// EnvNameOK: 环境变量的名字(大写英文字母、数字、_,字母开头)。
+func EnvNameOK(s string) bool {
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// pathOK: 路径的前缀 /a/ 或者 /a/b/(A-Z a-z 0-9 _ -)。
+func pathOK(p string) bool {
+	if len(p) < 3 || p[0] != '/' || p[len(p)-1] != '/' || strings.Contains(p, "//") {
+		return false
+	}
+	for _, r := range p {
+		if !(r == '/' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }

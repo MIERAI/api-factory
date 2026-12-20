@@ -88,6 +88,10 @@ func FlagType(flag string) string {
 //	如果 条件 则 值 否则 值   条件只用 输入 / 项 / 常量(例: 模拟支付 如果 消息.amount <= 100000 则 SUCCEEDED 否则 FAILED)
 //	空          空值(只能写进可以为空的列;如果 的分支里用)
 const (
+	// G7: 验证.名字 = 验证 得到 的字段;验证.方式 = 认出来的方式的名字(docs/design/g7-code-verify.md)
+	VerifyPrefix  = "验证."
+	MethodWord    = "方式"
+	MethodField   = "$method"
 	GenPrefix     = "生成."
 	DigestWord    = "摘要"
 	SignWord      = "签名摘要"
@@ -290,6 +294,15 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		return &ir.CmdExpr{Op: "dur", Value: strconv.FormatInt(n*durUnits[u], 10)}, nil
 	case t == "现在" || t == "now()":
 		return &ir.CmdExpr{Op: "now"}, nil
+	case strings.HasPrefix(t, VerifyPrefix):
+		name := strings.TrimPrefix(t, VerifyPrefix)
+		if name == MethodWord {
+			return &ir.CmdExpr{Op: "verified", Name: MethodField, Type: "text"}, nil
+		}
+		if !isIdent(name) {
+			return nil, fmt.Errorf("%q: 验证. 后面写 得到 里的字段名(或者 方式)", t)
+		}
+		return &ir.CmdExpr{Op: "verified", Name: name}, nil
 	case strings.HasPrefix(t, GenPrefix):
 		name := strings.TrimPrefix(t, GenPrefix)
 		if !isIdent(name) {
@@ -493,6 +506,8 @@ type Scope struct {
 	Gen func(name string) bool
 	// G5: 操作名.已更新 / 操作名.新建 能不能写(nil = 不能;请求的组合命令的值)
 	Flag func(op, flag string) error
+	// G7: 验证.名字 的类型(nil = 没有 验证)
+	Verified func(name string) (typ string, ok bool)
 }
 
 // Resolve: 给树加上类型(Type),名字 → 列 / 枚举的值;want = 这个值要写进的列的类型("" = 条件)。
@@ -607,6 +622,12 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 		return sc.Item(x.Name)
 	case "env", "actor", "operator", "gen", "digest", "sign":
 		return "text", nil
+	case "verified":
+		if sc.Verified == nil {
+			return "", nil
+		}
+		t, _ := sc.Verified(x.Name)
+		return t, nil
 	case "flag":
 		return FlagType(x.Name), nil
 	case "now", "now_add":
@@ -796,6 +817,16 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 		return "timestamptz", nil
 	case "dur":
 		return "", fmt.Errorf("时长只能写在 现在 + / - 的后面")
+	case "verified": // G7
+		if sc.Verified == nil {
+			return "", fmt.Errorf("%s 只能用在有 验证 的组合命令里", Format(x))
+		}
+		t, ok := sc.Verified(x.Name)
+		if !ok {
+			return "", fmt.Errorf("%s: 验证 的 得到 里没有这个字段", Format(x))
+		}
+		x.Type = t
+		return t, nil
 	case "gen":
 		if sc.Gen == nil {
 			return "", fmt.Errorf("生成.%s 只能用在请求的组合命令里", x.Name)
@@ -973,6 +1004,11 @@ func Format(x *ir.CmdExpr) string {
 		return x.Value + " 秒"
 	case "gen":
 		return GenPrefix + x.Name
+	case "verified":
+		if x.Name == MethodField {
+			return VerifyPrefix + MethodWord
+		}
+		return VerifyPrefix + x.Name
 	case "digest", "sign":
 		var parts []string
 		if x.Op == "sign" {
@@ -1016,6 +1052,9 @@ func EnvName(s string) bool {
 	}
 	return true
 }
+
+// Verifieds: 表达式里用到的 验证.名字(G7)。
+func Verifieds(x *ir.CmdExpr) []string { return collect(x, "verified") }
 
 // Gens / Signs: 表达式里用到的 生成.名字 / 签名摘要 的密钥名。
 func Gens(x *ir.CmdExpr) []string  { return collect(x, "gen") }

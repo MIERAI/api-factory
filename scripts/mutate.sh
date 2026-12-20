@@ -277,7 +277,7 @@ run "条件更新: 去掉条件(扣成负数)"               $CQ 's/\n\s+Cond:\s
 run "条件更新: >= 写成 >(边界)"                 $CQ 's/txn\.Cmp\(">=", txn\.C\("remaining"\)/txn.Cmp(">", txn.C("remaining")/'
 run "条件更新: 业务原因码写错"                   $CQ 's/Unmet:(\s+)"QUOTA_EXHAUSTED"/Unmet:${1}"QUOTA_EMPTY"/'
 run "条件更新: 设置成请求的值(不是减去)"          $CQ 's/Expr: txn\.Sub\(txn\.C\("remaining"\), txn\.V\(m\.GetCount\(\)\)\)/Expr: txn.V(m.GetCount())/'
-run "条件更新: 条件不满足的错误码写错(→ ABORTED)" $RE 's/(case txn\.Unmet:[^\n]*\n\s+ce := connect\.NewError\()connect\.CodeFailedPrecondition/${1}connect.CodeAborted/'
+run "条件更新: 条件不满足的错误码写错(→ ABORTED)" $RE 's/(if !ok \{\n\s+code = )connect\.CodeFailedPrecondition/${1}connect.CodeAborted/'
 # "条件更新: 条件和设置不一致" 以前在 StartJobRun(扣 1 检查 >= 0): job_quotas 分桶之后(ConsumeJobQuota 同时抢: 是)数据库自己保证
 # 不扣成负数(桶的 CHECK + 合计不够不更新),这个变异等价了 → 换到不分桶的 DebitAccounts(下面)
 run "组合命令: 事务提前提交(拆成两个事务)"        $SR 's/\n(\t+)\},\n(\t+)txn\.Op\{ \/\/ 执行/\n${1}}); err != nil {\n\t\treturn nil, writeError(err)\n\t}\n\tif err := h.tx.Run(ctx,\n${2}txn.Op{ \/\/ 执行/'
@@ -408,5 +408,25 @@ run "仅当 被去掉: 再注销一次重复发事件"                $SC 's/if 
 run "行数: 输出一律 0"                                 $SE 's/Revoked: int32\(count1\),/Revoked: int32(0),/'
 run "行数: 删除多行的输出一律 0"                       $SC 's/Removed: int32\(count3\),/Removed: int32(0),/'
 run "行数: 审计里写成 0"                               $SR 's/return count1 \}\)/return int64(0) })/'
+# 码的核对(docs/design/g7-code-verify.md): 不校验签名 / 只认一把密钥 / 截断的长度 / 计数器倒退 / 错误码 / 码进数据库或日志 → 差分测试要抓到
+VS=runtime/verify/signed.go
+VU=runtime/verify/sun.go
+VV=runtime/verify/verify.go
+VH=internal/handler/venues/scan_venue_gen.go
+VC=internal/handler/venues/commands_gen.go
+run "签名码: 不校验签名"                             $VS 's/if hmac\.Equal\(sig, SignedMAC\(/if true || hmac.Equal(sig, SignedMAC(/'
+run "计数标签: 不校验 cmac"                          $VU 's/if hmac\.Equal\(mac, SUNMAC\(/if true || hmac.Equal(mac, SUNMAC(/'
+run "签名码: 只认新密钥"                             $VS 's/for _, key := range ring \{/for _, key := range ring[:1] {/'
+run "签名码: 只认旧密钥"                             $VS 's/for _, key := range ring \{/for _, key := range ring[len(ring)-1:] {/'
+run "计数标签: 只认新密钥"                           $VU 's/for _, master := range ring \{/for _, master := range ring[:1] {/'
+run "截断: 签名的字符数少算一个"                      $VS 's/return \(n\*8 \+ 5\) \/ 6/return (n*8 + 5)\/6 - 1/'
+run "截断: 生成的签名字节数写错(16→15)"              $VH 's/SigBytes: 16, Bare: true/SigBytes: 15, Bare: true/'
+run "计数器: 相等也认(重放)"                         $VV 's/txn\.Cmp\("<", txn\.C\("counter"\), txn\.V\(r\.Counter\)\)/txn.Cmp("<=", txn.C("counter"), txn.V(r.Counter))/'
+run "计数器: 倒退也认"                               $VV 's/txn\.Cmp\("<", txn\.C\("counter"\), txn\.V\(r\.Counter\)\)/txn.Cmp("<>", txn.C("counter"), txn.V(r.Counter))/'
+run "计数器: 没写(重放不查)"                         $VH 's/h\.tx\.Run\(ctx, append\(vr\.CounterOps\("VENUE_CODE_REPLAYED", clock\.Now\(ctx\)\),/h.tx.Run(ctx, append([]txn.Op{},/; s/(\n\s+if verr != nil \{)/\n\t_ = clock.Now$1/'
+run "太频繁: 错误码写成前提不满足"                    $VC 's/"SCAN_TOO_SOON":(\s+)connect\.CodeResourceExhausted,/"SCAN_TOO_SOON":${1}connect.CodeFailedPrecondition,/'
+run "不通过: 错误码写成前提不满足"                    $VC 's/"VENUE_CODE_INVALID":(\s+)connect\.CodeInvalidArgument,/"VENUE_CODE_INVALID":${1}connect.CodeFailedPrecondition,/'
+run "码进数据库(方式的列存了码的结尾)"               $VH 's/\{Name: "via", Value: vr\.Method\}/{Name: "via", Value: func() string { c := m.GetCode(); if len(c) > 32 { c = c[len(c)-32:] }; return c }()}/'
+run "码进日志(不通过时记下原文)"                     $VH 's/\t"errors"\n/\t"errors"\n\t"log\/slog"\n/; s/(\n\s+if verr != nil \{)/$1\n\t\tslog.Warn("bad code", "code", m.GetCode())/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short
