@@ -338,7 +338,7 @@ run "聚合: 业务错误时仍写回状态(version + 1)"        $AX 's/(\t\tf :
 run "聚合: 业务错误时不记请求编号"                   $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n)\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n/$1/'
 run "聚合: version 不加 1"                           $AX 's/SET state = \$2, version = version \+ 1,/SET state = \$2, version = version,/'
 run "聚合: 业务错误时也发出事件"                     $AX 's/(\t\tf := rejected\(rj\.Code, rj\.Message\)\n\t\tif err := record\(f\); err != nil \{\n\t\t\treturn nil, nil, err\n\t\t\}\n)/$1\t\tif msgs, _, err := c.messages(events); err == nil && len(msgs) > 0 { if _, err := c.Outbox.Write(ctx, tx, msgs...); err != nil { return nil, nil, err } }\n/'
-run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }()})/'
+run "聚合: 重放时重新读参考"                         $AR 's/\t\tRefs: op\.Refs, Prepared: true\}\)/\t\tRefs: func() json.RawMessage { r, _, _ := loadRefs(ctx, tx, c.Refs, op.Input, env); return r }(), Prepared: true})/'
 run "聚合: 业务错误的错误码换掉(→ ABORTED)"         $AX 's/return &Error\{Code: connect\.CodeFailedPrecondition, Reason: reason, Msg: m\}/return &Error{Code: connect.CodeAborted, Reason: reason, Msg: m}/'
 run "聚合: 种子不写进操作记录"                       $AX 's/Seed: env\.Seed, Now: env\.Now, Actor: env\.Actor, RulesVersion/Seed: 0, Now: env.Now, Actor: env.Actor, RulesVersion/'
 # 敏感的输入(docs/design/g6-sensitive-inputs.md): 原样的值落库 / 参与请求编号的比较 / 敏感的列表漏了 / 预处理里留了原样的值 → 到访聚合(specs/spots)的验收抓
