@@ -288,7 +288,7 @@ func (e *progEnv) load() error {
 		}
 		// 序号的列(identity / serial;不只单列主键: 复合主键里的序号列也是,准备的行写了明确的值)→ 下一个值 = 最大值之后。
 		// 各表错开(不然两张表的新的 id 总是一样,"取错了操作的 id"测不出来)
-		skip := 10*(len(e.state.Tables)+1) + e.rnd.Intn(7)
+		var seqs [][2]string // 列, 序号
 		for _, c := range ct.Cols {
 			if c.Default == nil || !c.Default.Generated {
 				continue
@@ -297,13 +297,18 @@ func (e *progEnv) load() error {
 			if err := e.conn.QueryRow(e.ctx, "SELECT pg_get_serial_sequence($1, $2)", pgx.Identifier{t}.Sanitize(), c.Name).Scan(&seq); err != nil {
 				return err
 			}
-			if seq == nil { // 生成列(表达式),不是序号
-				continue
+			if seq != nil { // nil = 生成列(表达式),不是序号
+				seqs = append(seqs, [2]string{c.Name, *seq})
 			}
-			q := fmt.Sprintf("SELECT setval($1, coalesce((SELECT max(%s) FROM %s), 0) + %d)",
-				pgx.Identifier{c.Name}.Sanitize(), pgx.Identifier{t}.Sanitize(), skip)
-			if _, err := e.conn.Exec(e.ctx, q, *seq); err != nil {
-				return err
+		}
+		if len(seqs) > 0 {
+			skip := 10*(len(e.state.Tables)+1) + e.rnd.Intn(7)
+			for _, cs := range seqs {
+				q := fmt.Sprintf("SELECT setval($1, coalesce((SELECT max(%s) FROM %s), 0) + %d)",
+					pgx.Identifier{cs[0]}.Sanitize(), pgx.Identifier{t}.Sanitize(), skip)
+				if _, err := e.conn.Exec(e.ctx, q, cs[1]); err != nil {
+					return err
+				}
 			}
 		}
 		rows, err := command.ReadRows(e.ctx, e.conn, ct)
