@@ -26,16 +26,26 @@ API: IssueInvite
   - 情况: 发一个码
     结果: 码 = 12 个字符的随机码(Crockford base32);数据库只存签名摘要,期限 = 现在 + 24 小时,用过的次数 0
   - 情况: 码撞上了已有的码(摘要的主键冲突)
-    结果: 换一个码重来(最多 3 次)
+    结果: 工厂换一个码重来(最多 3 次;设计稿的 生成 自带,不用另外写);3 次都撞上 → 什么都不写,返回「已经存在」
 
 例子:
   现在: "2026-12-20 10:00"
   登录者: user-1
   准备数据:
-    invites: []
+    invites:   # 种子 1 的第 1 个码(6TK6S6JQW210)的摘要已经在库里: 用种子 1 发码会撞上
+      - { code_digest: 3b94013a6904f7c91de80a9e2e405642218e6a567852f386497f23540277f132, owner_id: user-9, created_at: "2026-12-20 09:00", expires_at: "2026-12-21 09:00", uses: 0 }
   用例:
-    - 说明: 发一个码 → 响应里是原文,数据库里是摘要(种子 1 → 确定的码;测试的密钥)
-      结果: { code: 6TK6S6JQW210, expires_at: "2026-12-21 10:00" }
+    - 说明: 发一个码 → 响应里是原文,数据库里是摘要(种子 2 → 确定的码;测试的密钥)
+      种子: 2
+      结果: { code: Y6MB1STMXMXC, expires_at: "2026-12-21 10:00" }
       之后:
         invites:
-          - { code_digest: 3b94013a6904f7c91de80a9e2e405642218e6a567852f386497f23540277f132, owner_id: user-1, created_at: "2026-12-20 10:00", expires_at: "2026-12-21 10:00", uses: 0, used_by: 不设置, used_at: 不设置 }
+          - { code_digest: 3b94013a6904f7c91de80a9e2e405642218e6a567852f386497f23540277f132, owner_id: user-9 }
+          - { code_digest: 3256cda11fe9759742e0df147d377e67daf13ff9741e871622781bbf8dbfcc75, owner_id: user-1, created_at: "2026-12-20 10:00", expires_at: "2026-12-21 10:00", uses: 0, used_by: 不设置, used_at: 不设置 }
+    - 说明: 码撞上了已有的码 → 换下一个码新建(种子 1:第 1 个码撞上,用第 2 个)
+      种子: 1
+      结果: { code: 291JJSM0A4NJ, expires_at: "2026-12-21 10:00" }
+      之后:
+        invites:
+          - { code_digest: 3b94013a6904f7c91de80a9e2e405642218e6a567852f386497f23540277f132, owner_id: user-9 }
+          - { code_digest: ded5baa0232f4ce5611ca91c5741b5455d00c06f535072b454ee127f8d2d3f35, owner_id: user-1, created_at: "2026-12-20 10:00", expires_at: "2026-12-21 10:00", uses: 0, used_by: 不设置, used_at: 不设置 }

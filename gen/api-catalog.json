@@ -738,10 +738,18 @@
     "pattern": "command",
     "cases": [
       {
-        "name": "发一个码 → 响应里是原文,数据库里是摘要(种子 1 → 确定的码;测试的密钥)",
+        "name": "发一个码 → 响应里是原文,数据库里是摘要(种子 2 → 确定的码;测试的密钥)",
         "request": {},
         "response": {
-          "code": "6TK6S6JQW210",
+          "code": "Y6MB1STMXMXC",
+          "expires_at": "2026-12-21T01:00:00Z"
+        }
+      },
+      {
+        "name": "码撞上了已有的码 → 换下一个码新建(种子 1:第 1 个码撞上,用第 2 个)",
+        "request": {},
+        "response": {
+          "code": "291JJSM0A4NJ",
           "expires_at": "2026-12-21T01:00:00Z"
         }
       }

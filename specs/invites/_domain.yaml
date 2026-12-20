@@ -10,4 +10,6 @@ entities:
         invariants:
             - rule: 用过的次数不是负数
               enforced: true
-review_decisions: []
+review_decisions:
+    - question: '同一个登录者可以无限次发码吗?例: user-1 连续请求 100 次,会得到 100 个都还有效的码。'
+      decision: 保持现在的行为(不限个数)

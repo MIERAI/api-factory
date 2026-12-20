@@ -7,6 +7,7 @@ api:
     risk_level: medium
     access: signed_in
     description: 随机码和摘要的样例(docs/design/g2-random-digest.md)。请求里是码的原文,按签名摘要找;过期、用过 → 不能用
+    hot: "no"
 pattern:
     kind: command
     not_found_message: ""
@@ -49,6 +50,10 @@ behavior:
       then: 前提不满足(INVITE_EXPIRED_OR_USED),什么都不改
     - when: 码不存在(或者写错了)
       then: 找不到
+    - when: 登录者就是发码的人,码在期限之内、没用过
+      then: '和别人用码一样: 用过的次数 1,记下用码的人(发码的人自己)和时间,返回发码的人'
+    - when: 码已经被登录者自己用过,又提交一次
+      then: 前提不满足(INVITE_EXPIRED_OR_USED),什么都不改;调用方自己判断是不是重试
 acceptance:
     fixtures:
         invites:
@@ -127,5 +132,21 @@ acceptance:
           actor: user-2
           after:
             unchanged: true
+        - name: 正好在期限那一刻 → 已经过期(期限 > 现在 才能用),不改
+          request:
+            code: ZXCVBN234567
+          expect:
+            code: FAILED_PRECONDITION
+            response: {}
+            message_contains: 'INVITE_EXPIRED_OR_USED:'
+          steps: []
+          now: "2026-12-20T00:00:00Z"
+          actor: user-2
+          after:
+            unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 发码的人能不能用自己的码?例如 user-1 发了码,自己登录后用这个码,现在会成功(用过的次数变成 1,返回 user-1)。
+      decision: 保持现在的行为(自己也能用)
+    - question: 同一个人用码成功后又提交了一次(例如网络断了重试),这算错误吗?现在 user-2 用掉码之后再用一次,会得到 INVITE_EXPIRED_OR_USED。
+      decision: 保持现在的行为(重复提交 = 已用过的错误)
