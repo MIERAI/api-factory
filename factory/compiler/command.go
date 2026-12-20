@@ -161,8 +161,12 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 					if prev.Name != ref {
 						continue
 					}
-					if (flag == command.FlagCreated) != (prev.Kind == "insert_idempotent") || (flag == command.FlagUpdated) != (prev.Kind == "update") {
-						return fmt.Errorf("%s.%s: 已更新 只用于 更新,新建 只用于 幂等新建", ref, flag)
+					many := prev.Many()
+					switch {
+					case flag == command.FlagCreated && prev.Kind != "insert_idempotent",
+						flag == command.FlagUpdated && prev.Kind != "update" && !many,
+						flag == command.FlagCount && !many:
+						return fmt.Errorf("%s.%s: 已更新 只用于 更新 / 更新多行 / 删除多行,新建 只用于 幂等新建,行数 只用于 更新多行 / 删除多行", ref, flag)
 					}
 					return nil
 				}
@@ -192,7 +196,16 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			return ir.CommandVal{Column: x.Column, Type: col.Type, NotNull: col.NotNull, Expr: tree}, nil
 		}
 		o := ir.CommandOp{Name: op.Name, Kind: op.Kind, Table: table, Conflict: op.Conflict, Unmet: op.Unmet, NotFound: op.NotFound, Skip: op.Skip,
-			NotFoundSkip: op.NotFoundSkip, Each: op.Each, EachKey: op.EachKey}
+			NotFoundSkip: op.NotFoundSkip, Each: op.Each, EachKey: op.EachKey, Limit: op.Limit}
+		if o.Many() { // G13: 锁行的顺序 = 主键
+			if s.Domain == nil || len(s.Domain.Entities[table].NaturalKey) == 0 {
+				return fmt.Errorf("op %s: %s: no primary key for table %s", op.Name, op.Kind, table)
+			}
+			o.Order = append([]string{}, s.Domain.Entities[table].NaturalKey...)
+			if op.Cond == "" || op.Limit < 1 {
+				return fmt.Errorf("op %s: %s needs cond and limit", op.Name, op.Kind)
+			}
+		}
 		if op.Each != "" && (api.Request.Field(op.Each) == nil || api.Request.Field(op.Each).Message == nil) {
 			return fmt.Errorf("op %s: 每项 %s is not a list of messages", op.Name, op.Each)
 		}
@@ -207,7 +220,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			o.Key = append(o.Key, v)
 		}
 		for _, x := range op.Values {
-			v, err := val(x, op.Kind == "update")
+			v, err := val(x, op.Kind == "update" || op.Kind == "update_many")
 			if err != nil {
 				return err
 			}
@@ -270,14 +283,17 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 	if len(c.Output) != len(api.Response.Fields) {
 		return fmt.Errorf("composite command: %d outputs but %d response fields", len(c.Output), len(api.Response.Fields))
 	}
-	for i := range cmd.Ops { // 值里的 操作名.已更新 / 操作名.新建(G5): 那个操作要记下
+	for i := range cmd.Ops { // 值里的 操作名.已更新 / 操作名.新建(G5)/ 操作名.行数(G13): 那个操作要记下
 		for _, v := range cmd.Ops[i].Values {
 			walkFlags(v.Expr, func(ref, flag string) {
 				for j := range cmd.Ops {
 					if cmd.Ops[j].Name == ref {
-						if flag == command.FlagCreated {
+						switch flag {
+						case command.FlagCreated:
 							cmd.Ops[j].Created = true
-						} else {
+						case command.FlagCount:
+							cmd.Ops[j].Count = true
+						default:
 							cmd.Ops[j].Updated = true
 						}
 					}
@@ -317,8 +333,15 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		if !ok {
 			return fmt.Errorf("output %s: op %s does not exist", out.Field, out.Op)
 		}
-		co := ir.CommandOut{Field: out.Field, Op: out.Op, Table: t, Column: out.Column, Created: out.Created, Updated: out.Updated}
-		if out.Updated { // G5: 更新 是否真的更新了
+		co := ir.CommandOut{Field: out.Field, Op: out.Op, Table: t, Column: out.Column, Created: out.Created, Updated: out.Updated, Count: out.Count}
+		if out.Count { // G13: 碰到了几行
+			co.Type, co.NotNull = "int4", true
+			for j := range cmd.Ops {
+				if cmd.Ops[j].Name == out.Op {
+					cmd.Ops[j].Count = true
+				}
+			}
+		} else if out.Updated { // G5: 更新 是否真的更新了
 			for j := range cmd.Ops {
 				if cmd.Ops[j].Name == out.Op {
 					cmd.Ops[j].Updated = true

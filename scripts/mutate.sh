@@ -392,5 +392,21 @@ run "不为空: 写成 为空"                              $DL 's/txn\.IsNotNul
 run "找不到时: 跳过 当成错误(解锁)"                  $DL 's/ && txn\.ReasonOf\(err\) != txn\.NotFound \{/ {/'
 run "值里的 已更新: 一律写 是"                       $DL 's/return updated1 \}\)/return true })/'
 run "运营者: 写成固定的值"                           $DL 's/\{Name: "operator_id", Value: opr\}/{Name: "operator_id", Value: "ops"}/; s/(opr := p\.ID)/$1\n\t_ = opr/'
+# 按条件改 / 删多行(docs/design/g13-multi-row-writes.md): 漏了「属于谁」/ 只改了一部分 / 重复发事件 / 行数输出 0 / 没查上限 → 差分测试要抓到
+SE=internal/handler/sessions/sign_out_everywhere_gen.go
+SR=internal/handler/sessions/reset_user_sessions_gen.go
+SC=internal/handler/sessions/close_account_gen.go
+TM=runtime/txn/many.go
+run "多行: 条件漏了属于谁(改到别人的会话)"            $SE 's/txn\.And\(txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(me\)\), (txn\.IsNull\(txn\.C\("revoked_at"\)\))\)/$1/; s/(me := actor\.From\(ctx\))/$1\n\t_ = me/'
+run "多行: 属于谁 = 输入 被去掉(运营)"                 $SR 's/txn\.And\(txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(m\.GetUserId\(\)\)\), (txn\.IsNull\(txn\.C\("revoked_at"\)\))\)/$1/'
+run "删除多行: 条件漏了属于谁(删到别人的通知)"        $SC 's/Cond:(\s+)txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(me\)\),/Cond:${1}txn.IsNotNull(txn.C("user_id")),/'
+run "多行: 漏了 为空(已经作废的又改一次)"             $SC 's/txn\.And\((txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(me\)\)), txn\.IsNull\(txn\.C\("revoked_at"\)\)\)/$1/'
+run "多行: 只改了第一行(运行库 LIMIT 1)"               $TM 's/\*args = append\(\*args, op\.Limit\+1\)/*args = append(*args, 1)/'
+run "多行: 没查上限(超过了照样改)"                     $TM 's/if n > op\.Limit \{/if false \&\& n > op.Limit {/'
+run "多行: 上限写小了(只能改 1 行)"                    $SE 's/Limit: 100,/Limit: 1,/'
+run "仅当 被去掉: 再注销一次重复发事件"                $SC 's/if updated1 \{ \/\/ 仅当/if true { \/\/ 仅当/'
+run "行数: 输出一律 0"                                 $SE 's/Revoked: int32\(count1\),/Revoked: int32(0),/'
+run "行数: 删除多行的输出一律 0"                       $SC 's/Removed: int32\(count3\),/Removed: int32(0),/'
+run "行数: 审计里写成 0"                               $SR 's/return count1 \}\)/return int64(0) })/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short

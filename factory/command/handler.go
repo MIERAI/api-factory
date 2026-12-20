@@ -180,6 +180,12 @@ func RunEmits(c *ir.Command, in Inputs, now any, ops []OpResult) []Msg {
 func evalEmits(list []ir.CommandEmit, ec *evalCtx, items []Inputs) []Msg {
 	var out []Msg
 	for _, em := range list {
+		if em.Only != "" { // G13: 仅当 —— 那个操作没有真的改 / 没有真的插入 → 不发
+			i, ok := ec.refs[em.Only]
+			if !ok || i >= len(ec.prev) || !OnlyHolds(ec.prev[i], em.OnlyFlag) {
+				continue
+			}
+		}
 		m := Msg{Type: em.Type, Data: map[string]any{}}
 		for _, v := range em.Values {
 			if v.List {

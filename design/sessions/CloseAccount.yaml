@@ -1,0 +1,78 @@
+# ============================================================================
+# CloseAccount: 本人注销(标记已注销 + 作废全部会话 + 删掉收件箱,同一个事务;事件只在真的注销的那一次发)
+# ============================================================================
+API: CloseAccount
+说明: 注销自己的账号。会话在这个事务提交的那一刻全部失效;再注销一次不重复发事件
+背景: "按条件改 / 删多行的样例(docs/design/g13-multi-row-writes.md): 先锁用户的行、再锁会话(锁的顺序固定);发出 的 仅当 = 这次真的把用户改成已注销"
+负责人: platform-team
+风险: 高
+访问: 登录者
+
+种类: 组合命令
+
+操作:
+  - 注销:
+      更新: site_users
+      键: { user_id: 登录者 }
+      设置: { status: 2, closed_at: 现在 }
+      条件: "status = 1"
+      不满足: 跳过
+      找不到时: 没有这个用户
+  - 作废:
+      更新多行: web_sessions
+      条件: "user_id = 登录者 并且 revoked_at 为空"
+      设置: { revoked_at: 现在, revoke_reason: 3 }
+      上限: 100
+  - 清空:
+      删除多行: inbox_items
+      条件: "user_id = 登录者"
+      上限: 500
+
+发出:
+  - site_user.closed: { user_id: 登录者, closed_at: 现在, 仅当: 注销.已更新 }
+
+输出:
+  closed:  { 说明: 这次是不是真的注销了(已经注销 = 否), 来自: 注销.已更新 }
+  revoked: { 说明: 这次作废了几个会话, 来自: 作废.行数 }
+  removed: { 说明: 这次删掉了几条通知, 来自: 清空.行数 }
+
+业务规则:
+  - 情况: 正常的用户
+    结果: 状态改成已注销(注销的时间 = 现在);有效会话全部作废(原因 3);收件箱全部删掉;发出 site_user.closed
+  - 情况: 已经注销了
+    结果: 用户的行不改、不发事件;还有效的会话照样作废、收件箱照样删(注销之后不该有,有的话一起清掉)
+  - 情况: 没有这个用户
+    结果: 找不到(NOT_FOUND),什么都不改
+  - 情况: 有效会话超过 100 个、通知超过 500 条
+    结果: 前提不满足(TOO_MANY_ROWS),什么都不改、不发事件
+
+例子:
+  现在: "2026-12-20 10:00"
+  登录者: U1
+  准备数据:
+    site_users:
+      - { user_id: U1, status: 1 }
+      - { user_id: U2, status: 1 }
+    web_sessions:
+      - { session_id: S1, user_id: U1, created_at: "2026-12-01 09:00" }
+      - { session_id: S2, user_id: U1, created_at: "2026-12-02 09:00" }
+      - { session_id: S4, user_id: U2, created_at: "2026-12-01 09:00" }
+    inbox_items:
+      - { item_id: N1, user_id: U1, title: hello }
+      - { item_id: N2, user_id: U2, title: hi }
+  用例:
+    - 说明: 注销 → 用户改成已注销、会话作废、收件箱删掉、发出事件;别人的不动
+      输入: {}
+      结果: { closed: true, revoked: 2, removed: 1 }
+      发出:
+        - site_user.closed: { user_id: U1, closed_at: "2026-12-20T01:00:00Z" }
+      之后:
+        site_users:
+          - { user_id: U1, status: 2, closed_at: "2026-12-20 10:00" }
+          - { user_id: U2, status: 1, closed_at: 不设置 }
+        web_sessions:
+          - { session_id: S1, revoked_at: "2026-12-20 10:00", revoke_reason: 3 }
+          - { session_id: S2, revoked_at: "2026-12-20 10:00", revoke_reason: 3 }
+          - { session_id: S4, revoked_at: 不设置 }
+        inbox_items:
+          - { item_id: N2 }

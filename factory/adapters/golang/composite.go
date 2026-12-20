@@ -14,7 +14,8 @@ import (
 
 func init() { handlerGens["command"] = genComposite }
 
-var compositeKinds = map[string]string{"insert": "txn.Insert", "insert_idempotent": "txn.Insert", "update": "txn.Update", "delete": "txn.Delete"}
+var compositeKinds = map[string]string{"insert": "txn.Insert", "insert_idempotent": "txn.Insert", "update": "txn.Update", "delete": "txn.Delete",
+	"update_many": "txn.UpdateMany", "delete_many": "txn.DeleteMany"} // G13: 按条件改 / 删多行
 
 // cmdGen: 组合命令 / 消息处理器的操作 → txn.Op 的 Go 代码(两种出口共用)。
 type cmdGen struct {
@@ -80,8 +81,11 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 			return "", fmt.Errorf("command: %s is not an op", x.Ref)
 		}
 		v := "updated"
-		if x.Name == "新建" {
+		switch x.Name {
+		case "新建":
 			v = "created"
+		case "行数": // G13: 更新多行 / 删除多行 碰到了几行
+			v = "count"
 		}
 		return fmt.Sprintf("txn.Later(func() any { return %s%d })", v, i), nil
 	case "gen": // 生成.名字(G2): 这次尝试的码(变量 gen<名字>)
@@ -274,7 +278,19 @@ func (cg *cmdGen) op(op ir.CommandOp, n int) (lit string, vars, pre []string, er
 		if op.Skip { // 不满足: 跳过(R4): 运行时要一个原因码,生成的代码按 Unmet 跳过
 			unmet = "SKIP"
 		}
-		lines = append(lines, "Cond: "+x+",", fmt.Sprintf("Unmet: %q,", unmet))
+		if op.Many() { // G13: 条件 = 选哪些行(没有原因码: 没有碰到行 = 行数 0)
+			lines = append(lines, "Cond: "+x+",")
+		} else {
+			lines = append(lines, "Cond: "+x+",", fmt.Sprintf("Unmet: %q,", unmet))
+		}
+	}
+	if op.Many() { // G13: 主键的顺序锁行、上限、碰到了几行
+		var qs []string
+		for _, c := range op.Order {
+			qs = append(qs, strconv.Quote(c))
+		}
+		vars = append(vars, fmt.Sprintf("var count%d int64 // %s: 碰到了几行", n, op.Name))
+		lines = append(lines, "Order: []string{"+strings.Join(qs, ", ")+"},", fmt.Sprintf("Limit: %d,", op.Limit), fmt.Sprintf("Count: &count%d,", n))
 	}
 	if len(op.Conflict) > 0 {
 		var qs []string
@@ -368,6 +384,10 @@ func genComposite(g *genCtx) (string, error) {
 		}
 		if o.Updated { // G5: 更新 是否真的更新了
 			res = append(res, fmt.Sprintf("%s: updated%d,", goCamelCase(f.Name), n))
+			continue
+		}
+		if o.Count { // G13: 碰到了几行(≤ 上限)
+			res = append(res, fmt.Sprintf("%s: int32(count%d),", goCamelCase(f.Name), n))
 			continue
 		}
 		goType, _ := goOfSQL(o.Type)
@@ -575,7 +595,10 @@ func flowOp(op ir.CommandOp, n int, lit string, idx map[string]int) string {
 			ind, lit, ind, notSkip, note, ind, ind)
 	default:
 		fmt.Fprintf(&b, "%sif err := txn.RunIn(ctx, tx,\n%s\n%s); err != nil {\n%s\treturn err\n%s}\n", ind, lit, ind, ind, ind)
-		if op.Updated {
+		switch {
+		case op.Updated && op.Many(): // G13: 已更新 = 碰到了至少一行
+			fmt.Fprintf(&b, "%supdated%d = count%d > 0\n", ind, n, n)
+		case op.Updated:
 			fmt.Fprintf(&b, "%supdated%d = true\n", ind, n)
 		}
 	}

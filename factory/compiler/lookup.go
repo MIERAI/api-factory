@@ -260,7 +260,56 @@ var (
 	reTableKey    = regexp.MustCompile(`(?is)^(?:CONSTRAINT\s+\S+\s+)?(PRIMARY\s+KEY|UNIQUE)\s*(?:NULLS\s+(?:NOT\s+)?DISTINCT\s*)?\(([^()]*)\)`)
 	reColKey      = regexp.MustCompile(`(?i)\b(PRIMARY\s+KEY|UNIQUE)\b`)
 	reIdent       = regexp.MustCompile(`^"?[A-Za-z_][A-Za-z0-9_]*"?$`)
+	reIndex       = regexp.MustCompile(`(?is)CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z0-9_"]+\s+ON\s+(?:ONLY\s+)?("?[A-Za-z_][A-Za-z0-9_]*"?)\s*(?:USING\s+(\w+)\s*)?\(([^;]*?)\)\s*([^;]*);`)
 )
+
+// IndexLeads: db/schema/*.sql 里每张表的索引的第一列(主键 / 唯一约束 / CREATE INDEX 的 btree 索引;
+// 部分索引(WHERE)和第一项是表达式的不算: 不能保证按这一列的等于条件用得上)。G13: 按条件改多行的「属于谁」的列要有索引。
+func IndexLeads() (map[string]map[string]bool, error) {
+	files, err := filepath.Glob("db/schema/*.sql")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	out := map[string]map[string]bool{}
+	add := func(t, c string) {
+		t, c = strings.Trim(t, `"`), strings.Trim(strings.TrimSpace(c), `"`)
+		if out[t] == nil {
+			out[t] = map[string]bool{}
+		}
+		out[t][c] = true
+	}
+	keys := map[string][][]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		src := reComment.ReplaceAllString(string(b), "")
+		parseUniqueKeys(src, keys)
+		for _, m := range reIndex.FindAllStringSubmatch(src, -1) {
+			if m[2] != "" && !strings.EqualFold(m[2], "btree") {
+				continue
+			}
+			if strings.Contains(strings.ToUpper(m[4]), "WHERE") { // 部分索引
+				continue
+			}
+			first := strings.TrimSpace(strings.SplitN(m[3], ",", 2)[0])
+			first = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(first), " DESC"), " ASC"))
+			if reIdent.MatchString(first) {
+				add(m[1], first)
+			}
+		}
+	}
+	for t, ks := range keys {
+		for _, k := range ks {
+			if len(k) > 0 {
+				add(t, k[0])
+			}
+		}
+	}
+	return out, nil
+}
 
 // UniqueKeys: db/schema/*.sql 里每张表的唯一键(主键 / 唯一约束 / 没有条件的唯一索引;列的组合,按书写顺序)。
 // 只认简单的写法(表达式索引、部分索引不算: 不能保证"最多一行匹配")。

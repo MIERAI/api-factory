@@ -67,7 +67,7 @@ func writeSpecs(api *ir.API) ([]writeSpec, error) {
 		}
 		for _, op := range ops {
 			switch op.Kind {
-			case "insert", "insert_idempotent", "update", "delete":
+			case "insert", "insert_idempotent", "update", "delete", "update_many", "delete_many":
 			default:
 				return nil, fmt.Errorf("写入的检查不认识操作 %s 的种类 %q(factory/perf/write.go)", op.Name, op.Kind)
 			}
@@ -143,7 +143,7 @@ func bindInputs(ops []ir.CommandOp) map[string]binding {
 		}
 	}
 	for _, op := range ops {
-		if op.Kind == "update" || op.Kind == "delete" {
+		if op.Kind == "update" || op.Kind == "delete" || op.Many() { // G13: 多行的条件 列 = 登录者 / 输入 → 那一列的值(有行的人)
 			for _, k := range op.Key {
 				if n := name(k.Expr); n != "" {
 					if _, ok := out[n]; !ok {
@@ -773,7 +773,10 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return perfActor, nil
 	case "operator": // 运营者(G5)
 		return command.TestOperator, nil
-	case "flag": // 操作名.已更新 / 操作名.新建(G5): 只看执行计划,值不影响
+	case "flag": // 操作名.已更新 / 操作名.新建(G5)/ 行数(G13): 只看执行计划,值不影响
+		if x.Name == command.FlagCount {
+			return int64(0), nil
+		}
 		return false, nil
 	case "null":
 		return nil, nil
@@ -899,7 +902,8 @@ func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	return txn.Col{Name: v.Column, Expr: x}, err
 }
 
-var opKinds = map[string]txn.Kind{"insert": txn.Insert, "insert_idempotent": txn.Insert, "update": txn.Update, "delete": txn.Delete}
+var opKinds = map[string]txn.Kind{"insert": txn.Insert, "insert_idempotent": txn.Insert, "update": txn.Update, "delete": txn.Delete,
+	"update_many": txn.UpdateMany, "delete_many": txn.DeleteMany}
 
 func (r *runner) op(op ir.CommandOp) (txn.Op, error) {
 	o := txn.Op{Kind: opKinds[op.Kind], Table: op.Target(), Conflict: op.Conflict, NotFound: op.NotFound}
@@ -936,6 +940,9 @@ func (r *runner) op(op ir.CommandOp) (txn.Op, error) {
 		if op.Skip || o.Unmet == "" {
 			o.Unmet = "SKIP"
 		}
+	}
+	if op.Many() { // G13
+		o.Unmet, o.Order, o.Limit, o.Count = "", op.Order, op.Limit, new(int64)
 	}
 	if op.Created {
 		o.Created = new(bool)
@@ -1021,6 +1028,8 @@ func runRequest(ctx context.Context, tx pgx.Tx, ws writeSpec, env *reqEnv, expla
 		}
 		err = txn.RunIn(ctx, tx, o)
 		switch {
+		case err == nil && o.Count != nil: // G13: 已更新 = 碰到了至少一行
+			flags[at(op.Name)] = *o.Count > 0
 		case err == nil:
 			flags[at(op.Name)] = o.Created == nil || *o.Created
 		case op.Skip && txn.ReasonOf(err) == txn.Unmet: // 不满足 = 跳过(the generated code does the same)

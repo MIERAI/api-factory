@@ -4023,6 +4023,71 @@
     ]
   },
   {
+    "id": "sessions.close-account",
+    "method": "CloseAccount",
+    "summary": "注销自己的账号。会话在这个事务提交的那一刻全部失效;再注销一次不重复发事件",
+    "path": "/factory.sessions.v1.SessionService/CloseAccount",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "注销 → 用户改成已注销、会话作废、收件箱删掉、发出事件;别人的不动",
+        "request": {},
+        "response": {
+          "closed": true,
+          "removed": 1,
+          "revoked": 2
+        }
+      }
+    ]
+  },
+  {
+    "id": "sessions.reset-user-sessions",
+    "method": "ResetUserSessions",
+    "summary": "运营作废一个用户的全部有效会话,审计记录里记下作废了几个(0 个也记)",
+    "path": "/factory.sessions.v1.SessionService/ResetUserSessions",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "两个有效会话 → 作废,审计 revoked = 2",
+        "request": {
+          "reason": "T-100",
+          "user_id": "U1"
+        },
+        "response": {
+          "audit_id": 8,
+          "revoked": 2
+        }
+      },
+      {
+        "name": "没有会话 → 不改,审计 revoked = 0",
+        "request": {
+          "reason": "T-101",
+          "user_id": "U9"
+        },
+        "response": {
+          "audit_id": 8,
+          "revoked": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "sessions.sign-out-everywhere",
+    "method": "SignOutEverywhere",
+    "summary": "作废自己的全部有效会话(例: 怀疑账号被盗)。返回作废了几个",
+    "path": "/factory.sessions.v1.SessionService/SignOutEverywhere",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "自己的两个有效会话 → 都作废,已经作废的、别人的不改",
+        "request": {},
+        "response": {
+          "revoked": 2
+        }
+      }
+    ]
+  },
+  {
     "id": "shop.get-customer",
     "method": "GetCustomer",
     "summary": "R1: 按顾客 id 返回顾客信息",

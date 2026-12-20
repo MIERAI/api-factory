@@ -23,6 +23,7 @@ import (
 	"apifactory/gen/factory/runs/v1/runsv1connect"
 	"apifactory/gen/factory/sales/v1/salesv1connect"
 	"apifactory/gen/factory/schedules/v1/schedulesv1connect"
+	"apifactory/gen/factory/sessions/v1/sessionsv1connect"
 	"apifactory/gen/factory/shop/v1/shopv1connect"
 	"apifactory/gen/factory/spots/v1/spotsv1connect"
 	approvalshandler "apifactory/internal/handler/approvals"
@@ -39,6 +40,7 @@ import (
 	runshandler "apifactory/internal/handler/runs"
 	saleshandler "apifactory/internal/handler/sales"
 	scheduleshandler "apifactory/internal/handler/schedules"
+	sessionshandler "apifactory/internal/handler/sessions"
 	shophandler "apifactory/internal/handler/shop"
 	spotshandler "apifactory/internal/handler/spots"
 	"github.com/MIERAI/api-factory/runtime/aggexec"
@@ -134,6 +136,11 @@ func services(deps server.Deps, opts ...connect.HandlerOption) []server.Service 
 		out = append(out, server.Service{Path: path, Handler: hh, Access: scheduleshandler.Access})
 		consumers = append(consumers, &consume.Consumer{Queue: "factory.schedules.ScheduleAccountReport", Handler: h.ScheduleAccountReport, Exec: tx, Broker: deps.AMQP,
 			Accept: []consume.Accept{{Type: "account.opened", Versions: []int{1}}}})
+	}
+	{
+		h := sessionshandler.New(q, deps.Pager, deps.Shards, tx, ob)
+		path, hh := sessionsv1connect.NewSessionServiceHandler(h, opts...)
+		out = append(out, server.Service{Path: path, Handler: hh, Access: sessionshandler.Access})
 	}
 	{
 		path, h := shopv1connect.NewShopServiceHandler(shophandler.New(q, deps.Pager, deps.Shards), opts...)
