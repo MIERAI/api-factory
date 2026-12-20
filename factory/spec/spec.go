@@ -312,6 +312,8 @@ type CommandOp struct {
 	Cond     string    `yaml:"cond,omitempty"`      // update: 条件(不成立 → FAILED_PRECONDITION + Unmet)
 	Unmet    string    `yaml:"unmet,omitempty"`     // 条件不成立时的业务原因码(例: INSUFFICIENT_STOCK)
 	NotFound string    `yaml:"not_found,omitempty"` // update / delete: 行不存在时的消息
+	// G5: 找不到时: 跳过(行不存在不是错误,这个操作不做;操作名.已更新 = 否)
+	NotFoundSkip bool `yaml:"not_found_skip,omitempty"`
 	// R4: 仅当(操作名.新建 = 前面的幂等新建真的插入了 / 操作名.已更新 = 前面的更新真的更新了);
 	// Skip = 不满足: 跳过(条件不成立不是错误,这个操作不做;后面用 操作名.列 看到的是现在的行)
 	Only string `yaml:"only,omitempty"`
@@ -329,8 +331,9 @@ type ColExpr struct {
 
 // Gen: 生成的随机码(Crockford base32,Len 个字符)。
 type Gen struct {
-	Name string `yaml:"name"`
-	Len  int    `yaml:"len"`
+	Name   string `yaml:"name"`
+	Len    int    `yaml:"len"`
+	Prefix string `yaml:"prefix,omitempty"` // G5: 固定的前缀(码 = 前缀 + Len 个随机字符;例: 编号的种类 P / D)
 }
 
 // OutputFrom: 响应字段 ← 操作的返回值(Column = 那个操作的表的列;Created = 幂等新建的 是否新建;Gen = 生成的码)。
@@ -340,6 +343,7 @@ type OutputFrom struct {
 	Op      string `yaml:"op"`
 	Column  string `yaml:"column,omitempty"`
 	Created bool   `yaml:"created,omitempty"`
+	Updated bool   `yaml:"updated,omitempty"` // G5: 更新 是否真的更新了(找不到 / 条件不成立 + 跳过 = 否)
 }
 
 // Binding: 请求字段 → 列。
@@ -398,6 +402,35 @@ func (c *Command) UsesActor() bool {
 	}
 	for _, op := range c.Ops {
 		if has(op.Key) || has(op.Values) || strings.Contains(op.Cond, ActorWord) {
+			return true
+		}
+	}
+	for _, e := range c.Emit {
+		if has(e.Values) {
+			return true
+		}
+	}
+	return false
+}
+
+// OperatorWord: 命令的表达式里的运营的标识(G5;认证器给的,例: 令牌的指纹)。只能用在 访问: 运营 的 API。
+const OperatorWord = "运营者"
+
+// UsesOperator: 命令的值 / 条件 / 发出用到 运营者(API 的 访问 要是 运营)。
+func (c *Command) UsesOperator() bool {
+	if c == nil {
+		return false
+	}
+	has := func(xs []ColExpr) bool {
+		for _, x := range xs {
+			if strings.Contains(x.Expr, OperatorWord) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range c.Ops {
+		if has(op.Key) || has(op.Values) || strings.Contains(op.Cond, OperatorWord) {
 			return true
 		}
 	}

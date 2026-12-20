@@ -1,0 +1,77 @@
+# ============================================================================
+# ResetLoginLock: 运营解除用户的登录锁定(组合命令;解锁 + 审计记录,同一个事务)
+# ============================================================================
+API: ResetLoginLock
+说明: 运营解除登录锁定(失败次数清零、锁定解除)。没有锁着 / 没有记录 = 不改,但审计记录照样写
+背景: "账号类写接口的样例(docs/design/g5-small-writes.md): 运营者(认证器给的标识)、找不到时: 跳过、值里的 已更新(审计记录里记下当时是不是锁着)"
+负责人: platform-team
+风险: 中
+访问: 运营
+
+种类: 组合命令
+
+输入:
+  user_id: { 类型: 文本, 必填: 是, 长度: 1~32, 说明: 用户编号 }
+  reason:  { 类型: 文本, 必填: 是, 长度: 1~200, 说明: 理由(工单号等) }
+
+操作:
+  - 解锁:
+      更新: login_locks
+      键: { user_id: 输入.user_id }
+      设置: { failures: 0, locked_until: 空 }
+      条件: "locked_until 不为空"
+      不满足: 跳过
+      找不到时: 跳过
+  - 审计:
+      新建: lock_resets
+      值: { user_id: 输入.user_id, operator_id: 运营者, reason: 输入.reason, was_locked: 解锁.已更新, reset_at: 现在 }
+
+输出:
+  unlocked: { 说明: 这次是不是真的解锁了, 来自: 解锁.已更新 }
+  audit_id: { 说明: 审计记录的编号, 来自: 审计.id }
+
+业务规则:
+  - 情况: 锁着
+    结果: 失败次数清零、解锁;审计记录 was_locked = 是
+  - 情况: 没有锁着、没有记录
+    结果: 不改;审计记录照样写(was_locked = 否)
+
+例子:
+  现在: "2026-12-20 10:00"
+  准备数据:
+    login_locks:
+      - { user_id: U1, failures: 5, locked_until: "2026-12-20 10:15" }
+      - { user_id: U2, failures: 2 }
+    lock_resets:
+      - { id: 7, user_id: U3, operator_id: ops-a, reason: T-1, was_locked: true, reset_at: "2026-12-19 09:00" }
+  用例:
+    - 说明: 锁着 → 解锁,审计记录(运营的标识 = 验收的 factory-test)
+      输入: { user_id: U1, reason: T-100 }
+      结果: { unlocked: true, audit_id: 8 }
+      之后:
+        login_locks:
+          - { user_id: U1, failures: 0, locked_until: 不设置 }
+          - { user_id: U2, failures: 2 }
+        lock_resets:
+          - { id: 7 }
+          - { id: 8, user_id: U1, operator_id: factory-test, reason: T-100, was_locked: true, reset_at: "2026-12-20 10:00" }
+    - 说明: 没有锁着 → 不改,审计记录 was_locked = 否
+      输入: { user_id: U2, reason: T-101 }
+      结果: { unlocked: false, audit_id: 8 }
+      之后:
+        login_locks:
+          - { user_id: U1, failures: 5, locked_until: "2026-12-20 10:15" }
+          - { user_id: U2, failures: 2 }
+        lock_resets:
+          - { id: 7 }
+          - { id: 8, user_id: U2, operator_id: factory-test, was_locked: false }
+    - 说明: 没有记录 → 不改、不是错误,审计记录 was_locked = 否
+      输入: { user_id: U9, reason: T-102 }
+      结果: { unlocked: false, audit_id: 8 }
+      之后:
+        login_locks:
+          - { user_id: U1, failures: 5 }
+          - { user_id: U2, failures: 2 }
+        lock_resets:
+          - { id: 7 }
+          - { id: 8, user_id: U9, operator_id: factory-test, was_locked: false }

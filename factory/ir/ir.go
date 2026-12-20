@@ -242,6 +242,31 @@ func (c *Command) SignKeys() []string {
 	return out
 }
 
+// UsesOperator: 组合命令的值 / 键 / 条件 / 发出用到 运营者(G5)。
+func (c *Command) UsesOperator() bool {
+	if c == nil {
+		return false
+	}
+	for _, op := range c.Ops {
+		for _, v := range append(append([]CommandVal{}, op.Key...), op.Values...) {
+			if v.Expr.UsesOperator() {
+				return true
+			}
+		}
+		if op.Cond.UsesOperator() {
+			return true
+		}
+	}
+	for _, e := range c.Emits {
+		for _, v := range e.Values {
+			if v.Expr.UsesOperator() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // IsAggregate: 聚合命令 / 聚合读取(R7)。
 func (c *Command) IsAggregate() bool { return c != nil && c.Op == "aggregate" }
 
@@ -510,18 +535,20 @@ func (c *Command) Unmets() []string {
 //
 // 任何一个操作失败 → 整个事务回滚,返回那个操作的错误。后面的操作可以引用前面操作的返回值(ref)。
 type CommandOp struct {
-	Name      string       `json:"name"`
-	Kind      string       `json:"kind"`
-	Table     string       `json:"table"`
-	Key       []CommandVal `json:"key,omitempty"`
-	Values    []CommandVal `json:"values,omitempty"`
-	Lock      *CommandVal  `json:"lock,omitempty"`
-	Conflict  []string     `json:"conflict,omitempty"`
-	Cond      *CmdExpr     `json:"cond,omitempty"`
-	Unmet     string       `json:"unmet,omitempty"`
-	NotFound  string       `json:"not_found,omitempty"`
-	Returning []Column     `json:"returning,omitempty"` // 后面的操作 / 输出要用的列(没有 = RETURNING 1)
-	Created   bool         `json:"created,omitempty"`   // 输出要用 是否新建(insert_idempotent)
+	Name     string       `json:"name"`
+	Kind     string       `json:"kind"`
+	Table    string       `json:"table"`
+	Key      []CommandVal `json:"key,omitempty"`
+	Values   []CommandVal `json:"values,omitempty"`
+	Lock     *CommandVal  `json:"lock,omitempty"`
+	Conflict []string     `json:"conflict,omitempty"`
+	Cond     *CmdExpr     `json:"cond,omitempty"`
+	Unmet    string       `json:"unmet,omitempty"`
+	NotFound string       `json:"not_found,omitempty"`
+	// G5: 找不到时: 跳过(行不存在不是错误,这个操作不做)
+	NotFoundSkip bool     `json:"not_found_skip,omitempty"`
+	Returning    []Column `json:"returning,omitempty"` // 后面的操作 / 输出要用的列(没有 = RETURNING 1)
+	Created      bool     `json:"created,omitempty"`   // 输出要用 是否新建(insert_idempotent)
 	// R4: 仅当(Only = 前面的操作名,OnlyFlag = created / updated)、不满足 = 跳过(Skip)
 	Only     string `json:"only,omitempty"`
 	OnlyFlag string `json:"only_flag,omitempty"`
@@ -627,8 +654,9 @@ type CmdExpr struct {
 
 // Gen: 生成的一个随机码(Crockford base32,Len 个字符)。
 type Gen struct {
-	Name string `json:"name"`
-	Len  int    `json:"len"`
+	Name   string `json:"name"`
+	Len    int    `json:"len"`
+	Prefix string `json:"prefix,omitempty"` // G5: 固定的前缀(码 = 前缀 + Len 个随机字符)
 }
 
 // CommandOut: 组合命令的响应字段 ← 操作的返回值(Column)或 是否新建(Created)或 生成的码(Gen;文本)。
@@ -641,6 +669,7 @@ type CommandOut struct {
 	Type    string `json:"type,omitempty"`
 	NotNull bool   `json:"not_null,omitempty"`
 	Created bool   `json:"created,omitempty"`
+	Updated bool   `json:"updated,omitempty"` // G5: 更新 是否真的更新了(布尔)
 }
 
 // CommandCol: 请求字段 → 列(Type = 列的 SQL 类型)。
@@ -692,6 +721,22 @@ func (x *CmdExpr) UsesActor() bool {
 	}
 	for _, a := range x.Args {
 		if a.UsesActor() {
+			return true
+		}
+	}
+	return false
+}
+
+// UsesOperator: 表达式里有 运营者(G5)。
+func (x *CmdExpr) UsesOperator() bool {
+	if x == nil {
+		return false
+	}
+	if x.Op == "operator" {
+		return true
+	}
+	for _, a := range x.Args {
+		if a.UsesOperator() {
 			return true
 		}
 	}

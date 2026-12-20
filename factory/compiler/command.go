@@ -123,7 +123,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 	gens := map[string]bool{}
 	for _, g := range c.Gens { // 生成(G2)
 		gens[g.Name] = true
-		cmd.Gens = append(cmd.Gens, ir.Gen{Name: g.Name, Len: g.Len})
+		cmd.Gens = append(cmd.Gens, ir.Gen{Name: g.Name, Len: g.Len, Prefix: g.Prefix})
 	}
 	for _, op := range c.Ops {
 		if _, ok := cat.tables[op.Table]; !ok {
@@ -156,6 +156,18 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		}
 		if api.Command.Op == "command" {
 			sc.Gen = func(name string) bool { return gens[name] }
+			sc.Flag = func(ref, flag string) error { // G5: 操作名.已更新 / 操作名.新建(前面的操作)
+				for _, prev := range cmd.Ops {
+					if prev.Name != ref {
+						continue
+					}
+					if (flag == command.FlagCreated) != (prev.Kind == "insert_idempotent") || (flag == command.FlagUpdated) != (prev.Kind == "update") {
+						return fmt.Errorf("%s.%s: 已更新 只用于 更新,新建 只用于 幂等新建", ref, flag)
+					}
+					return nil
+				}
+				return fmt.Errorf("%s is not an earlier op", ref)
+			}
 		}
 		val := func(x spec.ColExpr, rowCols bool) (ir.CommandVal, error) {
 			col, ok := cat.column(table, x.Column)
@@ -180,7 +192,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			return ir.CommandVal{Column: x.Column, Type: col.Type, NotNull: col.NotNull, Expr: tree}, nil
 		}
 		o := ir.CommandOp{Name: op.Name, Kind: op.Kind, Table: table, Conflict: op.Conflict, Unmet: op.Unmet, NotFound: op.NotFound, Skip: op.Skip,
-			Each: op.Each, EachKey: op.EachKey}
+			NotFoundSkip: op.NotFoundSkip, Each: op.Each, EachKey: op.EachKey}
 		if op.Each != "" && (api.Request.Field(op.Each) == nil || api.Request.Field(op.Each).Message == nil) {
 			return fmt.Errorf("op %s: 每项 %s is not a list of messages", op.Name, op.Each)
 		}
@@ -218,6 +230,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 			}
 			s2 := sc
 			s2.Column = colType
+			s2.Flag = nil // 条件里不能写 操作名.已更新(写在值里)
 			if err := command.Resolve(tree, s2, "", "", ""); err != nil {
 				return fmt.Errorf("op %s: cond %s: %w", op.Name, op.Cond, err)
 			}
@@ -257,6 +270,21 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 	if len(c.Output) != len(api.Response.Fields) {
 		return fmt.Errorf("composite command: %d outputs but %d response fields", len(c.Output), len(api.Response.Fields))
 	}
+	for i := range cmd.Ops { // 值里的 操作名.已更新 / 操作名.新建(G5): 那个操作要记下
+		for _, v := range cmd.Ops[i].Values {
+			walkFlags(v.Expr, func(ref, flag string) {
+				for j := range cmd.Ops {
+					if cmd.Ops[j].Name == ref {
+						if flag == command.FlagCreated {
+							cmd.Ops[j].Created = true
+						} else {
+							cmd.Ops[j].Updated = true
+						}
+					}
+				}
+			})
+		}
+	}
 	for i := range cmd.Ops { // 仅当(B4): 前面的操作要记下 新建 / 已更新(生成的代码按它决定执不执行)
 		o := &cmd.Ops[i]
 		if o.Only == "" {
@@ -289,8 +317,14 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		if !ok {
 			return fmt.Errorf("output %s: op %s does not exist", out.Field, out.Op)
 		}
-		co := ir.CommandOut{Field: out.Field, Op: out.Op, Table: t, Column: out.Column, Created: out.Created}
-		if out.Created {
+		co := ir.CommandOut{Field: out.Field, Op: out.Op, Table: t, Column: out.Column, Created: out.Created, Updated: out.Updated}
+		if out.Updated { // G5: 更新 是否真的更新了
+			for j := range cmd.Ops {
+				if cmd.Ops[j].Name == out.Op {
+					cmd.Ops[j].Updated = true
+				}
+			}
+		} else if out.Created {
 			for j := range cmd.Ops {
 				if cmd.Ops[j].Name == out.Op {
 					cmd.Ops[j].Created = true
@@ -315,6 +349,19 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		}
 	}
 	return nil
+}
+
+// walkFlags: 表达式里的 操作名.已更新 / 操作名.新建(G5)。
+func walkFlags(x *ir.CmdExpr, f func(ref, flag string)) {
+	if x == nil {
+		return
+	}
+	if x.Op == "flag" {
+		f(x.Ref, x.Name)
+	}
+	for _, a := range x.Args {
+		walkFlags(a, f)
+	}
 }
 
 // InputSQLType: 请求字段的值按哪种 SQL 类型写进数据库(带格式的文本: 十进制 → numeric、日期 → date;枚举 = "enum")。

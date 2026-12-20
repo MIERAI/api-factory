@@ -535,6 +535,11 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 		}
 		if op.Kind == "update" && op.Cond != nil {
 			for _, x := range conjuncts(op.Cond) {
+				if (x.Op == "isnull" || x.Op == "notnull") && len(x.Args) == 1 && x.Args[0].Op == "col" { // G5: 条件成立的行
+					not := map[string]string{"isnull": "", "notnull": "NOT "}[x.Op]
+					conds = append(conds, fmt.Sprintf("p.%s IS %sNULL", pgx.Identifier{x.Args[0].Name}.Sanitize(), not))
+					continue
+				}
 				if len(x.Args) != 2 || x.Args[0].Op != "col" {
 					continue
 				}
@@ -766,6 +771,10 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 			return v, nil
 		}
 		return perfActor, nil
+	case "operator": // 运营者(G5)
+		return command.TestOperator, nil
+	case "flag": // 操作名.已更新 / 操作名.新建(G5): 只看执行计划,值不影响
+		return false, nil
 	case "null":
 		return nil, nil
 	case "if":
@@ -853,6 +862,15 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 			return txn.Mul(a, b), nil
 		}
 		return txn.Cmp(x.Op, a, b), nil
+	case "isnull", "notnull": // 列 为空 / 列 不为空(G5)
+		a, err := r.expr(x.Args[0])
+		if err != nil {
+			return nil, err
+		}
+		if x.Op == "isnull" {
+			return txn.IsNull(a), nil
+		}
+		return txn.IsNotNull(a), nil
 	case "and":
 		var parts []*txn.Expr
 		for _, a := range x.Args {
@@ -873,7 +891,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "null", "if", "gen", "digest", "sign", "now_add":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "gen", "digest", "sign", "now_add":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}
@@ -1006,6 +1024,8 @@ func runRequest(ctx context.Context, tx pgx.Tx, ws writeSpec, env *reqEnv, expla
 		case err == nil:
 			flags[at(op.Name)] = o.Created == nil || *o.Created
 		case op.Skip && txn.ReasonOf(err) == txn.Unmet: // 不满足 = 跳过(the generated code does the same)
+			flags[at(op.Name)] = false
+		case op.NotFoundSkip && txn.ReasonOf(err) == txn.NotFound: // 找不到时: 跳过(G5)
 			flags[at(op.Name)] = false
 		default:
 			return err

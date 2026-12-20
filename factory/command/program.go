@@ -34,6 +34,7 @@ type OpResult struct {
 	Ran     bool
 	Row     Row
 	Created bool
+	Missing bool // G5: 找不到时: 跳过 —— 行不存在,这个操作没做(不是错误)
 }
 
 // ProgResult: 组合命令的结果。Failed = 失败的操作的下标(成功 = -1),Reason = 条件不满足时的业务原因码。
@@ -89,7 +90,11 @@ func (s *State) RunGen(ops []ir.CommandOp, gens []ir.Gen, in Inputs, now any, co
 		}
 		vals := map[string]any{}
 		for _, g := range gens {
-			vals[g.Name] = code(g.Name, g.Len, attempt)
+			v := code(g.Name, g.Len, attempt)
+			if s, ok := v.(string); ok { // G5: 前缀 + 随机字符(不知道的码 = 不知道)
+				v = g.Prefix + s
+			}
+			vals[g.Name] = v
 			in2[GenInputPrefix+g.Name] = vals[g.Name]
 		}
 		r = s.Run(ops, in2, now)
@@ -140,6 +145,10 @@ func (s *State) Run(ops []ir.CommandOp, in Inputs, now any) ProgResult {
 		r, outcome, detail := work.exec(ts, op, &evalCtx{in: in, item: item, now: now, prev: res.Ops[:i], refs: refs})
 		if outcome == Unmet && op.Skip { // 不满足: 跳过 —— 不是错误(Ran = false)
 			res.Ops[i] = OpResult{Row: r.Row}
+			return true
+		}
+		if outcome == NotFound && op.NotFoundSkip { // 找不到时: 跳过(G5)—— 不是错误(Ran = false)
+			res.Ops[i] = OpResult{Missing: true}
 			return true
 		}
 		if outcome != OK {
@@ -402,6 +411,25 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 		}
 		n, _ := strconv.ParseInt(x.Value, 10, 64)
 		return Canon("timestamptz", t.Add(time.Duration(n)*time.Second))
+	case "operator": // 运营者(G5): 验收以运营调用(请求头的标识 = TestOperator;用例可以用 $operator 换)
+		if s, ok := ec.in[OperatorInput].(string); ok {
+			return s, nil
+		}
+		return TestOperator, nil
+	case "flag": // 操作名.已更新 / 操作名.新建(G5): 前面的操作的结果(没执行 = 否)
+		i, ok := ec.refs[x.Ref]
+		if !ok {
+			return nil, fmt.Errorf("op %s does not exist", x.Ref)
+		}
+		b := false
+		if i < len(ec.prev) {
+			if x.Name == FlagCreated {
+				b = ec.prev[i].Ran && ec.prev[i].Created
+			} else {
+				b = ec.prev[i].Ran
+			}
+		}
+		return Canon("bool", b)
 	case "actor": // 登录者: 验收的请求的 $actor(服务器: 运行库认证的登录者)
 		s, _ := ec.in[ActorInput].(string)
 		if s == "" {
@@ -504,6 +532,13 @@ func (ec *evalCtx) cond(x *ir.CmdExpr) (bool, error) {
 			}
 		}
 		return true, nil
+	}
+	if x.Op == "isnull" || x.Op == "notnull" { // 列 为空 / 列 不为空(G5)
+		v, err := ec.eval(x.Args[0])
+		if err != nil {
+			return false, err
+		}
+		return (v == nil) == (x.Op == "isnull"), nil
 	}
 	a, err := ec.eval(x.Args[0])
 	if err != nil {

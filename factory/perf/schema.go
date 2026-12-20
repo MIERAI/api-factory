@@ -124,6 +124,22 @@ func applyPlan(plan *ir.Plan, tables map[string]*table) error {
 			}
 		}
 	}
+	for _, api := range plan.APIs { // 写入的条件里 列 为空(G5,例: 还没作废): 这一列一半的行是空值(并发检查要足够多条件成立的行)
+		if api.Command == nil {
+			continue
+		}
+		for _, op := range api.Command.Ops {
+			t := tables[op.Table]
+			if t == nil || op.Cond == nil {
+				continue
+			}
+			walkCmd(op.Cond, func(x *ir.CmdExpr) {
+				if x.Op == "isnull" && len(x.Args) == 1 && x.Args[0].Op == "col" && t.nullable[x.Args[0].Name] {
+					t.nullHalf[x.Args[0].Name] = true
+				}
+			})
+		}
+	}
 	for i := range plan.Storages {
 		st := &plan.Storages[i]
 		t := tables[st.Table]
@@ -373,5 +389,15 @@ func walkExpr(e *core.Expr, f func(*core.Expr)) {
 	f(e)
 	for _, a := range e.Args {
 		walkExpr(a, f)
+	}
+}
+
+func walkCmd(x *ir.CmdExpr, f func(*ir.CmdExpr)) {
+	if x == nil {
+		return
+	}
+	f(x)
+	for _, a := range x.Args {
+		walkCmd(a, f)
 	}
 }

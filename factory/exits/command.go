@@ -200,6 +200,22 @@ const (
 	GenMax = 64
 )
 
+// GenPrefixMax: 生成的码的前缀最多几个字符(G5)。
+const GenPrefixMax = 8
+
+// GenPrefixOK: 生成的码的前缀(G5): 1~8 个英文字母、数字、. _ -(码在 URL、请求头里原样用,不需要转义)。
+func GenPrefixOK(s string) bool {
+	if s == "" || len(s) > GenPrefixMax {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 // parseGens: 生成(G2,docs/design/g2-random-digest.md): { 名字: { 随机码: 字符数 } }。
 func parseGens(d Design, n *yaml.Node) []spec.Gen {
 	if n == nil {
@@ -212,7 +228,7 @@ func parseGens(d Design, n *yaml.Node) []spec.Gen {
 	var out []spec.Gen
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		name, body := n.Content[i].Value, n.Content[i+1]
-		checkNodeKeys(d, body, "生成 "+name, "随机码")
+		checkNodeKeys(d, body, "生成 "+name, "随机码", "前缀")
 		v := nodeChild(body, "随机码")
 		k, err := strconv.Atoi(strings.TrimSpace(func() string {
 			if v == nil {
@@ -224,7 +240,15 @@ func parseGens(d Design, n *yaml.Node) []spec.Gen {
 			d.Err("生成 %s: 随机码 写字符数 %d~%d(Crockford base32,每个字符 5 位)", name, GenMin, GenMax)
 			continue
 		}
-		out = append(out, spec.Gen{Name: name, Len: k})
+		g := spec.Gen{Name: name, Len: k}
+		if p := nodeChild(body, "前缀"); p != nil { // G5: 固定的前缀(编号的种类 P / D、凭证的版本 tk1. …)
+			g.Prefix = p.Value
+			if !GenPrefixOK(g.Prefix) {
+				d.Err("生成 %s: 前缀 写 1~%d 个英文字母、数字、. _ -(例: P、tk1.)", name, GenPrefixMax)
+				continue
+			}
+		}
+		out = append(out, g)
 	}
 	return out
 }
@@ -283,6 +307,10 @@ func parseOps(d Design, p *spec.Pattern) {
 			case "仅当":
 				op.Only = strings.TrimSpace(v.Value)
 			case "找不到时":
+				if strings.TrimSpace(v.Value) == SkipWord { // G5: 行不存在不是错误,这个操作不做
+					op.NotFoundSkip = true
+					continue
+				}
 				op.NotFound = v.Value
 			case "每项":
 				list, ok := strings.CutPrefix(strings.TrimSpace(v.Value), "输入.")
@@ -365,7 +393,7 @@ func checkComposite(s *spec.Spec) []string {
 		}
 		switch op.Kind {
 		case "insert", "insert_idempotent":
-			if len(op.Key) > 0 || op.Lock != nil || op.Cond != "" || op.NotFound != "" {
+			if len(op.Key) > 0 || op.Lock != nil || op.Cond != "" || op.NotFound != "" || op.NotFoundSkip {
 				add("%s: key / lock / cond / not_found are for update and delete", op.Name)
 			}
 			if len(op.Values) == 0 {
@@ -378,8 +406,8 @@ func checkComposite(s *spec.Spec) []string {
 			if len(op.Key) == 0 {
 				add("%s: key is required", op.Name)
 			}
-			if op.NotFound == "" {
-				add("%s: not_found is required", op.Name)
+			if (op.NotFound == "") == !op.NotFoundSkip {
+				add("%s: not_found (or not_found_skip) is required, not both", op.Name)
 			}
 			if op.Kind == "update" && len(op.Values) == 0 {
 				add("%s: values are required (what does the update change?)", op.Name)
@@ -409,6 +437,9 @@ func checkComposite(s *spec.Spec) []string {
 		if g.Len < GenMin || g.Len > GenMax {
 			add("gens %s: len %d (%d..%d)", g.Name, g.Len, GenMin, GenMax)
 		}
+		if g.Prefix != "" && !GenPrefixOK(g.Prefix) {
+			add("gens %s: prefix %q (1..%d of A-Z a-z 0-9 . _ -)", g.Name, g.Prefix, GenPrefixMax)
+		}
 		gens[g.Name] = true
 	}
 	for _, o := range c.Output {
@@ -417,6 +448,8 @@ func checkComposite(s *spec.Spec) []string {
 			add("output %s: gen %q does not exist", o.Field, o.Gen)
 		case o.Gen == "" && !names[o.Op]:
 			add("output %s: op %q does not exist", o.Field, o.Op)
+		case o.Created && o.Updated:
+			add("output %s: created and updated are exclusive", o.Field)
 		}
 	}
 	for _, cs := range s.Acceptance.Cases {

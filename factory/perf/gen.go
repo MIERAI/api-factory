@@ -44,6 +44,7 @@ type table struct {
 	serial     []string                        // identity / serial columns: the sequence continues after the data
 	primary    []string                        // the primary key
 	dirty      bool
+	nullHalf   map[string]bool // nullable column in a write's 为空 clause (G5): NULL in half of the rows
 }
 
 func newTable(name string, cols []core.NamedType) *table {
@@ -51,7 +52,7 @@ func newTable(name string, cols []core.NamedType) *table {
 		composite: map[string][2]int{}, members: map[string][]string{}, json: map[string]map[string]core.Kind{},
 		nkKeys: map[string][2]int{}, delKey: map[string]string{}, enums: map[string][]int64{}, checked: map[string]bool{},
 		literals: map[string][]string{}, pattern: map[string]string{}, bounds: map[string]*bound{}, regex: map[string]string{},
-		refs: map[string]ref{}, ymd: map[string]bool{}}
+		refs: map[string]ref{}, ymd: map[string]bool{}, nullHalf: map[string]bool{}}
 }
 
 // loadKeys: primary key / unique constraints (one column → unique, several → composite).
@@ -200,6 +201,9 @@ func fill(ctx context.Context, conn *pgx.Conn, t *table) error {
 		e, err := t.colExpr(c, "i", 0, true)
 		if err != nil {
 			return fmt.Errorf("column %s: %w", c.Name, err)
+		}
+		if t.nullHalf[c.Name] {
+			e = fmt.Sprintf("CASE WHEN (i + %d) %% 2 = 0 THEN NULL ELSE %s END", saltOf(t.name+"."+c.Name), e)
 		}
 		cols = append(cols, pgx.Identifier{c.Name}.Sanitize())
 		exprs = append(exprs, e)

@@ -771,6 +771,9 @@ func (c *ctx) compileAPI(a *API) (*spec.Spec, string, error) {
 		a.UsesActor = a.UsesActor || where.UsesActor(w)
 	}
 	a.UsesActor = a.UsesActor || a.Pattern.Command.UsesActor()
+	if a.Pattern.Command.UsesOperator() && a.Access != "operator" { // 运营者(G5)
+		e.add(1, "用到了 运营者: 访问 要写 运营")
+	}
 	if a.UsesActor {
 		if a.Access != "signed_in" {
 			e.add(1, "用到了 登录者: 访问 要写 登录者(没有登录的调用没有登录者)")

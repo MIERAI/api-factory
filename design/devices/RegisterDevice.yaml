@@ -1,0 +1,64 @@
+# ============================================================================
+# RegisterDevice: 第一次打开时建用户、发设备凭证(组合命令;编号和凭证 = 工厂生成的带前缀的随机码)
+# ============================================================================
+API: RegisterDevice
+说明: 建一个用户和一个设备凭证,返回用户编号、设备编号和凭证(原文只在这次的响应里)
+背景: 账号类写接口的样例(docs/design/g5-small-writes.md)。编号带种类的前缀(U / D),凭证带版本的前缀(tk1.);库里只存凭证的摘要
+负责人: platform-team
+风险: 中
+访问: 公开
+
+种类: 组合命令
+
+生成:
+  user:   { 随机码: 16, 前缀: U }
+  device: { 随机码: 16, 前缀: D }
+  token:  { 随机码: 52, 前缀: tk1. }
+
+输入:
+  label: { 类型: 文本, 必填: 否, 长度: 0~40, 说明: 设备的说明(不传 = 空) }
+
+操作:
+  - 用户:
+      新建: device_users
+      值: { user_id: 生成.user, created_at: 现在 }
+  - 设备:
+      新建: user_devices
+      值: { device_id: 生成.device, user_id: 生成.user, token_digest: "摘要(生成.token)", label: 输入.label, created_at: 现在 }
+
+输出:
+  user_id:   { 说明: 用户编号, 来自: 生成.user }
+  device_id: { 说明: 设备编号, 来自: 生成.device }
+  token:     { 说明: 设备凭证(原文;只在这次的响应里), 来自: 生成.token }
+
+业务规则:
+  - 情况: 第一次打开
+    结果: 新建用户(U + 16 个字符)和设备凭证(D + 16 个字符;凭证 = tk1. + 52 个字符,库里只存 SHA-256)
+  - 情况: 生成的编号撞上了已有的
+    结果: 工厂换一组码重来(最多 3 次)
+
+例子:
+  现在: "2026-12-20 10:00"
+  准备数据:
+    device_users:
+      - { user_id: U0000000000000001, created_at: "2026-12-01 09:00" }
+  用例:
+    - 说明: 建用户、发凭证 → 响应里是原文,库里是摘要(种子 1)
+      输入: { label: phone }
+      结果: { user_id: UMRJBDAN312QPMM7A, device_id: DCXTQRCKFYYAKHN75, token: tk1.891VHGM877D6AHR1EPYSQ2P47R4DBCGZNHSNF0F86PYB17M628RF }
+      之后:
+        device_users:
+          - { user_id: U0000000000000001 }
+          - { user_id: UMRJBDAN312QPMM7A, created_at: "2026-12-20 10:00" }
+        user_devices:
+          - { device_id: DCXTQRCKFYYAKHN75, user_id: UMRJBDAN312QPMM7A, token_digest: 13a50c374a706e1e498d393b4b7779d4642a42614a861ee1b70e6945cfaac2b3, label: phone, created_at: "2026-12-20 10:00", revoked_at: 不设置 }
+    - 说明: 不传说明 → 空
+      种子: 2
+      输入: {}
+      结果: { user_id: UH58TN98060VR7YPF, device_id: DAJ4MV6MRFAJEBJ2Z, token: tk1.T1DG9FTE4Q86CSD62M2WZT2EHYHC6CX1PPAKJA2X903S24CGNPTD }
+      之后:
+        device_users:
+          - { user_id: U0000000000000001 }
+          - { user_id: UH58TN98060VR7YPF, created_at: "2026-12-20 10:00" }
+        user_devices:
+          - { device_id: DAJ4MV6MRFAJEBJ2Z, user_id: UH58TN98060VR7YPF, token_digest: 763341bdaee9add98bbea28bf13761e4287e61e60c82778fa24c0588eea50bbc, label: "", created_at: "2026-12-20 10:00" }

@@ -340,3 +340,117 @@ func TestRunOnlyAndSkip(t *testing.T) {
 		t.Fatalf("limit: %+v", r)
 	}
 }
+
+// G5: 列 为空 / 不为空、操作名.已更新 / 新建、运营者。
+func TestG5Syntax(t *testing.T) {
+	sc := testScope(true)
+	sc.Actor = true
+	sc.Flag = func(op, flag string) error {
+		if op != "库存" {
+			return fmt.Errorf("no op %s", op)
+		}
+		return nil
+	}
+	conds := map[string]string{
+		"sku 为空":                     "sku 为空",
+		"available > 0 并且 price 不为空": "available > 0 并且 price 不为空",
+		"sku = 登录者 并且 ok 为空":         "sku = 登录者 并且 ok 为空",
+	}
+	for src, want := range conds {
+		x, err := ParseExpr(src, true)
+		if err == nil {
+			err = Resolve(x, sc, "", "", "")
+		}
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got := Format(x); got != want {
+			t.Errorf("%s: %q, want %q", src, got, want)
+		}
+	}
+	for src, want := range map[string]string{
+		"输入.sku 为空": "这一行的列",
+		"nope 为空":   "不是表",
+	} {
+		x, err := ParseExpr(src, true)
+		if err == nil {
+			err = Resolve(x, sc, "", "", "")
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", src, err, want)
+		}
+	}
+	vals := map[string][2]string{
+		"库存.已更新": {"库存.已更新", "bool"},
+		"库存.新建":  {"库存.新建", "bool"},
+		"运营者":    {"运营者", "text"},
+	}
+	for src, want := range vals {
+		x, err := ParseExpr(src, false)
+		if err == nil {
+			err = Resolve(x, sc, want[1], "", "")
+		}
+		if err != nil || Format(x) != want[0] {
+			t.Errorf("%s: %v %q", src, err, Format(x))
+		}
+	}
+	noFlag := testScope(false) // 消息处理 / 条件: 不能写 已更新;消息处理: 没有 运营者
+	for _, src := range []string{"库存.已更新", "运营者"} {
+		x, _ := ParseExpr(src, false)
+		if err := Resolve(x, noFlag, "text", "", ""); err == nil {
+			t.Errorf("%s: want an error", src)
+		}
+	}
+}
+
+// G5: 参考模型的 找不到时: 跳过、操作名.已更新、运营者、为空、生成 的前缀。
+func TestG5Model(t *testing.T) {
+	locks := &Table{Name: "locks", PK: []string{"u"}, Uniques: [][]string{{"u"}},
+		Cols: []Column{{Name: "u", Type: "text", NotNull: true}, {Name: "until", Type: "timestamptz"}}}
+	audit := &Table{Name: "audit", PK: []string{"u"}, Uniques: [][]string{{"u"}},
+		Cols: []Column{{Name: "u", Type: "text", NotNull: true}, {Name: "by", Type: "text", NotNull: true}, {Name: "was", Type: "bool", NotNull: true}}}
+	st := &State{Tables: map[string]*TableState{
+		"locks": {T: locks, Rows: []Row{{"u": "a", "until": "2026-11-22T00:00:00Z"}, {"u": "b", "until": nil}}},
+		"audit": {T: audit},
+	}}
+	in := &ir.CmdExpr{Op: "input", Name: "u", Type: "text"}
+	until := &ir.CmdExpr{Op: "col", Name: "until", Type: "timestamptz"}
+	ops := []ir.CommandOp{
+		{Name: "解锁", Kind: "update", Table: "locks", Key: []ir.CommandVal{{Column: "u", Type: "text", Expr: in}},
+			Values: []ir.CommandVal{{Column: "until", Type: "timestamptz", Expr: &ir.CmdExpr{Op: "null"}}},
+			Cond:   &ir.CmdExpr{Op: "notnull", Args: []*ir.CmdExpr{until}}, Unmet: "SKIP", Skip: true, NotFoundSkip: true},
+		{Name: "审计", Kind: "insert", Table: "audit", Values: []ir.CommandVal{
+			{Column: "u", Type: "text", Expr: in},
+			{Column: "by", Type: "text", Expr: &ir.CmdExpr{Op: "operator", Type: "text"}},
+			{Column: "was", Type: "bool", Expr: &ir.CmdExpr{Op: "flag", Ref: "解锁", Name: FlagUpdated, Type: "bool"}}}},
+	}
+	for _, c := range []struct {
+		u        string
+		ran, mis bool
+		was      string
+	}{{"a", true, false, "true"}, {"b", false, false, "false"}, {"z", false, true, "false"}} {
+		r := st.Run(ops, Inputs{"u": c.u}, "2026-11-22T00:00:00Z")
+		if r.Outcome != OK || r.Ops[0].Ran != c.ran || r.Ops[0].Missing != c.mis {
+			t.Fatalf("%s: %+v", c.u, r)
+		}
+		row := findTestRow(st.Tables["audit"].Rows, c.u)
+		if row == nil || row["was"] != c.was || row["by"] != TestOperator {
+			t.Fatalf("%s: audit %v", c.u, row)
+		}
+	}
+	r := (&State{Tables: map[string]*TableState{"locks": {T: locks}}}).RunGen(nil, []ir.Gen{{Name: "id", Len: 8, Prefix: "P"}}, Inputs{}, "2026-11-22T00:00:00Z",
+		func(string, int, int) any { return "ABCDEFGH" })
+	if r.Gens["id"] != "PABCDEFGH" {
+		t.Fatalf("prefix: %v", r.Gens)
+	}
+}
+
+func findTestRow(rows []Row, u string) Row {
+	for _, r := range rows {
+		if r["u"] == u {
+			return r
+		}
+	}
+	return nil
+}

@@ -370,5 +370,20 @@ run "对方: 可以加自己"                               $BA 's/txn\.And\((tx
 run "成对: 删好友只删一边"                           $BR 's/\{Name: "member_id", Value: m\.GetBuddyId\(\)\},\n(\s+)\{Name: "buddy_id", Value: me\},/{Name: "member_id", Value: me},\n$1\{Name: "buddy_id", Value: m.GetBuddyId()},/'
 run "删好友: 计数没减"                               $BR 's/Expr: txn\.Sub\(txn\.C\("n"\), txn\.V\(int32\(1\)\)\)/Expr: txn.C("n")/'
 run "跳过: 条件不成立当成错误"                       $BR 's/err != nil && txn\.ReasonOf\(err\) != txn\.Unmet \{/err != nil {/'
+# 账号类写接口的小补充(docs/design/g5-small-writes.md): 前缀 / 为空 / 找不到时: 跳过 / 已更新 / 运营者 → 差分测试要抓到
+DR=internal/handler/devices/register_device_gen.go
+DV=internal/handler/devices/revoke_device_gen.go
+DL=internal/handler/devices/reset_login_lock_gen.go
+run "前缀: 编号没有前缀"                             $DR 's/\n\s+genUser = "U" \+ genUser//'
+run "前缀: 凭证存了原文(不是摘要)"                   $DR 's/Value: secret\.Digest\(genToken\)/Value: genToken/'
+run "为空: 写成 不为空"                              $DV 's/txn\.IsNull\(txn\.C\("revoked_at"\)\)/txn.IsNotNull(txn.C("revoked_at"))/'
+run "为空: 没查已经作废"                             $DV 's/txn\.And\((txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(me\)\)), txn\.IsNull\(txn\.C\("revoked_at"\)\)\)/$1/'
+run "作废: 没查是不是自己的"                         $DV 's/txn\.And\(txn\.Cmp\("=", txn\.C\("user_id"\), txn\.V\(me\)\), (txn\.IsNull\(txn\.C\("revoked_at"\)\))\)/$1/; s/(me := actor\.From\(ctx\))/$1\n\t_ = me/'
+run "找不到时: 跳过 当成错误(作废)"                  $DV 's/ && txn\.ReasonOf\(err\) != txn\.NotFound \{/ {/'
+run "已更新: 输出反了"                               $DV 's/Revoked:(\s+)updated1,/Revoked:${1}!updated1,/'
+run "不为空: 写成 为空"                              $DL 's/txn\.IsNotNull\(txn\.C\("locked_until"\)\)/txn.IsNull(txn.C("locked_until"))/'
+run "找不到时: 跳过 当成错误(解锁)"                  $DL 's/ && txn\.ReasonOf\(err\) != txn\.NotFound \{/ {/'
+run "值里的 已更新: 一律写 是"                       $DL 's/return updated1 \}\)/return true })/'
+run "运营者: 写成固定的值"                           $DL 's/\{Name: "operator_id", Value: opr\}/{Name: "operator_id", Value: "ops"}/; s/(opr := p\.ID)/$1\n\t_ = opr/'
 [[ -n ${PLAN:-} ]] && exit 0
 go build -o bin/server ./cmd/server; git status --short

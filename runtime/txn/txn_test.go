@@ -329,6 +329,12 @@ func TestBuildR32(t *testing.T) {
 			Key:    []Col{{Name: "id", Value: int64(1)}}},
 			`UPDATE "orders" SET "total" = ("total" + (($1)::int4 * ($2)::numeric)) WHERE "id" = $3 RETURNING 1`,
 			[]any{int32(2), "1000.50", int64(1)}},
+		{"null checks (G5)", Op{Kind: Update, Table: "creds",
+			Values: []Col{{Name: "revoked_at", Value: "t"}},
+			Key:    []Col{{Name: "id", Value: "D1"}},
+			Cond:   And(Cmp("=", C("owner"), V("P1")), IsNull(C("revoked_at")), IsNotNull(C("label"))), Unmet: "SKIP"},
+			`UPDATE "creds" SET "revoked_at" = $1 WHERE "id" = $2 AND (("owner" = $3) AND ("revoked_at" IS NULL) AND ("label" IS NOT NULL)) RETURNING 1`,
+			[]any{"t", "D1", "P1"}},
 	}
 	for _, c := range cases {
 		sql, args, err := Build(c.op)
