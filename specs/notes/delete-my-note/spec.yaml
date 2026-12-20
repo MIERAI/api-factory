@@ -40,6 +40,8 @@ behavior:
       then: 删除
     - when: 别人的便签,或者不存在
       then: 找不到(NOT_FOUND),什么都不删
+    - when: 删除已经删掉的自己的便签(包括重发同一个删除请求)
+      then: 和不存在一样,返回找不到(NOT_FOUND),什么都不删;调用方收到找不到时可以当作已经删掉
 acceptance:
     fixtures:
         notes:
@@ -77,4 +79,6 @@ acceptance:
           after:
             unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: user-1 删除便签 1 成功了,但网络断了没收到回复,于是重新发了一次「删除便签 1」。第二次现在会得到「找不到」。这样可以吗?
+      decision: 保持现在的行为(推荐)

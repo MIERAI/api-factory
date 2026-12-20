@@ -56,7 +56,7 @@ type NoteServiceClient interface {
 	DeleteMyNote(context.Context, *connect.Request[v1.DeleteMyNoteRequest]) (*connect.Response[v1.DeleteMyNoteResponse], error)
 	// 列出自己的便签,新的在前,分页
 	ListMyNotes(context.Context, *connect.Request[v1.ListMyNotesRequest]) (*connect.Response[v1.ListMyNotesResponse], error)
-	// 运营按人查看便签(新的在前,最多 100 条)
+	// 运营按人查看便签(新的在前,分页)
 	ListOwnerNotes(context.Context, *connect.Request[v1.ListOwnerNotesRequest]) (*connect.Response[v1.ListOwnerNotesResponse], error)
 }
 
@@ -134,7 +134,7 @@ type NoteServiceHandler interface {
 	DeleteMyNote(context.Context, *connect.Request[v1.DeleteMyNoteRequest]) (*connect.Response[v1.DeleteMyNoteResponse], error)
 	// 列出自己的便签,新的在前,分页
 	ListMyNotes(context.Context, *connect.Request[v1.ListMyNotesRequest]) (*connect.Response[v1.ListMyNotesResponse], error)
-	// 运营按人查看便签(新的在前,最多 100 条)
+	// 运营按人查看便签(新的在前,分页)
 	ListOwnerNotes(context.Context, *connect.Request[v1.ListOwnerNotesRequest]) (*connect.Response[v1.ListOwnerNotesResponse], error)
 }
 

@@ -6,7 +6,7 @@ API: UpdateCartPrice
 背景: 运营改价格 / 下架。已经在购物车里的行不变(下次加同一个 SKU 时换成新的价格)
 负责人: storefront
 风险: 中
-访问: 公开
+访问: 运营
 
 种类: 按键更新
 数据来源: cart_prices

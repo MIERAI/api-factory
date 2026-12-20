@@ -21,7 +21,7 @@ service NoteService {
   // 列出自己的便签,新的在前,分页
   rpc ListMyNotes(ListMyNotesRequest) returns (ListMyNotesResponse);
 
-  // 运营按人查看便签(新的在前,最多 100 条)
+  // 运营按人查看便签(新的在前,分页)
   rpc ListOwnerNotes(ListOwnerNotesRequest) returns (ListOwnerNotesResponse);
 }
 
@@ -78,14 +78,19 @@ message ListMyNotesResponse {
   string next_page_token = 2;
 }
 
-// 运营按人查看便签(新的在前,最多 100 条)
+// 运营按人查看便签(新的在前,分页)
 message ListOwnerNotesRequest {
+  // 每页件数。0 = 默认 20,最多 100
+  int32 page_size = 2 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+  // 上一页返回的 next_page_token(不透明的字符串)
+  string page_token = 3;
   // 写的人
   string owner_id = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 256];
 }
 
-// 运营按人查看便签(新的在前,最多 100 条)
+// 运营按人查看便签(新的在前,分页)
 message ListOwnerNotesResponse {
-  // 最多 100 件;超过时返回错误(不会截断)
   repeated Note notes = 1;
+  // 还有下一页时不为空
+  string next_page_token = 2;
 }

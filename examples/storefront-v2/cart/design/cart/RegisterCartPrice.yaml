@@ -6,7 +6,7 @@ API: RegisterCartPrice
 背景: 运营把新商品的价格同步到购物车的价目表(购物车加商品时按这里的价格)。重复登记要报错,不能覆盖(改价用 UpdateCartPrice)
 负责人: storefront
 风险: 低
-访问: 公开
+访问: 运营
 
 种类: 组合命令
 

@@ -33,15 +33,15 @@ API: ListMyNotes
   用例:
     - 说明: 只有自己的,新的在前
       输入: {}
-      结果: [ { note_id: 3, body: 买面包 }, { note_id: 1, body: 买牛奶 } ]
+      结果: { notes: [ { note_id: 3, body: 买面包 }, { note_id: 1, body: 买牛奶 } ] }
     - 说明: 别人看到的是别人自己的
       登录者: user-2
       输入: {}
-      结果: [ { note_id: 2, body: 交报告 } ]
+      结果: { notes: [ { note_id: 2, body: 交报告 } ] }
     - 说明: 没有写过的人 → 空
       登录者: user-9
       输入: {}
-      结果: []
+      结果: { notes: [] }
     - 说明: 前缀
       输入: { body_prefix: 买面 }
-      结果: [ { note_id: 3, body: 买面包 } ]
+      结果: { notes: [ { note_id: 3, body: 买面包 } ] }

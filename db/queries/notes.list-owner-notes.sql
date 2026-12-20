@@ -7,5 +7,6 @@ FROM (
     FROM notes AS t1
     WHERE (t1.owner_id = sqlc.arg(owner_id)::text)
 ) AS t2
+WHERE (sqlc.narg(cursor_note_id)::int8 IS NULL OR (t2.note_id) < (sqlc.narg(cursor_note_id)::int8))
 ORDER BY t2.note_id DESC
-LIMIT 101;
+LIMIT sqlc.arg(row_limit)::int4;

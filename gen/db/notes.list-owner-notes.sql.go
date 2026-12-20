@@ -14,12 +14,15 @@ FROM (
     FROM notes AS t1
     WHERE (t1.owner_id = $1::text)
 ) AS t2
+WHERE ($2::int8 IS NULL OR (t2.note_id) < ($2::int8))
 ORDER BY t2.note_id DESC
-LIMIT 101
+LIMIT $3::int4
 `
 
 type ListOwnerNotesParams struct {
-	OwnerID string
+	OwnerID      string
+	CursorNoteID *int64
+	RowLimit     int32
 }
 
 type ListOwnerNotesRow struct {
@@ -29,7 +32,7 @@ type ListOwnerNotesRow struct {
 }
 
 func (q *Queries) ListOwnerNotes(ctx context.Context, arg ListOwnerNotesParams) ([]ListOwnerNotesRow, error) {
-	rows, err := q.db.Query(ctx, listOwnerNotes, arg.OwnerID)
+	rows, err := q.db.Query(ctx, listOwnerNotes, arg.OwnerID, arg.CursorNoteID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

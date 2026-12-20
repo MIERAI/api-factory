@@ -1947,33 +1947,60 @@
       {
         "name": "只有自己的,新的在前",
         "request": {},
-        "response": {}
+        "response": {
+          "notes": [
+            {
+              "body": "买面包",
+              "note_id": 3
+            },
+            {
+              "body": "买牛奶",
+              "note_id": 1
+            }
+          ]
+        }
       },
       {
         "name": "别人看到的是别人自己的",
         "request": {},
-        "response": {}
+        "response": {
+          "notes": [
+            {
+              "body": "交报告",
+              "note_id": 2
+            }
+          ]
+        }
       },
       {
         "name": "没有写过的人 → 空",
         "request": {},
-        "response": {}
+        "response": {
+          "notes": []
+        }
       }
     ]
   },
   {
     "id": "notes.list-owner-notes",
     "method": "ListOwnerNotes",
-    "summary": "运营按人查看便签(新的在前,最多 100 条)",
+    "summary": "运营按人查看便签(新的在前,分页)",
     "path": "/factory.notes.v1.NoteService/ListOwnerNotes",
-    "pattern": "list_all",
+    "pattern": "list_keyset",
     "cases": [
       {
         "name": "指定的人的",
         "request": {
           "owner_id": "user-1"
         },
-        "response": {}
+        "response": {
+          "notes": [
+            {
+              "body": "买牛奶",
+              "note_id": 1
+            }
+          ]
+        }
       }
     ]
   },

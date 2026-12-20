@@ -240,6 +240,9 @@ func (c *ctx) expect(resp *message, itemKey string, n *yaml.Node) (spec.Expect, 
 		}
 		return spec.Expect{Code: code}, nil
 	}
+	if n.Kind != yaml.MappingNode { // 列表(一览 / 多条)要写在输出的字段下面;以前写成列表 = 什么都不检查
+		return spec.Expect{}, fmt.Errorf("第 %d 行: 结果 要写成 { 输出的字段: 值 }(一览 / 多条: { 列表的字段: [ … ] })", n.Line)
+	}
 	resp2 := map[string]any{}
 	for _, p := range pairs(n) {
 		f := fieldOf(resp, p.Key)

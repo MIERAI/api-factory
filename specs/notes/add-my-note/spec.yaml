@@ -42,6 +42,8 @@ datasource:
 behavior:
     - when: 写一条
       then: owner_id = 登录者(请求里没有 owner_id);便签 id 由数据库生成
+    - when: 同一个人提交了内容相同的便签多次
+      then: 每次都新建一条(各有自己的便签 id),不当作重复
 acceptance:
     fixtures:
         notes:
@@ -72,4 +74,6 @@ acceptance:
                       note_id: 2
                       owner_id: user-2
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: 同一个人因为网络重试把「交报告」连续提交了两次,应该变成两条便签吗?
+      decision: 保持现在的行为(推荐)

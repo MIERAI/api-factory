@@ -401,9 +401,13 @@ func (x *ListMyNotesResponse) GetNextPageToken() string {
 	return ""
 }
 
-// 运营按人查看便签(新的在前,最多 100 条)
+// 运营按人查看便签(新的在前,分页)
 type ListOwnerNotesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// 每页件数。0 = 默认 20,最多 100
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// 上一页返回的 next_page_token(不透明的字符串)
+	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// 写的人
 	OwnerId       string `protobuf:"bytes,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -440,6 +444,20 @@ func (*ListOwnerNotesRequest) Descriptor() ([]byte, []int) {
 	return file_factory_notes_v1_notes_proto_rawDescGZIP(), []int{7}
 }
 
+func (x *ListOwnerNotesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListOwnerNotesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
 func (x *ListOwnerNotesRequest) GetOwnerId() string {
 	if x != nil {
 		return x.OwnerId
@@ -447,11 +465,12 @@ func (x *ListOwnerNotesRequest) GetOwnerId() string {
 	return ""
 }
 
-// 运营按人查看便签(新的在前,最多 100 条)
+// 运营按人查看便签(新的在前,分页)
 type ListOwnerNotesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 最多 100 件;超过时返回错误(不会截断)
-	Notes         []*Note `protobuf:"bytes,1,rep,name=notes,proto3" json:"notes,omitempty"`
+	Notes []*Note                `protobuf:"bytes,1,rep,name=notes,proto3" json:"notes,omitempty"`
+	// 还有下一页时不为空
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -493,6 +512,13 @@ func (x *ListOwnerNotesResponse) GetNotes() []*Note {
 	return nil
 }
 
+func (x *ListOwnerNotesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_factory_notes_v1_notes_proto protoreflect.FileDescriptor
 
 const file_factory_notes_v1_notes_proto_rawDesc = "" +
@@ -523,12 +549,16 @@ const file_factory_notes_v1_notes_proto_rawDesc = "" +
 	"\f_body_prefix\"k\n" +
 	"\x13ListMyNotesResponse\x12,\n" +
 	"\x05notes\x18\x01 \x03(\v2\x16.factory.notes.v1.NoteR\x05notes\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\">\n" +
-	"\x15ListOwnerNotesRequest\x12%\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x85\x01\n" +
+	"\x15ListOwnerNotesRequest\x12&\n" +
+	"\tpage_size\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18d(\x00R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12%\n" +
 	"\bowner_id\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x02R\aownerId\"F\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x02R\aownerId\"n\n" +
 	"\x16ListOwnerNotesResponse\x12,\n" +
-	"\x05notes\x18\x01 \x03(\v2\x16.factory.notes.v1.NoteR\x05notes2\x83\x03\n" +
+	"\x05notes\x18\x01 \x03(\v2\x16.factory.notes.v1.NoteR\x05notes\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\x83\x03\n" +
 	"\vNoteService\x12T\n" +
 	"\tAddMyNote\x12\".factory.notes.v1.AddMyNoteRequest\x1a#.factory.notes.v1.AddMyNoteResponse\x12]\n" +
 	"\fDeleteMyNote\x12%.factory.notes.v1.DeleteMyNoteRequest\x1a&.factory.notes.v1.DeleteMyNoteResponse\x12Z\n" +

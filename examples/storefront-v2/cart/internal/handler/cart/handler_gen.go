@@ -31,9 +31,9 @@ var Access = map[string]actor.Level{
 	cartv1connect.CartServiceChangeCartQtyProcedure:     actor.SignedIn,
 	cartv1connect.CartServiceCheckoutCartProcedure:      actor.SignedIn,
 	cartv1connect.CartServiceGetCartProcedure:           actor.SignedIn,
-	cartv1connect.CartServiceRegisterCartPriceProcedure: actor.Public,
+	cartv1connect.CartServiceRegisterCartPriceProcedure: actor.Operator,
 	cartv1connect.CartServiceRemoveCartItemProcedure:    actor.SignedIn,
-	cartv1connect.CartServiceUpdateCartPriceProcedure:   actor.Public,
+	cartv1connect.CartServiceUpdateCartPriceProcedure:   actor.Operator,
 }
 
 func New(q *db.Queries, pager *paging.Pager, shards *shard.Router, tx *txn.Executor, out *outbox.Writer) *Handler {
