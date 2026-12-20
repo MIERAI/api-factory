@@ -55,6 +55,6 @@ var Env = []EnvVar{
 	{clock.TestClockEnv, "", EnvTest, "`1`: the request header X-Factory-Now sets now(); state machine timeouts are driven by the test entry"},
 	{txn.TestFaultsEnv, "", EnvTest, "`1`: fault injection headers and the in-process message test entry are honoured"},
 	{actor.TestEnv, "", EnvTest, "`1`: the request headers X-Factory-Actor (a signed-in user) / X-Factory-Operator (an operator) choose the caller; the authenticator is not called for such requests"},
-	{aggexec.TestSeedEnv, "", EnvTest, "`1`: the request header X-Factory-Seed sets the random seed of aggregate commands and of generated codes (生成); 签名摘要 keys are test keys derived from their names"},
+	{aggexec.TestSeedEnv, "", EnvTest, "`1`: the request header X-Factory-Seed sets the random seed of aggregate commands and of generated codes; the keys of signed digests are test keys derived from their names"},
 	{outbox.RelayCrashEnv, "", EnvTest, "with FACTORY_TEST_FAULTS=1: the relay exits at a crash point (crash tests)"},
 }

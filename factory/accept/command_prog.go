@@ -23,6 +23,7 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -265,12 +266,19 @@ func (e *progEnv) load() error {
 					h.pools[x.Name] = append(h.pools[x.Name], int64(0), int64(0))
 				}
 				// 时间列和 现在(± 时长)比较(G2: 期限): 值域加上请求时刻的前后(过期 / 没过期都要出现;
-				// 没过期的多放几份: 一般的时间值域多在请求时刻之前,成功的请求要够并发的场景用)
+				// 过期的、没过期的各几份: 用码成功的请求要够并发的场景用,过期的要够抓「没校验过期」)
 				if cmpWordsSet[x.Op] && len(x.Args) == 2 {
 					for i, a := range x.Args {
 						b := x.Args[1-i]
+						// 整数列 = 常数(例: uses = 0、status = 1): 值域里多放几份这个常数(满足条件的行够条件更新的并发场景用)
+						if x.Op == "=" && a.Op == "col" && isIntSQL(a.Type) && b.Op == "const" && byCol[t][a.Name] == nil {
+							if v, err := strconv.ParseInt(b.Value, 10, 64); err == nil {
+								h.pools[a.Name] = append(h.pools[a.Name], v, v)
+							}
+						}
 						if a.Op == "col" && strings.HasPrefix(a.Type, "timestamp") && (b.Op == "now" || b.Op == "now_add") {
-							for _, d := range []time.Duration{-48 * time.Hour, -time.Minute, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour} {
+							for _, d := range []time.Duration{-365 * 24 * time.Hour, -30 * 24 * time.Hour, -48 * time.Hour, -time.Minute,
+								time.Minute, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour, 72 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour} {
 								h.pools[a.Name] = append(h.pools[a.Name], e.t0.Add(d))
 							}
 						}
@@ -814,12 +822,54 @@ func (e *progEnv) jsonOf(f *ir.Field, v any) any {
 
 // run: 请求在模型上执行(生成 的码: 请求带种子 = 确定的码,没有 = 不知道的码 Gen;G2)。
 func (e *progEnv) run(m *command.State, req map[string]any) command.ProgResult {
+	return e.runOps(m, e.ops, req)
+}
+
+// runOps: run,操作换成 ops(子句的目标用: 条件换成一部分子句)。
+func (e *progEnv) runOps(m *command.State, ops []ir.CommandOp, req map[string]any) command.ProgResult {
 	code := func(string, int, int) any { return command.NewGen() }
 	if s, ok := req[SeedKey]; ok {
 		seed, _ := strconv.ParseUint(fmt.Sprint(s), 10, 64)
 		code = func(name string, n, attempt int) any { return secret.CodeFromSeed(seed, name, n, attempt) }
 	}
-	return m.RunGen(e.ops, e.api.Command.Gens, e.inputs(req), e.now(), code)
+	return m.RunGen(ops, e.api.Command.Gens, e.inputs(req), e.now(), code)
+}
+
+// clauseHit: 操作 a.op 的条件里只有第 a.clause 个子句不满足(只留这个子句 → 不满足;去掉这个子句 → 这个操作执行成功)。
+// 「没校验某一项」(例: 没校验过期)的错误只在这种请求上和正确的实现不同。
+func (e *progEnv) clauseHit(req map[string]any, a progAim) bool {
+	cond := e.ops[a.op].Cond
+	j := a.clause - 1
+	only := slices.Clone(e.ops)
+	only[a.op].Cond = cond.Args[j]
+	if r := e.runOps(e.state.Clone(), only, req); !(r.Failed == a.op && r.Outcome == command.Unmet) {
+		return false
+	}
+	rest := slices.Clone(e.ops)
+	others := slices.Delete(slices.Clone(cond.Args), j, j+1)
+	switch len(others) {
+	case 0:
+		rest[a.op].Cond = nil
+	case 1:
+		rest[a.op].Cond = others[0]
+	default:
+		rest[a.op].Cond = &ir.CmdExpr{Op: "and", Args: others}
+	}
+	r := e.runOps(e.state.Clone(), rest, req)
+	return len(r.Ops) > a.op && r.Ops[a.op].Ran
+}
+
+// clauseAims: 「并且」的条件的每个子句各一个目标(不算进覆盖条件: 造不出时跳过)。
+func (e *progEnv) clauseAims() []progAim {
+	var out []progAim
+	for i, op := range e.ops {
+		if op.Cond != nil && op.Cond.Op == "and" && len(op.Cond.Args) > 1 {
+			for j := range op.Cond.Args {
+				out = append(out, progAim{i, command.Unmet, j + 1})
+			}
+		}
+	}
+	return out
 }
 
 // inputs: 请求 → 模型的输入(枚举的名字 → 数据库值)。
@@ -851,13 +901,17 @@ func (e *progEnv) inputs(req map[string]any) command.Inputs {
 // ---------------------------------------------------------------------------
 
 type progAim struct {
-	op  int
-	out command.Outcome
+	op     int
+	out    command.Outcome
+	clause int // 条件不满足的目标: 0 = 整个条件; j+1 = 只有第 j 个子句(「并且」的一项)不满足,其余满足
 }
 
 func (a progAim) String() string {
 	if a.op < 0 {
 		return string(a.out)
+	}
+	if a.clause > 0 {
+		return fmt.Sprintf("%d:%s(子句 %d)", a.op+1, a.out, a.clause)
 	}
 	return fmt.Sprintf("%d:%s", a.op+1, a.out)
 }
@@ -889,6 +943,12 @@ func (e *progEnv) find(a progAim) map[string]any {
 			return req
 		}
 		if bad, err := e.val.invalid(req); err != nil || bad {
+			continue
+		}
+		if a.clause > 0 {
+			if e.clauseHit(req, a) {
+				return req
+			}
 			continue
 		}
 		if hits(e.run(e.state.Clone(), req), a) {
@@ -1208,26 +1268,26 @@ func describeReq(req map[string]any) string {
 func (e *progEnv) needs() []progAim {
 	var out []progAim
 	for i, op := range e.ops {
-		out = append(out, progAim{i, command.OK})
+		out = append(out, progAim{i, command.OK, 0})
 		switch op.Kind {
 		case "update", "delete":
 			for _, k := range op.Key {
 				if _, dig := command.DigestInput(k.Expr); k.Expr.Op == "input" || dig {
-					out = append(out, progAim{i, command.NotFound})
+					out = append(out, progAim{i, command.NotFound, 0})
 					break
 				}
 			}
 			if op.Lock != nil {
-				out = append(out, progAim{i, command.Conflict})
+				out = append(out, progAim{i, command.Conflict, 0})
 			}
 			if op.Cond != nil {
-				out = append(out, progAim{i, command.Unmet})
+				out = append(out, progAim{i, command.Unmet, 0})
 			}
 		case "insert_idempotent":
-			out = append(out, progAim{i, command.Created}, progAim{i, command.Hit})
+			out = append(out, progAim{i, command.Created, 0}, progAim{i, command.Hit, 0})
 		case "insert":
 			if e.inputUnique(op) {
-				out = append(out, progAim{i, command.Unique})
+				out = append(out, progAim{i, command.Unique, 0})
 			}
 		}
 	}
@@ -1262,7 +1322,10 @@ func (e *progEnv) diff() []Result {
 			aims = append(aims, a)
 		}
 	}
-	aims = append(aims, progAim{-1, command.Invalid}, progAim{-1, command.Invalid})
+	aims = append(aims, progAim{-1, command.Invalid, 0}, progAim{-1, command.Invalid, 0})
+	for _, a := range e.clauseAims() {
+		aims = append(aims, a, a)
+	}
 	total := max(cmdRequests, len(aims)+8)
 	for len(aims) < total {
 		aims = append(aims, needs[e.rnd.Intn(len(needs))])
@@ -1287,23 +1350,23 @@ func (e *progEnv) diff() []Result {
 		res, want, _ := e.step(name, req)
 		results = append(results, res)
 		if want.Outcome == command.Invalid {
-			counts[progAim{-1, command.Invalid}]++
+			counts[progAim{-1, command.Invalid, 0}]++
 			continue
 		}
 		for k, o := range want.Ops {
 			if o.Ran {
-				counts[progAim{k, command.OK}]++
+				counts[progAim{k, command.OK, 0}]++
 			}
 			if e.ops[k].Kind == "insert_idempotent" {
 				if o.Created {
-					counts[progAim{k, command.Created}]++
+					counts[progAim{k, command.Created, 0}]++
 				} else {
-					counts[progAim{k, command.Hit}]++
+					counts[progAim{k, command.Hit, 0}]++
 				}
 			}
 		}
 		if want.Failed >= 0 {
-			counts[progAim{want.Failed, want.Outcome}]++
+			counts[progAim{want.Failed, want.Outcome, 0}]++
 		}
 	}
 	var parts, weak []string
@@ -1333,12 +1396,12 @@ func (e *progEnv) faults() []Result {
 	for k := 1; k <= len(e.ops)+len(e.api.Command.Emits); k++ { // 发出: outbox 的每一行也是一个写操作
 		for rep := 1; rep <= reps; rep++ {
 			name := fmt.Sprintf("故障注入: 第 %d 个写操作之后失败 #%d", k, rep)
-			req := e.find(progAim{-1, command.OK})
+			req := e.find(progAim{-1, command.OK, 0})
 			for try := 0; req == nil && try < 3; try++ { // 这份随机初始状态里造不出来(例: 没有已下架的商品可以重新上架)→ 换一份
 				if err := e.load(); err != nil {
 					break
 				}
-				req = e.find(progAim{-1, command.OK})
+				req = e.find(progAim{-1, command.OK, 0})
 			}
 			if req == nil {
 				results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: false, Detail: "造不出全部成功的请求"}))
@@ -1399,25 +1462,25 @@ func (e *progEnv) concurrency() []Result {
 	scenarios := 0
 	if hasCond >= 0 {
 		for rep := 1; rep <= 2; rep++ {
-			results = append(results, e.burst(fmt.Sprintf("并发: 条件更新(%s)#%d", e.ops[hasCond].Name, rep), progAim{-1, command.OK}, true))
+			results = append(results, e.burst(fmt.Sprintf("并发: 条件更新(%s)#%d", e.ops[hasCond].Name, rep), progAim{-1, command.OK, 0}, true))
 		}
 		scenarios++
 	}
 	if hasLock >= 0 {
 		for rep := 1; rep <= 2; rep++ {
-			results = append(results, e.burst(fmt.Sprintf("并发: 同一个版本号(%s)#%d", e.ops[hasLock].Name, rep), progAim{-1, command.OK}, false))
+			results = append(results, e.burst(fmt.Sprintf("并发: 同一个版本号(%s)#%d", e.ops[hasLock].Name, rep), progAim{-1, command.OK, 0}, false))
 		}
 		results = append(results, e.lockLoop(hasLock))
 		scenarios++
 	}
 	if hasIdem >= 0 {
 		for rep := 1; rep <= 2; rep++ {
-			results = append(results, e.burst(fmt.Sprintf("并发: 幂等新建(%s)#%d", e.ops[hasIdem].Name, rep), progAim{hasIdem, command.Created}, false))
+			results = append(results, e.burst(fmt.Sprintf("并发: 幂等新建(%s)#%d", e.ops[hasIdem].Name, rep), progAim{hasIdem, command.Created, 0}, false))
 		}
 		scenarios++
 	}
 	if scenarios == 0 {
-		results = append(results, e.burst("并发: 同一个请求", progAim{-1, command.OK}, false))
+		results = append(results, e.burst("并发: 同一个请求", progAim{-1, command.OK, 0}, false))
 	}
 	// 同时抢: 是(分桶的生产线): 同一个键 32 个请求同时取,一部分成功、一部分不够: 不超卖(成功 ≤ 串行的上限、之后的数量 =
 	// 串行执行成功次数之后的)、不"假的不够"(没有冲突错误时成功 = 串行的上限: 桶不够时回退到合计)
@@ -1435,7 +1498,7 @@ func (e *progEnv) concurrency() []Result {
 			e.syncState(db)
 		}
 		for rep := 1; rep <= 3; rep++ {
-			results = append(results, e.burstN(fmt.Sprintf("并发: 同时抢(分桶,%s)#%d", e.ops[hasCond].Name, rep), progAim{-1, command.OK}, true, hotN))
+			results = append(results, e.burstN(fmt.Sprintf("并发: 同时抢(分桶,%s)#%d", e.ops[hasCond].Name, rep), progAim{-1, command.OK, 0}, true, hotN))
 		}
 	}
 	return results
@@ -1473,7 +1536,7 @@ func (e *progEnv) burstN(name string, aim progAim, spread bool, concurrentN int)
 	best := -1
 	for i := 0; i < 20; i++ {
 		cand := e.find(aim)
-		if cand == nil && req == nil && i == 10 { // 状态里没有合适的行了(前面的场景用完了): 新的随机初始状态
+		if cand == nil && req == nil && i >= 10 && i%3 == 1 { // 状态里没有合适的行了(前面的场景用完了): 新的随机初始状态(最多 4 次)
 			if err := e.load(); err != nil {
 				return fail("初始状态: %v", err)
 			}
@@ -1636,7 +1699,7 @@ func (e *progEnv) lockLoop(k int) Result {
 	var req map[string]any
 	var keyRow command.Row
 	for i := 0; i < 20 && req == nil; i++ {
-		cand := e.find(progAim{-1, command.OK})
+		cand := e.find(progAim{-1, command.OK, 0})
 		if cand == nil {
 			continue
 		}
@@ -1782,7 +1845,7 @@ func (e *progEnv) replay() []Result {
 		return nil
 	}
 	var results []Result
-	for _, aim := range []progAim{{idem, command.Created}, {idem, command.Hit}} {
+	for _, aim := range []progAim{{idem, command.Created, 0}, {idem, command.Hit, 0}} {
 		req := e.find(aim)
 		if req == nil {
 			results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: "重放 " + aim.String(), Passed: false, Detail: "造不出这种请求"}))
