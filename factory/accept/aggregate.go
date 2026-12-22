@@ -847,6 +847,25 @@ func (e *aggEnv) initial() ([]string, error) {
 	return keys, nil
 }
 
+// diffActors: 键不是登录者的 登录者 API 的差分用的登录者: 例子里的登录者 + 默认的测试用户(排好序、不重复)。
+// 不设 = 服务器按 DefaultActor、参考模型拿到空的登录者,用到 Env.Actor 的规则对不上;
+// 只有一个人 = 「几个人轮流改同一份聚合」(加入、轮到谁)的状态造不出来。
+func (e *aggEnv) diffActors() []string {
+	if e.x.Key == "$actor" || e.api.Access != "signed_in" {
+		return nil
+	}
+	seen := map[string]bool{DefaultActor: true}
+	out := []string{DefaultActor}
+	for _, ex := range e.x.Examples {
+		if ex.Actor != "" && !seen[ex.Actor] {
+			seen[ex.Actor] = true
+			out = append(out, ex.Actor)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (e *aggEnv) diff() []string {
 	keys, err := e.initial()
 	if err != nil {
@@ -862,6 +881,7 @@ func (e *aggEnv) diff() []string {
 			withBefore = append(withBefore, ex)
 		}
 	}
+	actors := e.diffActors()
 	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	counts := map[string]int{}
 	var sentList []aggReq
@@ -879,6 +899,7 @@ func (e *aggEnv) diff() []string {
 				return []string{err.Error()}
 			}
 			r.req = ex.Request
+			r.actor = ex.Actor
 		case pick < 60 && len(existing) > 0: // 已有的键
 			r.key = existing[e.rnd.Intn(len(existing))]
 		case pick < 80 || len(keys) == 0: // 新的键(不存在时: 新建 / 找不到)
@@ -914,6 +935,8 @@ func (e *aggEnv) diff() []string {
 		}
 		if e.x.Key == "$actor" {
 			r.actor = r.key
+		} else if r.actor == "" && len(actors) > 0 { // 键不是登录者: 登录者从例子的登录者里挑(几个人改同一份聚合;模型和服务器拿到同一个)
+			r.actor = actors[e.rnd.Intn(len(actors))]
 		}
 		if corrupt != "" {
 			p = append(p, e.corruptStep(i, r, corrupt, counts)...)
