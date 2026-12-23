@@ -3,6 +3,11 @@ description: 工厂的工具链(go / buf / sqlc)+ 本地的 Postgres(ICU 排序�
 runs:
   using: composite
   steps:
+    # make db-up / mq-up 用固定端口 55432 / 55672,在 Linux 的临时端口范围里: 之前的出站连接可能正占着
+    # (bind: address already in use)。最先保留下来,系统就不再分给出站连接
+    - shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then sudo sysctl -qw net.ipv4.ip_local_reserved_ports=55432,55672; fi
     - uses: actions/setup-go@v5
       with:
         go-version-file: go.mod
