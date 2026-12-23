@@ -47,6 +47,35 @@ License: Apache-2.0 (`LICENSE` in this directory; the rest of the repository is 
 | `tracing` | Distributed tracing (OpenTelemetry, OTLP/HTTP), configured by the standard `OTEL_*` variables and **off unless an endpoint is set**: Connect server spans, write transactions and their SQL, outbox write → relay publish → consume across RabbitMQ (one order = one trace), state-machine transitions, leader election events |
 | `cmd/factory-runtime` | Operations CLI: `factory-runtime dlq {list\|requeue\|drop} --queue <queue>`; `factory-runtime topology apply --file topology.json` |
 
+## The entry: reason codes, body limits, metrics exposure, rejected requests
+
+What a request passes before it reaches a handler (`server/entry.go`): body limit → `AUTH_MODE` → authenticator and
+access level → routing. Upgrade notes with examples: `docs/upgrade/runtime-entry.md`; changes per release: `CHANGELOG.md`.
+
+- **Reason codes on 401.** An authenticator returns `actor.Reject(reason)` instead of `actor.ErrUnauthenticated`; the
+  client gets `unauthenticated` with the message `<REASON>: missing or invalid credentials` and a `google.rpc.ErrorInfo`
+  (`reason`, domain `factory.runtime`) — the same shape as business rejections, on Connect, gRPC and gRPC-Web. Built-in
+  codes: `actor.ReasonCredentialsMissing / Malformed / Invalid / Revoked / Expired`, `actor.ReasonAccountDeleted`; any
+  `UPPER_SNAKE` code of up to 63 characters works. Without a reason the answer is byte-for-byte what it was.
+  **Do not turn reasons into an oracle**: tell revoked / expired / account-deleted apart only for callers who presented
+  a complete credential that verified (found by the digest of the whole secret, or a valid signature); a credential that
+  does not exist, a bad signature, or a record found by an identifier alone must all answer `CREDENTIALS_INVALID`.
+- **Request body limit.** Every entry (generated APIs, hand-written services, test entries) has a limit, 1 MiB by
+  default (`MAX_REQUEST_BYTES`; 0 = none). It is enforced on the wire before authentication (`Content-Length` over the
+  limit is rejected unread; chunked bodies are read up to the limit) and per message in the Connect handlers, where the
+  **decompressed** size counts too. Over the limit: `resource_exhausted` (HTTP 429), reason `REQUEST_TOO_LARGE`. Widen
+  it per API or per service with `MAX_REQUEST_BYTES_BY_PATH` (`/pkg.v1.Service/Upload=8388608,/hand.v1.Stream/=0`) or
+  `server.WithMaxRequestBytes(path, n)`. Idle keep-alive connections are closed after 120s.
+- **`/metrics` on the API port** (`METRICS_ON_API_PORT`): `off` (404) when `METRICS_PORT` is set — Prometheus scrapes
+  the internal port; otherwise `auth` — the service token with `AUTH_MODE=token`, an operator with `AUTH_MODE=none`;
+  `open` keeps the old unauthenticated behaviour. A start-up log line says which one applies.
+- **Rejected requests are visible.** Requests rejected before a handler never reach the Connect interceptors, so the
+  entry counts and logs them itself: `rpc_rejected_total{procedure,code,reason}` (reasons: the authenticator's codes,
+  `CREDENTIALS_MISSING`, `CREDENTIALS_INVALID`, `LEVEL_NOT_ALLOWED`, `AUTH_UNAVAILABLE`, `REQUEST_TOO_LARGE`) and the log
+  line `request rejected` (procedure, path, code, reason — never headers or credentials; at most 20 lines a second, the
+  metric is not sampled). Unregistered paths share one `procedure` label. A hand-written service that rejects requests
+  itself (its own rate limit) reports them with `metrics.Rejected(procedure, code, server.ReasonRateLimited)`.
+
 ## Tracing (v0.6.1)
 
 `server.Run` sets it up from the environment (`tracing.Setup`); generated services need no code. Off by default:

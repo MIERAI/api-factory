@@ -30,3 +30,35 @@ func TestObserveAndWrite(t *testing.T) {
 		}
 	}
 }
+
+// 被拒绝的请求: 按 接口 × 错误码 × 原因码 计数;原因码的种类有上限(来自认证器,不能让标签无限增加)。
+func TestRejected(t *testing.T) {
+	ResetRejected()
+	t.Cleanup(ResetRejected)
+	var empty strings.Builder
+	WriteRejected(&empty)
+	if !strings.Contains(empty.String(), "# TYPE rpc_rejected_total counter") {
+		t.Errorf("no TYPE line before the first rejection:\n%s", empty.String())
+	}
+	Rejected("/x.v1.S/A", "unauthenticated", "CREDENTIALS_REVOKED")
+	Rejected("/x.v1.S/A", "unauthenticated", "CREDENTIALS_REVOKED")
+	Rejected("/x.v1.S/A", "resource_exhausted", "REQUEST_TOO_LARGE")
+	for i := 0; i < MaxRejectReasons+10; i++ {
+		Rejected("/x.v1.S/B", "unauthenticated", "CUSTOM_"+strings.Repeat("X", i+1))
+	}
+	var b strings.Builder
+	WriteRejected(&b)
+	out := b.String()
+	for _, want := range []string{
+		`rpc_rejected_total{procedure="/x.v1.S/A",code="unauthenticated",reason="CREDENTIALS_REVOKED"} 2`,
+		`rpc_rejected_total{procedure="/x.v1.S/A",code="resource_exhausted",reason="REQUEST_TOO_LARGE"} 1`,
+		`rpc_rejected_total{procedure="/x.v1.S/B",code="unauthenticated",reason="OTHER"} 12`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, `reason="CUSTOM_`); n != MaxRejectReasons-2 {
+		t.Errorf("%d distinct custom reasons, want %d", n, MaxRejectReasons-2)
+	}
+}

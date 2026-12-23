@@ -4,7 +4,7 @@ package server
 //
 //  1. 找出这个路径的访问级别: 生成的服务按接口(Service.Access)、手写的服务整个一个级别(Service.Level)、
 //     测试入口(TestPaths)一律 运营。挂载的服务下面没有登记级别的接口 = 拒绝(默认拒绝)。
-//     不属于任何服务的路径(探针、/metrics、404)不经过这里
+//     不属于任何服务的路径(探针、404)不经过这里;/metrics 在对外的端口上要认证时登记成 运营(entry.go)
 //  2. 认证: 注册的认证器(WithAuthenticator)→ 登录者 / 运营 / 匿名;FACTORY_TEST_ACTOR=1 时请求头
 //     X-Factory-Actor / X-Factory-Operator 优先(测试环境)
 //  3. 级别不够 → 401(没有登录)/ 403(级别不够);够了 → 认证结果放进 ctx(actor.From)
@@ -31,7 +31,8 @@ import (
 type Option func(*options)
 
 type options struct {
-	authn actor.Authenticator
+	authn    actor.Authenticator
+	maxBytes map[string]int64 // WithMaxRequestBytes: 路径 → 请求体的上限
 }
 
 // WithAuthenticator: 每个请求的认证器(登录者 / 运营)。没有注册时: FACTORY_ACTOR_HEADER 设置了 = 网关的请求头
@@ -54,6 +55,7 @@ type accessGate struct {
 	test     bool                   // FACTORY_TEST_ACTOR=1
 	errs     *connect.ErrorWriter
 	log      *slog.Logger
+	rej      *rejections // 被拒绝的请求的计数和日志(nil = 不记)
 }
 
 type prefixLevel struct {
@@ -157,30 +159,55 @@ func (g *accessGate) wrap(next http.Handler) http.Handler {
 		p, err := g.authenticate(r)
 		if err != nil {
 			if errors.Is(err, actor.ErrUnauthenticated) {
-				g.deny(w, r, connect.CodeUnauthenticated, "missing or invalid credentials")
+				// 认证器给了原因码(actor.Reject)= 回给客户端;没给 = 和以前一样的回答(指标里记成 CREDENTIALS_INVALID)
+				reason := actor.RejectReason(err)
+				g.deny(w, r, connect.CodeUnauthenticated, reason, orReason(reason, actor.ReasonCredentialsInvalid), "missing or invalid credentials")
 				return
 			}
 			g.log.ErrorContext(r.Context(), "authenticate failed", "path", r.URL.Path, "err", err)
-			g.deny(w, r, connect.CodeUnavailable, "authentication is unavailable, try again later")
+			g.deny(w, r, connect.CodeUnavailable, "", ReasonAuthUnavailable, "authentication is unavailable, try again later")
 			return
 		}
 		switch err := actor.Allow(need, p); {
 		case errors.Is(err, actor.ErrUnauthenticated):
-			g.deny(w, r, connect.CodeUnauthenticated, "sign-in required")
+			g.deny(w, r, connect.CodeUnauthenticated, "", actor.ReasonCredentialsMissing, "sign-in required")
 			return
 		case err != nil:
-			g.deny(w, r, connect.CodePermissionDenied, "not allowed for this caller")
+			g.deny(w, r, connect.CodePermissionDenied, "", ReasonLevelNotAllowed, "not allowed for this caller")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(actor.WithPrincipal(r.Context(), p)))
 	})
 }
 
-func (g *accessGate) deny(w http.ResponseWriter, r *http.Request, code connect.Code, msg string) {
+func orReason(reason, def string) string {
+	if reason == "" {
+		return def
+	}
+	return reason
+}
+
+// deny: 拒绝。reason = 回给客户端的原因码("" = 不带: 和 v0.7.0 一样的回答);counted = 指标和日志里的原因码。
+func (g *accessGate) deny(w http.ResponseWriter, r *http.Request, code connect.Code, reason, counted, msg string) {
+	g.rej.record(r, code, counted)
 	if code == connect.CodeUnauthenticated {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 	}
-	_ = g.errs.Write(w, r, connect.NewError(code, errors.New(msg)))
+	_ = g.errs.Write(w, r, rejectionError(code, reason, msg))
+}
+
+// label: 指标的 procedure。登记过的接口 = 它自己;服务下面没有登记的路径(调用方随便写的)= 服务的前缀 + *;
+// 别的 = other(标签的个数不随请求增加)。
+func (g *accessGate) label(path string) string {
+	if _, ok := g.exact[path]; ok || path == "/metrics" {
+		return path
+	}
+	for _, p := range g.prefixes {
+		if strings.HasPrefix(path, p.path) {
+			return p.path + "*"
+		}
+	}
+	return "other"
 }
 
 // pickAuthenticator: 注册的认证器 / FACTORY_ACTOR_HEADER(网关)/ 没有。

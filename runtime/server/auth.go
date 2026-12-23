@@ -9,6 +9,10 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"connectrpc.com/connect"
+
+	"github.com/MIERAI/api-factory/runtime/actor"
 )
 
 // 认证: AUTH_MODE 必须显式指定(不写就不启动 —— 不会因为忘了配置而对外裸奔)。
@@ -20,6 +24,7 @@ import (
 type auth struct {
 	mode   string
 	hashes [][]byte
+	rej    *rejections // 被拒绝的请求的计数和日志(nil = 不记)
 }
 
 func loadAuth() (*auth, error) {
@@ -61,6 +66,11 @@ func (a *auth) wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		reason := actor.ReasonCredentialsInvalid
+		if r.Header.Get("Authorization") == "" {
+			reason = actor.ReasonCredentialsMissing
+		}
+		a.rej.record(r, connect.CodeUnauthenticated, reason)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)

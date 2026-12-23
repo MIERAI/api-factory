@@ -21,7 +21,7 @@ import (
 //   PORT=8080          API + /livez(liveness) /readyz(readiness: 有 AMQP_URL 时拓扑声明好、消费循环订阅之前 503;
 //                      停机开始后 503) /healthz(数据库能 ping 通)
 //   HEALTHCHECK        docker / compose 用(k8s 不看): /server probe 请求自己的 /readyz(distroless 没有 shell / curl)
-//   METRICS_PORT=9090  /metrics(不认证的内部端口,Prometheus 从这里抓)
+//   METRICS_PORT=9090  /metrics(不认证的内部端口,Prometheus 从这里抓);设置了它,对外的端口上没有 /metrics
 // k8s 清单不在这里(平台层)。
 
 // PackagingFiles: 打包模板生成的文件(项目根目录的相对路径)。

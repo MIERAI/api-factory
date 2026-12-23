@@ -1,6 +1,6 @@
 // Package server 是运行时模板的启动部分。所有生成出来的服务共用,AI 不可修改。
 //
-// 提供: 配置读取 / DB 连接池 / 认证和访问级别(access.go)/ 拦截器链([追踪→]日志→错误清洗→超时→请求开始的时刻→校验) / livez・readyz・healthz /
+// 提供: 配置读取 / DB 连接池 / 入口(entry.go: 请求体的上限、认证和访问级别、被拒绝的请求的计数和日志)/ 拦截器链([追踪→]日志→错误清洗→超时→请求开始的时刻→校验) / livez・readyz・healthz /
 // 优雅停机 / 分布式追踪(OTEL_* 环境变量,见 tracing 包;没设置 = 关闭)
 package server
 
@@ -107,7 +107,7 @@ func loadConfig() (config, error) {
 // 子命令 agg-replay(`/server agg-replay [--from N] [--any-rules] [--json] <聚合> <键>`): 用这个程序里的规则重放一份聚合的
 // 操作记录(DATABASE_URL,只读),报告第一处不一致(aggexec.Replay)。
 //
-// 选项: WithAuthenticator(每个请求的认证器;docs/design/runtime-auth.md)。
+// 选项: WithAuthenticator(每个请求的认证器;docs/design/runtime-auth.md)、WithMaxRequestBytes(按路径放宽请求体的上限)。
 func Run(build Builder, opts ...Option) {
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		os.Exit(probe(os.Stderr))
@@ -153,6 +153,14 @@ func run(log *slog.Logger, build Builder, o options) error {
 		return err
 	}
 	authenticator, err := pickAuthenticator(o)
+	if err != nil {
+		return err
+	}
+	limits, err := loadBodyLimits(os.Getenv, o) // 请求体的上限(limits.go)
+	if err != nil {
+		return err
+	}
+	metricsOn, err := loadMetricsMode(os.Getenv) // 指标页在对外的端口上怎么办(entry.go)
 	if err != nil {
 		return err
 	}
@@ -228,7 +236,8 @@ func run(log *slog.Logger, build Builder, o options) error {
 	if tracing.Enabled() { // 最外层: 日志(带 trace_id)、超时、校验、处理都在 server span 里
 		interceptors = append([]connect.Interceptor{tracing.NewInterceptor()}, interceptors...)
 	}
-	opts := connect.WithInterceptors(interceptors...)
+	// 每个接口的消息大小的上限(解压之后的也算)和拦截器一起交给处理器
+	opts := connect.WithHandlerOptions(connect.WithInterceptors(interceptors...), limits.handlerOption())
 
 	mux := http.NewServeMux()
 	if os.Getenv("PAGE_TOKEN_KEY") == "" {
@@ -244,25 +253,28 @@ func run(log *slog.Logger, build Builder, o options) error {
 		mux.Handle(s.Path, s.Handler)
 		log.Info("service mounted", "path", s.Path)
 	}
-	// 认证 + 访问级别(路由之前;探针、/metrics 不经过)
-	gate, err := newAccessGate(services, authenticator, testActor, log)
-	if err != nil {
-		return err
-	}
 	writeMetrics := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		anomaly.WriteMetrics(w)
 		metrics.Write(w)
+		metrics.WriteRejected(w)
 		metrics.WriteMessaging(w)
 		metrics.WriteMachines(w)
 		aggexec.WriteMetrics(w)
 	}
-	mux.HandleFunc("/metrics", writeMetrics) // 对外的端口: 和 API 一样要认证
+	// 入口(路由之前): 请求体的上限 → AUTH_MODE → 认证 + 访问级别;对外的端口上的指标页按 METRICS_ON_API_PORT(entry.go)
+	handler, err := newEntry(entryConfig{mux: mux, services: services, auth: authn, authn: authenticator, test: testActor,
+		limits: limits, metrics: metricsOn, writeMetrics: writeMetrics, log: log})
+	if err != nil {
+		return err
+	}
+	log.Info("request body limit", "default_bytes", limits.def, "by_path", limits.describe())
+	logMetricsExposure(log, metricsOn, os.Getenv("METRICS_PORT"), authn.mode, o.authn != nil || testActor)
 	// METRICS_PORT: 指标的内部端口(不认证,不对外暴露;Prometheus 从这里抓)
 	if p := os.Getenv("METRICS_PORT"); p != "" {
 		mm := http.NewServeMux()
 		mm.HandleFunc("/metrics", writeMetrics)
-		ms := &http.Server{Addr: ":" + p, Handler: mm, ReadHeaderTimeout: 5 * time.Second}
+		ms := &http.Server{Addr: ":" + p, Handler: mm, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: idleTimeout}
 		go func() {
 			log.Info("metrics listening", "port", p)
 			if err := ms.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -295,9 +307,10 @@ func run(log *slog.Logger, build Builder, o options) error {
 	protocols.SetUnencryptedHTTP2(true) // gRPC 需要 h2c
 	srv := &http.Server{
 		Addr:              ":" + cfg.port,
-		Handler:           authn.wrap(gate.wrap(mux)),
+		Handler:           handler,
 		Protocols:         protocols,
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       idleTimeout,
 	}
 
 	errCh := make(chan error, 1+len(deps.Workers.list))
@@ -324,6 +337,25 @@ func run(log *slog.Logger, build Builder, o options) error {
 		stopWorkers()
 		waitWorkers(cfg.shutdownTimeout)
 		return err
+	}
+}
+
+// idleTimeout: 空闲的保持连接多久之后关掉(以前没有上限: 不发请求的连接一直占着)。
+const idleTimeout = 120 * time.Second
+
+// logMetricsExposure: 启动日志里说明指标页挂在哪里、谁能看。canOperator = 有办法认出运营(注册了认证器 / 测试环境)。
+func logMetricsExposure(log *slog.Logger, m metricsMode, metricsPort, authMode string, canOperator bool) {
+	switch {
+	case m == metricsOpen && authMode == "none":
+		log.Warn(MetricsOnAPIPortEnv+"=open: /metrics on the API port answers without authentication (keep the port private, or use METRICS_PORT)", "metrics_port", metricsPort)
+	case m == metricsAuth && authMode == "none" && !canOperator:
+		log.Warn("/metrics on the API port needs an operator and no authenticator is registered: nobody can read it. Set METRICS_PORT (an internal port for Prometheus), or " + MetricsOnAPIPortEnv + "=open for the old behaviour")
+	default:
+		who := map[metricsMode]string{metricsOff: "not served", metricsOpen: "the service token", metricsAuth: "operators only"}[m]
+		if m == metricsAuth && authMode == "token" {
+			who = "the service token"
+		}
+		log.Info("metrics", "api_port", m.String(), "api_port_access", who, "metrics_port", metricsPort)
 	}
 }
 
@@ -365,6 +397,7 @@ func newLoggingInterceptor(log *slog.Logger) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			start := time.Now()
+			markHandled(ctx) // 入口: 这个请求到了处理器(没到的 = 被拒绝的,在入口计数)
 			res, err := next(ctx, req)
 			code := "ok"
 			if err != nil {

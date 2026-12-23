@@ -1,0 +1,44 @@
+# 变更记录
+
+每个版本三栏: 新增、行为变化、升级步骤。1.0 之前小版本可以有不兼容的改动,但一定写在「行为变化」里。
+v0.7.0 和更早的版本没有补记(见各个合并请求)。
+
+## 未发布(v0.7.0 之后)
+
+### 运行库入口的加固
+
+详细说明和例子: [docs/upgrade/runtime-entry.md](docs/upgrade/runtime-entry.md)。
+
+**新增**
+
+- 拒绝登录(401)可以带原因码: 认证器返回 `actor.Reject(原因码)`,运行库把它回给客户端 —— 消息以原因码开头 +
+  `google.rpc.ErrorInfo`(domain `factory.runtime`),和业务拒绝同一种形状,Connect / gRPC / gRPC-Web 都一样。
+  预置的原因码: `CREDENTIALS_MISSING`、`CREDENTIALS_MALFORMED`、`CREDENTIALS_INVALID`、`CREDENTIALS_REVOKED`、
+  `CREDENTIALS_EXPIRED`、`ACCOUNT_DELETED`;认证器也可以用自己的。哪些原因适合对外见升级说明。
+- 请求体的上限: 所有入口默认 1 MiB(`MAX_REQUEST_BYTES`),解压之后的大小也算;按接口或按服务放宽
+  (`MAX_REQUEST_BYTES_BY_PATH`、`server.WithMaxRequestBytes`)。超过 = `resource_exhausted`(HTTP 429),原因码 `REQUEST_TOO_LARGE`。
+- 被拒绝的请求可见: 指标 `rpc_rejected_total{procedure,code,reason}` 和日志 `request rejected`
+  (认证失败、级别不够、认证器出错、请求过大;不记凭证和请求头;一秒最多 20 条日志,指标照常计数)。
+  手写的服务自己拒绝请求(例: 自己的限流)时调用 `metrics.Rejected(接口, 错误码, 原因码)` 进同一个指标。
+- `METRICS_ON_API_PORT`(`off` / `auth` / `open`): 指标页在对外的端口上怎么办。启动日志里说明指标页挂在哪里、谁能看。
+- 空闲的保持连接 120 秒后关闭(以前没有上限)。
+
+**行为变化**
+
+- **请求体超过 1 MiB 的请求现在被拒绝**(以前没有上限)。
+- **对外的端口(`PORT`)上的 `/metrics`**:
+  - 设置了 `METRICS_PORT`(工厂生成的镜像默认 9090): 对外的端口不再有 `/metrics`(404)。
+  - 没有设置 `METRICS_PORT`、`AUTH_MODE=none`: 要运营级别(以前谁都能看)。没有注册认证器 / 只用网关的请求头时没有人是运营,
+    所以谁都看不了(启动日志有 WARN)。
+  - `AUTH_MODE=token`: 不变(要服务的令牌)。
+- 没有别的变化: 认证器不给原因码时,401 / 403 / 503 的回答和以前逐字节一样。
+
+**升级步骤**
+
+1. 有请求体会超过 1 MiB 的接口(上传、批量导入、手写的流式处理器)→ 对它放宽:
+   `MAX_REQUEST_BYTES_BY_PATH=/包.服务/方法=8388608`,或者 main 里 `server.WithMaxRequestBytes("/包.服务/方法", 8<<20)`。
+   全部维持原来的行为(不推荐): `MAX_REQUEST_BYTES=0`。
+2. Prometheus 从对外的端口抓 `/metrics` 的 → 改成从 `METRICS_PORT` 抓(推荐);或者抓取时带运营的凭证;
+   或者 `METRICS_ON_API_PORT=open` 维持原来的行为(只在这个端口不对外、或者前面另有一层挡着时)。
+3. (可选)认证器里把 `actor.ErrUnauthenticated` 换成 `actor.Reject(原因码)`,客户端按原因码决定删不删本机的凭证。
+4. (建议)给 `rpc_rejected_total` 加告警,例: `sum by (reason) (rate(rpc_rejected_total[5m]))` 突增。
