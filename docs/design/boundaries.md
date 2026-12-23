@@ -271,7 +271,9 @@ Docker Hub 拉镜像**: Docker Hub 的官方镜像一律经 **`mirror.gcr.io/lib
 **换来源只改一个变量 `IMAGE_MIRROR`**(默认 `mirror.gcr.io/library`): Makefile 里 `export IMAGE_MIRROR ?=`(`PG_IMAGE` /
 `MQ_IMAGE` 由它拼出来),`scripts/ci/*.sh` 和 e2e 的 compose 读同名环境变量(默认值相同),Dockerfile 是 `ARG IMAGE_MIRROR`
 (compose 把它作为 build arg 传进去;`docker build --build-arg IMAGE_MIRROR=…` 可改)。生成的 Dockerfile 的默认值是
-`factory/proj/packaging.go` 的 `ImageMirror` 常量,改它 = 重新生成所有项目。镜像缓存缺某个标签时,用这个镜像官方的其他来源
+`factory/proj/packaging.go` 的 `ImageMirror` 常量,改它 = 重新生成所有项目。
+CI 的 job 另外经 `.github/actions/pull-images` 拉: 缓存限流(429,2026-12-02 每月全量验证遇到过)时重试,再换
+`public.ecr.aws/docker/library` / `docker.io/library`。镜像缓存缺某个标签时,用这个镜像官方的其他来源
 (例: `public.ecr.aws/docker/library`)—— 改变量即可,不改调用的地方。
 
 平台(集群的清单)不在本仓库: 部署 storefront v2 时 RabbitMQ / Postgres 等也应该用同一个缓存,理由相同。

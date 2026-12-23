@@ -97,12 +97,14 @@ spec-review     generate                verify               deploy
 - 认证: `AUTH_MODE` 必须指定(不写不启动)。`token` = Bearer 令牌(服务器只存 SHA-256,`AUTH_TOKEN_SHA256` 逗号隔开可轮换)/
   `none` = 交给平台(Cloud Run 的 IAM `--no-allow-unauthenticated`)
 - 在 GitHub 上启用(仓库的 variables / secrets;没设时对应的 workflow 跳过):
-  - `FACTORY_GENERATE=on`: 式样书的审查(spec-pr)和生成(generate)在 self-hosted runner `[self-hosted, laptop]` 上跑
-    (tailnet 里的常驻机器;仓库是公开的: fork 来的 PR 不在上面执行,外部贡献者的 PR 要批准才运行)。模型 = factory.yaml 的 Claude(审查 claude 阻塞,实现 claude-sonnet;
-    实现由路径闸门 + 编译 + 验收兜底)。runner 上预装 `claude` CLI 和 docker,密钥 CLAUDE_CODE_OAUTH_TOKEN。
+  - `FACTORY_GENERATE=on`: 式样书的审查(spec-pr)和生成(generate)在 GitHub 托管的 runner 上跑
+    (不依赖自己的机器;公开仓库用标准 runner 不收费;fork 来的 PR 不跑,外部贡献者的 PR 要批准才运行)。模型 = factory.yaml 的 Claude(审查 claude 阻塞,实现 claude-sonnet;
+    实现由路径闸门 + 编译 + 验收兜底)。`claude` CLI 由 `.github/actions/claude-cli` 安装(版本写死),密钥 CLAUDE_CODE_OAUTH_TOKEN(过期时该步失败,`claude setup-token` 重新生成)。
     生成物的 PR 用 `GITHUB_TOKEN` 开(不会触发 verify)→ generate 在同一次运行里对生成物的分支调用 verify,结果贴到 PR
   - `GCP_PROJECT` / `GCP_REGION` / `SERVICE` / `AR_REPO` / `RUN_SA` / `GCP_WIF_PROVIDER` / `GCP_DEPLOY_SA`(Workload Identity Federation,仓库里不放密钥);
     连接信息在 Secret Manager(`<SERVICE>-database-url` 等)。第一次部署(服务还不存在)不能用 `--no-traffic`,先普通部署一次
+- 流水线的兜底: `ci-health`(每天)发现连续失败、排队超过 2 小时、每月全量验证超过 35 天没成功时,开 / 更新标签 `ci-health` 的
+  问题单,恢复后自动关闭(`.github/scripts/ci-health.sh`)
 - 真实环境的部署后检查只做只读的(健康检查 / 认证);对新版本跑验收会清空并灌测试数据,只用于模拟
 - 语言: 机器人的评论(式样书检查、生成物 PR 的说明、AI 的用量)和 CI 日志里工厂自己的话跟着 `FACTORY_LANG`(`zh` 默认 / `ja`;
   GitHub 上是仓库变量 `FACTORY_LANG`,本地 `FACTORY_LANG=ja scripts/ci/sim.sh`)。目录 `factory/i18n/<语言>.tsv`(键 = 中文原文,

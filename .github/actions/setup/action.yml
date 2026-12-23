@@ -13,5 +13,7 @@ runs:
     - uses: sqlc-dev/setup-sqlc@v4
       with:
         sqlc-version: 1.31.1
+    - uses: ./.github/actions/pull-images
+      with: { images: "postgres:16-alpine" }
     - shell: bash
       run: make db-up

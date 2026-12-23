@@ -1,0 +1,15 @@
+name: claude-cli
+description: 装固定版本的 claude CLI,并用一次极小的调用确认令牌有效(过期时在这里就失败,原因清楚)
+inputs:
+  oauth-token: { required: true, description: "CLAUDE_CODE_OAUTH_TOKEN" }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # 版本写死: CLI 的行为会随版本变;升级 = 改这里
+      run: npm install -g @anthropic-ai/claude-code@2.1.357 && claude --version
+    - shell: bash
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "${{ inputs.oauth-token }}" }
+      run: |
+        [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "::error::没有 secret CLAUDE_CODE_OAUTH_TOKEN"; exit 1; }
+        claude -p --model haiku --tools "" --max-turns 1 "Reply with: ok" || { echo "::error::claude 调用失败(令牌过期或额度用完?重新生成: claude setup-token)"; exit 1; }

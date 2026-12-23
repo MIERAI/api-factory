@@ -26,6 +26,9 @@ jobs:
           if git -c core.quotePath=false diff --name-only origin/${{ github.base_ref }}...HEAD | grep -qv '^design/'; then echo "code=1" >> "$GITHUB_OUTPUT"; fi
       - if: steps.scope.outputs.code == '1'
         uses: ./.github/actions/setup
+      - if: steps.scope.outputs.code == '1'   # migrations-check.sh 用的
+        uses: ./.github/actions/pull-images
+        with: { images: "postgres:18" }
       - if: steps.scope.outputs.code == '1'
         run: scripts/ci/verify.sh
         env: { SKIP_MARGIN: "1", SKIP_ACCEPT: "1", SKIP_CORE: "1" }
