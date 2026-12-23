@@ -274,6 +274,7 @@ func (e *progEnv) load() error {
 			entityPool = append(entityPool, fmt.Sprintf("%s-%03d", entityPrefix, i+1))
 		}
 	}
+	gated := e.gatedManyTables()
 	e.state = &command.State{Tables: map[string]*command.TableState{}}
 	for _, t := range e.tables {
 		ct := e.cat[t]
@@ -288,6 +289,9 @@ func (e *progEnv) load() error {
 		for _, c := range ct.Cols {
 			if entity[t+"."+c.Name] && len(entityPool) > 0 && (pairsHere || c.Type == "text") {
 				h.pools[c.Name] = entityPool
+				if gated[t][c.Name] && len(entityPool) > emptyOwners*2 { // 带 仅当 的多行操作: 留几个在这张表里没有行的主人(零行)
+					h.pools[c.Name] = entityPool[:len(entityPool)-emptyOwners]
+				}
 				if h.entity == nil {
 					h.entity = map[string]bool{}
 				}
