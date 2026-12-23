@@ -385,14 +385,26 @@ func (e *progEnv) load() error {
 			}
 		}
 		manyNull := e.manyNullCols()
+		// 一对一的子表、而且这个命令按输入的键幂等新建 / 新建或更新它（例：运营按编号给账号发码）
 		oneToOne := false
+		inputKeyed := false
+		for _, op := range e.ops {
+			if op.Table != t || (op.Kind != "insert_idempotent" && op.Kind != "upsert") || len(ct.PK) != 1 {
+				continue
+			}
+			for _, v := range op.Values {
+				if v.Column == ct.PK[0] && v.Expr != nil && v.Expr.Op == "input" {
+					inputKeyed = true
+				}
+			}
+		}
 		for _, fk := range ct.FKs {
 			if len(fk.Cols) == len(ct.PK) && len(fk.Cols) > 0 {
 				same := true
 				for j, c := range fk.Cols {
 					same = same && c == ct.PK[j]
 				}
-				oneToOne = oneToOne || same
+				oneToOne = oneToOne || (same && inputKeyed)
 			}
 		}
 		for i := 0; i < n; i++ {
@@ -422,7 +434,7 @@ func (e *progEnv) load() error {
 			if !okFK {
 				continue
 			}
-			// 一对一的子表（主键 = 外键，例：每个账号最多一个码）：大约一半的父行不给子行。
+			// 一对一的子表（主键 = 外键，例：每个账号最多一个码），命令按输入的键新建它：大约一半的父行不给子行。
 			// 不然几乎每个父行都有子行，「父行在、子行还没有」（幂等新建的新建）抽样不到，覆盖条件和并发的场景造不出来
 			if oneToOne && e.rnd.Intn(2) == 0 {
 				continue
