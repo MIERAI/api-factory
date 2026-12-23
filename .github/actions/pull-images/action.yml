@@ -1,0 +1,26 @@
+name: pull-images
+description: 拉 Docker Hub 官方镜像,限流(429)时重试、换来源;拉到后打上 IMAGE_MIRROR 的名字,后面的 docker run 直接用本地镜像
+inputs:
+  images: { required: true, description: "空格隔开的 镜像:标签(不带仓库前缀),例: postgres:16-alpine" }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: { IMAGES: "${{ inputs.images }}" }
+      run: |
+        mirror=${IMAGE_MIRROR:-mirror.gcr.io/library}
+        pull() {   # pull <image:tag>: 每个来源最多 3 次(间隔 10s、30s),再换下一个
+          local src wait
+          for src in "$mirror" public.ecr.aws/docker/library docker.io/library; do
+            for wait in 10 30 0; do
+              if docker pull -q "$src/$1"; then
+                [ "$src" = "$mirror" ] || docker tag "$src/$1" "$mirror/$1"
+                return 0
+              fi
+              sleep "$wait"
+            done
+            echo "::warning::从 $src 拉 $1 失败,换下一个来源"
+          done
+          return 1
+        }
+        for image in $IMAGES; do pull "$image"; done

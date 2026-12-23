@@ -1,3 +1,0 @@
-# custom labels of the self-hosted runner (laptop: k3s host in the tailnet, reaches winpc's model)
-self-hosted-runner:
-  labels: [laptop]

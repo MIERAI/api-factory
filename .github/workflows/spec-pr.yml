@@ -11,10 +11,10 @@ permissions:
 env: { FACTORY_LANG: "${{ vars.FACTORY_LANG }}" }
 jobs:
   review:
-    # 公开仓库: fork 来的 PR 不在自建 runner 上跑(另外仓库设置了外部贡献者的 PR 一律要批准才运行)
+    # 公开仓库: fork 来的 PR 不跑(拿不到密钥;另外仓库设置了外部贡献者的 PR 一律要批准才运行)
     if: ${{ !startsWith(github.head_ref, 'factory/gen-') && vars.FACTORY_GENERATE == 'on' && github.event.pull_request.head.repo.full_name == github.repository }}
-    # 笔记本上的 self-hosted runner: 只有它能连到 tailnet 里 winpc 的模型
-    runs-on: [self-hosted, laptop]
+    # GitHub 托管的 runner(公开仓库免费);模型是 Claude(订阅的令牌),不需要自己的机器
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +31,9 @@ jobs:
             examples/**/.factory/reviews
           key: review-${{ github.head_ref }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: review-${{ github.head_ref }}-
-      - name: AI 命令行(runner 上预装)
-        run: claude --version
+      - name: AI 命令行
+        uses: ./.github/actions/claude-cli
+        with: { oauth-token: "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}" }
       - name: 式样书检查 + AI 审查
         env:
           BASE: origin/${{ github.base_ref }}

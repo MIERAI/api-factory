@@ -1,0 +1,23 @@
+# 流水线的兜底: 每天看一次有没有连续失败 / 一直排队 / 太久没有成功,有就开(或更新)问题单。判定见 .github/scripts/ci-health.sh
+# 注意: 公开仓库 60 天没有任何活动时,GitHub 会停掉定时的工作流(会发邮件通知)
+name: ci-health
+on:
+  schedule:
+    - cron: "41 0 * * *" # 每天 09:41 JST
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  issues: write
+concurrency: { group: ci-health, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/ci-health.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
