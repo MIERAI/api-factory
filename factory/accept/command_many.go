@@ -27,6 +27,9 @@ const (
 // ownerKeys: 「属于谁」的值的个数(和它连着的表的键的前 ownerKeys 个相同): 少 = 每个人的行多(多行的请求造得出)。
 const ownerKeys = 8
 
+// emptyOwners: 带 仅当 的多行操作的表,「属于谁」的值的最后 emptyOwners 个不放行(gatedManyTables)。
+const emptyOwners = 2
+
 // limitReps: 上限的检查每个多行的操作做几次(变异的余量 ≥ 3)。
 const limitReps = 3
 
@@ -116,6 +119,27 @@ func (e *progEnv) manyOwnerRoots() []string {
 	return out
 }
 
+// gatedManyTables: 带 仅当 的多行操作写的表 → 它的「属于谁」的列(文本)。
+// 仅当 = 前面的操作真的做了才执行,那个操作多半按同一个主人找另一张表的行;初始状态里每个主人在多行的表里都有行的话,
+// 「执行了、一行都没碰到」(零行)造不出来。load 给这些列的值域去掉最后 emptyOwners 个主人: 这几个人在别的表里有行、在这张表里没有。
+func (e *progEnv) gatedManyTables() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, op := range e.ops {
+		if !op.Many() || op.Only == "" {
+			continue
+		}
+		for _, o := range command.OwnerClauses(op.Cond) {
+			if c := e.cat[op.Table].Col(o.Column); c != nil && c.Type == "text" {
+				if out[op.Table] == nil {
+					out[op.Table] = map[string]bool{}
+				}
+				out[op.Table][o.Column] = true
+			}
+		}
+	}
+	return out
+}
+
 // limits: 每个多行的操作: 正好超过上限一行 → TOO_MANY_ROWS、状态不变;删掉一行(正好到上限)→ 成功、全部改。
 func (e *progEnv) limits() []Result {
 	var results []Result
@@ -137,15 +161,26 @@ func (e *progEnv) limitCase(i int, op ir.CommandOp, rep int) []Result {
 	}
 	var req map[string]any
 	var hit []command.Row
-	for try := 0; try < 6 && req == nil; try++ {
+	// 带 仅当 的操作: 前面的操作要先成功(按另一张表的行),随机的初始状态里合适的请求少 → 多换几份初始状态
+	tries, finds := 6, 1
+	if op.Only != "" {
+		tries, finds = 24, 4
+	}
+	for try := 0; try < tries && req == nil; try++ {
 		if try > 0 {
 			if err := e.load(); err != nil {
 				return fail("初始状态: %v", err)
 			}
 		}
-		if cand := e.find(progAim{i, command.OK, 0}); cand != nil {
+		for k := 0; k < finds && req == nil; k++ { // 成功、而且碰到了行的请求(一行都没碰到的不能当模板: 换一个再找)
+			cand := e.find(progAim{i, command.OK, 0})
+			if cand == nil {
+				break
+			}
 			if r := e.run(e.state.Clone(), cand); r.Outcome == command.OK {
-				req, hit = cand, e.state.Matches(e.ops, i, e.inputs(cand), e.now())
+				if h := e.state.Matches(e.ops, i, e.inputs(cand), e.now()); len(h) > 0 {
+					req, hit = cand, h
+				}
 			}
 		}
 	}
