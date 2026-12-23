@@ -40,6 +40,12 @@ func TestPaths() []string                         // 运行库的全部测试入
   Connect 的 GET、gRPC、gRPC-Web、压缩都和 POST 一样。错误按请求的协议写(`connect.ErrorWriter`),401 带 `WWW-Authenticate`。
 - 结果放进 ctx: `actor.From(ctx)` = 登录者。聚合的 `Env.Actor` 也是它。
 
+- 拒绝的原因码(2026-12-23 加): 认证器返回 `actor.Reject(原因码)` = 401 + 原因码(消息以原因码开头 + `google.rpc.ErrorInfo`,
+  和业务拒绝同一种形状)。预置 `CREDENTIALS_MALFORMED / INVALID / REVOKED / EXPIRED`、`ACCOUNT_DELETED`,也可以用自己的。
+  只对拿得出完整的、验证通过的凭证的人区分作废 / 过期 / 账号已删除;不存在、验证不过一律 `CREDENTIALS_INVALID`
+  (否则原因码就成了枚举账号的手段)。细节和例子: [升级说明](../upgrade/runtime-entry.md) §1。
+- 被拒绝的请求(401 / 403 / 503)进指标 `rpc_rejected_total{procedure,code,reason}` 和日志(不记凭证);同一份说明的 §4。
+
 ### 2.2 访问级别(设计稿的 `访问`)
 
 ```yaml

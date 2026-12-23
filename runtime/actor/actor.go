@@ -63,7 +63,7 @@ type Principal struct {
 // Authenticator: 认证器。只看请求头(不要读请求体)。
 //
 //	没有凭证          → Principal{Level: Public}, nil
-//	凭证不对 / 过期   → 包着 ErrUnauthenticated 的错误(401)
+//	凭证不对 / 过期   → 包着 ErrUnauthenticated 的错误(401);要让客户端知道是哪一种 → Reject(原因码)
 //	认证服务出错      → 别的错误(503,日志里有原因;客户端可以重试)
 type Authenticator interface {
 	Authenticate(ctx context.Context, r *http.Request) (Principal, error)
@@ -78,6 +78,67 @@ func (f AuthenticatorFunc) Authenticate(ctx context.Context, r *http.Request) (P
 
 // ErrUnauthenticated: 凭证不对(认证器返回它 = 401)。
 var ErrUnauthenticated = errors.New("unauthenticated")
+
+// 401 的原因码(机器可读;google.rpc.ErrorInfo 的 reason 的写法: 大写字母、数字、下划线,最长 63)。
+// 认证器用 Reject(原因码) 返回,运行库随 401 回给客户端(消息以原因码开头 + ErrorInfo),并按原因码计数。
+// 认证器也可以用自己的原因码(同样的写法)。
+//
+// 哪些可以告诉对方(不要让原因码变成探测手段):
+//
+//   - ReasonCredentialsMissing / ReasonCredentialsMalformed: 只看请求的形状,谁都可以知道
+//   - ReasonCredentialsRevoked / ReasonCredentialsExpired / ReasonAccountDeleted: **只对拿得出完整的、验证通过的凭证的人**
+//     说(签名对 / 密文和保存的摘要一致)。这样的人本来就持有过这张凭证,知道它作废了不多泄露什么
+//   - 凭证不存在、签名不对、只凭一个标识(账号名、凭证的编号、前缀)查到了记录: 一律 ReasonCredentialsInvalid(或者不给原因)。
+//     对这些情况区分「不存在」和「已作废 / 账号已删除」= 让人枚举账号和凭证
+const (
+	ReasonCredentialsMissing   = "CREDENTIALS_MISSING"   // 没带凭证(这个接口要登录)
+	ReasonCredentialsMalformed = "CREDENTIALS_MALFORMED" // 凭证的格式不对
+	ReasonCredentialsInvalid   = "CREDENTIALS_INVALID"   // 凭证不对(不存在 / 验证不过;不细分)
+	ReasonCredentialsRevoked   = "CREDENTIALS_REVOKED"   // 凭证已作废(客户端可以删掉本机的凭证)
+	ReasonCredentialsExpired   = "CREDENTIALS_EXPIRED"   // 凭证过期(客户端可以刷新)
+	ReasonAccountDeleted       = "ACCOUNT_DELETED"       // 账号已删除
+)
+
+// Rejection: 带原因码的「没有认证」(errors.Is(err, ErrUnauthenticated) 为真)。
+type Rejection struct {
+	Reason string
+}
+
+func (e *Rejection) Error() string { return "unauthenticated: " + e.Reason }
+
+func (e *Rejection) Unwrap() error { return ErrUnauthenticated }
+
+// Reject: 认证器返回的「凭证不对」+ 原因码(401,原因码回给客户端)。原因码的写法不对 = 当作没有原因码
+// (和直接返回 ErrUnauthenticated 一样)。
+func Reject(reason string) error {
+	if !ValidReason(reason) {
+		return ErrUnauthenticated
+	}
+	return &Rejection{Reason: reason}
+}
+
+// RejectReason: err 里的原因码(不是 Reject 的错误 = "")。
+func RejectReason(err error) string {
+	var e *Rejection
+	if errors.As(err, &e) && ValidReason(e.Reason) {
+		return e.Reason
+	}
+	return ""
+}
+
+// ValidReason: 原因码的写法(大写字母开头,大写字母、数字、下划线,最长 63)。
+func ValidReason(s string) bool {
+	if s == "" || len(s) > 63 || s[0] < 'A' || s[0] > 'Z' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' {
+			return false
+		}
+	}
+	return true
+}
 
 // ErrPermissionDenied: 认证了,但级别不够(403)。
 var ErrPermissionDenied = errors.New("permission denied")

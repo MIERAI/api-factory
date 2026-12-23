@@ -3,6 +3,7 @@ package actor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -81,5 +82,28 @@ func TestParseLevel(t *testing.T) {
 	}
 	if _, ok := ParseLevel("unset"); ok {
 		t.Error("unset is not a level")
+	}
+}
+
+// 带原因码的拒绝: 仍然是 ErrUnauthenticated(401),原因码取得出来;写法不对的原因码 = 没有原因码。
+func TestRejectCarriesTheReason(t *testing.T) {
+	for _, reason := range []string{ReasonCredentialsMissing, ReasonCredentialsMalformed, ReasonCredentialsInvalid,
+		ReasonCredentialsRevoked, ReasonCredentialsExpired, ReasonAccountDeleted, "DEVICE_UNLINKED"} {
+		err := Reject(reason)
+		if !errors.Is(err, ErrUnauthenticated) {
+			t.Errorf("%s: not ErrUnauthenticated", reason)
+		}
+		if got := RejectReason(fmt.Errorf("lookup: %w", err)); got != reason {
+			t.Errorf("%s: RejectReason = %q", reason, got)
+		}
+	}
+	for _, bad := range []string{"", "revoked", "HAS SPACE", "1ST", "A\nB", strings.Repeat("A", 64)} {
+		err := Reject(bad)
+		if !errors.Is(err, ErrUnauthenticated) || RejectReason(err) != "" {
+			t.Errorf("%q: want a plain ErrUnauthenticated, got %v (reason %q)", bad, err, RejectReason(err))
+		}
+	}
+	if RejectReason(ErrUnauthenticated) != "" || RejectReason(errors.New("db down")) != "" {
+		t.Error("errors without a reason must give \"\"")
 	}
 }

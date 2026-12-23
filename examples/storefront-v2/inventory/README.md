@@ -22,7 +22,10 @@ What the service reads at start-up (`runtime/server`). The image already sets `P
 | `AUTH_TOKEN_SHA256` | optional | — | with AUTH_MODE=token (then required): SHA-256 hex of each accepted token, comma separated |
 | `AMQP_URL` | **required** (sends / handles messages) | — | RabbitMQ connection string with the environment's vhost. Without it the outbox is written but never sent, no handler consumes and no state machine times out (a WARN at start-up) |
 | `PORT` | optional | `8080` | the API and the probes /livez /readyz /healthz |
-| `METRICS_PORT` | optional | — | /metrics without authentication on this port (the image sets 9090) |
+| `METRICS_PORT` | optional | — | /metrics without authentication on this port (the image sets 9090). When set, /metrics is not served on PORT |
+| `METRICS_ON_API_PORT` | optional | — | /metrics on PORT: `off` (404; the default when METRICS_PORT is set), `auth` (the default otherwise: the service token with AUTH_MODE=token, an operator with AUTH_MODE=none) or `open` (no authentication: only when PORT is not reachable from outside) |
+| `MAX_REQUEST_BYTES` | optional | `1048576` | request body limit in bytes for every API, compressed and decompressed (0 = no limit). Larger requests get `resource_exhausted` (`REQUEST_TOO_LARGE`) |
+| `MAX_REQUEST_BYTES_BY_PATH` | optional | — | per-path request body limits, e.g. `/pkg.v1.Service/Upload=8388608,/hand.v1.Stream/=0` (a path ending in `/` = everything under it; 0 = no limit) |
 | `SERVICE_NAME` | optional | `api-factory-service` | the RabbitMQ connection name (the image sets it to the service's name) |
 | `PAGE_TOKEN_KEY` | optional | — | key that signs page tokens; without it a random key per process (tokens break across restarts and instances; a WARN) |
 | `FACTORY_SHARDS` | optional | — | shard routing for sharded tables, e.g. `1-2=postgres://…;*=postgres://…` (empty = everything in DATABASE_URL) |
