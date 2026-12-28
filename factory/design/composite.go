@@ -183,6 +183,7 @@ func (c *ctx) compositeOps(a *API, e *errs) {
 		}
 		sc := command.Scope{
 			Actor: true, // 请求的命令: 可以写 登录者
+			Zone:  c.d.TZ,
 			Table: op.Table,
 			Ref: func(ref, col string) (string, error) {
 				rt, ok := tables[ref]

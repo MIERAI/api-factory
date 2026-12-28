@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +46,7 @@ type table struct {
 	primary    []string                        // the primary key
 	dirty      bool
 	nullHalf   map[string]bool // nullable column in a write's 为空 clause (G5): NULL in half of the rows
+	today      map[string]bool // key column a write sets to 今天: 4 days per combination of the other key columns
 }
 
 func newTable(name string, cols []core.NamedType) *table {
@@ -52,7 +54,7 @@ func newTable(name string, cols []core.NamedType) *table {
 		composite: map[string][2]int{}, members: map[string][]string{}, json: map[string]map[string]core.Kind{},
 		nkKeys: map[string][2]int{}, delKey: map[string]string{}, enums: map[string][]int64{}, checked: map[string]bool{},
 		literals: map[string][]string{}, pattern: map[string]string{}, bounds: map[string]*bound{}, regex: map[string]string{},
-		refs: map[string]ref{}, ymd: map[string]bool{}, nullHalf: map[string]bool{}}
+		refs: map[string]ref{}, ymd: map[string]bool{}, nullHalf: map[string]bool{}, today: map[string]bool{}}
 }
 
 // loadKeys: primary key / unique constraints (one column → unique, several → composite).
@@ -375,6 +377,17 @@ func (t *table) compositeExpr(c core.NamedType, idx string, depth int) (string, 
 	r, isRef := keyRef(c.Name)
 	_, firstRef := keyRef(members[0])
 	switch {
+	case len(refd) == 0 && t.perDay(members) && t.today[c.Name]: // a row per day (owner, 今天): 4 days per owner
+		return keyValue(c.Type.Kind, fmt.Sprintf("((%s - 1) %% 4)", idx), t.bounds[c.Name], t.n)
+	case len(refd) == 0 && t.perDay(members):
+		var rest []string
+		for _, m := range members {
+			if !t.today[m] {
+				rest = append(rest, m)
+			}
+		}
+		at := [2]int{slices.Index(rest, c.Name), len(rest)}
+		return keyValue(c.Type.Kind, mixedRadix(fmt.Sprintf("((%s - 1) / 4)", idx), at, t.n/4+1), t.bounds[c.Name], t.n)
 	case len(refd) == 0:
 		return keyValue(c.Type.Kind, mixedRadix("("+idx+" - 1)", pk, t.n), t.bounds[c.Name], t.n)
 	case len(others) == 0: // a link table: every column a reference, the row number in mixed radix picks the parents
@@ -393,6 +406,17 @@ func (t *table) compositeExpr(c core.NamedType, idx string, depth int) (string, 
 		return keyValue(c.Type.Kind, fmt.Sprintf("((%s - 1) %% 4)", idx), t.bounds[c.Name], t.n)
 	}
 	return keyValue(c.Type.Kind, "0", t.bounds[c.Name], t.n)
+}
+
+// perDay: exactly one column of the key is 今天 (and the key has others).
+func (t *table) perDay(members []string) bool {
+	n := 0
+	for _, m := range members {
+		if t.today[m] {
+			n++
+		}
+	}
+	return n == 1 && len(members) > 1
 }
 
 // keyValue: a key column's value from a 0-based number (distinct numbers → distinct values).

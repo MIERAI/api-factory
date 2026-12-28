@@ -47,6 +47,7 @@ import (
 
 const (
 	progSamples   = 80 // 一个目标最多抽样几次
+	progReloads   = 8  // 抽样不到时最多换几份随机的初始状态
 	concurrentN   = 8  // 并发的请求数
 	hotN          = 32 // 同时抢: 是(分桶)的 API: 同一个请求同时发几个(docs/design/hotspots.md §4.3)
 	lockWorkers   = 4  // 乐观锁的循环: 几个并发的写入方
@@ -119,6 +120,13 @@ func newProgEnv(ctx context.Context, d *dbs, url string, plan *ir.Plan, api *ir.
 	e := &progEnv{ctx: ctx, conn: d.main, url: url, plan: plan, api: api, ops: command.OpsOf(api.Command),
 		rnd: rand.New(rand.NewSource(int64(h.Sum64()))), cat: map[string]*command.Table{}, helper: map[string]*cmdEnv{},
 		keys: map[string][][]any{}, home: map[string][2]string{}, base: api.BaseRequest, t0: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}
+	if zone := todayZone(e.ops); zone != "" { // 今天: 时钟在运行的途中跨过领域的时区的零点
+		t0, err := beforeMidnight(zone)
+		if err != nil {
+			return nil, fail("今天: %v", err)
+		}
+		e.t0 = t0
+	}
 	if v := api.Command.Verify; v.HasCounter() { // 计数标签(G7): 计数器 = 生成的代码的第一个写操作
 		e.ops = append([]ir.CommandOp{command.CounterOp(v)}, e.ops...)
 	}
@@ -320,6 +328,14 @@ func (e *progEnv) load() error {
 				digestKey[k.Column] = true
 			}
 		}
+		for _, op := range e.ops { // 写进 / 按 / 比较 今天 的列: 值域 = 运行途中跨过的零点的两边和更早的一天(别的日期几乎碰不到 今天)
+			if op.Table != t {
+				continue
+			}
+			for _, c := range todayCols(op) {
+				h.pools[c] = todayPool()
+			}
+		}
 		for _, op := range e.ops { // 条件里的整数列: 值域加上 0(余额 / 库存用完的行,条件不满足要出现)
 			if op.Table != t || op.Cond == nil {
 				continue
@@ -373,6 +389,10 @@ func (e *progEnv) load() error {
 		}
 		n := cmdInitialRows
 		perm := e.rnd.Perm(max(len(e.keys[t]), n))
+		if days := e.todayKeys(t); days > 0 { // 主键里有 今天 的列: 前几个(人 / 类型 …)× 每一天都有行
+			n = days
+			perm = e.rnd.Perm(n)
+		}
 		if len(ct.PK) == 1 && h.entity[ct.PK[0]] && len(e.keys[t]) > nEntity { // 成对的东西的表(计数 / 对方): 先用和关系的两端相同的那些键(大约 3/4)
 			head := e.rnd.Perm(nEntity)[:nEntity*3/4]
 			rest := e.rnd.Perm(len(e.keys[t]) - nEntity)
@@ -584,6 +604,7 @@ func (e *progEnv) sample() map[string]any {
 			}
 		}
 	}
+	e.aimToday(set)
 	for _, op := range e.ops {
 		ts := e.state.Tables[op.Table]
 		var target command.Row
@@ -610,7 +631,7 @@ func (e *progEnv) sample() map[string]any {
 				}
 				target = findRow(ts, key)
 			case len(keyIns) > 0 && len(ts.Rows) > 0 && e.rnd.Intn(100) < 65:
-				rows := ts.Rows
+				rows := e.todayRows(op, ts.Rows)
 				if nn := nullRows(ts.Rows, op.Cond); len(nn) > 0 && e.rnd.Intn(2) == 0 { // 列 为空 / 不为空(G5): 一半挑满足它的行
 					rows = nn // (前面的请求把空值填掉以后,别的子句不满足的请求也还造得出)
 				}
@@ -687,7 +708,8 @@ func (e *progEnv) sample() map[string]any {
 			uniq := uniqueCols(ts.T)
 			var keyRow command.Row // 唯一键的列一起取: 已有的行(冲突 / 命中)或者新的键
 			if len(ts.Rows) > 0 && e.rnd.Intn(100) < 40 {
-				keyRow = ts.Rows[e.rnd.Intn(len(ts.Rows))]
+				rows := e.todayRows(op, ts.Rows)
+				keyRow = rows[e.rnd.Intn(len(rows))]
 			}
 			var fresh []any
 			if keyRow == nil {
@@ -1768,25 +1790,29 @@ func (e *progEnv) diff() []Result {
 	e.rnd.Shuffle(len(aims), func(i, j int) { aims[i], aims[j] = aims[j], aims[i] })
 	counts := map[progAim]int{}
 	var results []Result
-	for i, a := range aims {
+	one := func(i int, a progAim, reloads int) {
 		name := fmt.Sprintf("请求 #%02d 目标 %s", i+1, a)
 		req := e.find(a)
-		if req == nil { // 状态里没有合适的行了: 换一份新的随机初始状态再试
-			if err := e.load(); err != nil {
-				results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: false, Detail: "初始状态: " + err.Error()}))
-				continue
+		var loadErr error
+		for try := 0; req == nil && try < reloads; try++ { // 状态里没有合适的行了: 换一份新的随机初始状态再试
+			if loadErr = e.load(); loadErr != nil {
+				break
 			}
 			req = e.find(a)
 		}
+		if loadErr != nil {
+			results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: false, Detail: "初始状态: " + loadErr.Error()}))
+			return
+		}
 		if req == nil {
 			results = append(results, diffResult(Result{Spec: e.api.ID, Suite: "diff", Case: name, Passed: true, Detail: "跳过: 造不出命中目标的请求"}))
-			continue
+			return
 		}
 		res, want, _ := e.step(name, req)
 		results = append(results, res)
 		if want.Outcome == command.Invalid {
 			counts[progAim{-1, command.Invalid, 0}]++
-			continue
+			return
 		}
 		for k, o := range want.Ops {
 			if o.Ran {
@@ -1821,6 +1847,18 @@ func (e *progEnv) diff() []Result {
 			}
 		}
 	}
+	for i, a := range aims {
+		one(i, a, 1)
+	}
+	// 随机的状态里很少见的组合(例: 两个少见的条件要同时成立)有时凑不够 minOutcome 次: 再补几个请求,多换几份状态。
+	// 条件不变(还是每种结果 minOutcome 次);已经够的 API 一个请求都不多发
+	n := len(aims)
+	for _, a := range needs {
+		for try := 0; counts[a] < minOutcome && try < 2*minOutcome; try++ {
+			one(n, a, progReloads)
+			n++
+		}
+	}
 	var parts, weak []string
 	for _, a := range needs {
 		opName := "验证"
@@ -1832,7 +1870,7 @@ func (e *progEnv) diff() []Result {
 			weak = append(weak, a.String())
 		}
 	}
-	text := fmt.Sprintf("结果: %s(%d 个请求)", strings.Join(parts, " / "), len(aims))
+	text := fmt.Sprintf("结果: %s(%d 个请求)", strings.Join(parts, " / "), n)
 	if len(weak) > 0 {
 		text += fmt.Sprintf(" ✗ 少于 %d 次: %v", minOutcome, weak)
 	}
@@ -1853,7 +1891,7 @@ func (e *progEnv) faults() []Result {
 		for rep := 1; rep <= reps; rep++ {
 			name := fmt.Sprintf("故障注入: 第 %d 个写操作之后失败 #%d", k, rep)
 			req := e.findWrites(k)
-			for try := 0; req == nil && try < 8; try++ { // 这份随机初始状态里造不出来(例: 没有已下架的商品可以重新上架;仅当 / 跳过 的操作都执行的组合少见)→ 换一份
+			for try := 0; req == nil && try < progReloads; try++ { // 这份随机初始状态里造不出来(例: 没有已下架的商品可以重新上架;仅当 / 跳过 的操作都执行的组合少见)→ 换一份
 				if err := e.load(); err != nil {
 					break
 				}

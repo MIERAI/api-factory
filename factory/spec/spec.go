@@ -412,6 +412,13 @@ type SetCol struct {
 // NowValue: SetCol.Value 的"请求开始的时刻"。
 const NowValue = "now()"
 
+// TodayPrefix: 命令的表达式里的 今天('时区')(请求开始的时刻在领域的时区里的日期)。
+const TodayPrefix = "今天('"
+
+func usesNow(expr string) bool {
+	return strings.Contains(expr, NowValue) || strings.Contains(expr, TodayPrefix)
+}
+
 // UsesNow: 命令的值用到请求开始的时刻(例子要固定 现在)。
 func (c *Command) UsesNow() bool {
 	if c == nil {
@@ -424,11 +431,11 @@ func (c *Command) UsesNow() bool {
 	}
 	for _, op := range c.Ops {
 		for _, x := range append(append([]ColExpr{}, op.Key...), op.Values...) {
-			if strings.Contains(x.Expr, NowValue) {
+			if usesNow(x.Expr) {
 				return true
 			}
 		}
-		if strings.Contains(op.Cond, NowValue) {
+		if usesNow(op.Cond) {
 			return true
 		}
 	}

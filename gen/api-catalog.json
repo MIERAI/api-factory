@@ -2656,6 +2656,48 @@
     ]
   },
   {
+    "id": "runs.claim-daily-run",
+    "method": "ClaimDailyRun",
+    "summary": "登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次",
+    "path": "/factory.runs.v1.RunService/ClaimDailyRun",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "今天第一次 → 新的一行,1 次",
+        "request": {
+          "claim_id": "claim-001",
+          "job_type": "backup"
+        },
+        "response": {
+          "added": true,
+          "day": "2026-12-10"
+        }
+      },
+      {
+        "name": "第 5 次 → 刚好到上限",
+        "request": {
+          "claim_id": "claim-001",
+          "job_type": "import"
+        },
+        "response": {
+          "added": true,
+          "day": "2026-12-10"
+        }
+      },
+      {
+        "name": "今天已经 5 次,同一个 id 再提交 → 成功,次数不加",
+        "request": {
+          "claim_id": "claim-old",
+          "job_type": "export"
+        },
+        "response": {
+          "added": false,
+          "day": "2026-12-10"
+        }
+      }
+    ]
+  },
+  {
     "id": "runs.consume-job-quota",
     "method": "ConsumeJobQuota",
     "summary": "扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足",

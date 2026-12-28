@@ -377,6 +377,15 @@ run "对方: 可以加自己"                               $BA 's/txn\.And\((tx
 run "成对: 删好友只删一边"                           $BR 's/\{Name: "member_id", Value: m\.GetBuddyId\(\)\},\n(\s+)\{Name: "buddy_id", Value: me\},/{Name: "member_id", Value: me},\n$1\{Name: "buddy_id", Value: m.GetBuddyId()},/'
 run "删好友: 计数没减"                               $BR 's/Expr: txn\.Sub\(txn\.C\("n"\), txn\.V\(int32\(1\)\)\)/Expr: txn.C("n")/'
 run "跳过: 条件不成立当成错误"                       $BR 's/err != nil && txn\.ReasonOf\(err\) != txn\.Unmet \{/err != nil {/'
+# 今天(每天的次数上限: 类型 + 日期一行): 时区弄错 / 不用请求的时刻 / 没查上限 / 重复提交也加 → 差分测试(时钟跨过领域的时区的零点)要抓到
+DC=internal/handler/runs/claim_daily_run_gen.go
+LD=runtime/localdate/localdate.go
+run "今天: 时区弄错(Asia/Tokyo → UTC)"                 $DC 's/localdate\.Today\(ctx, "Asia\/Tokyo"\)/localdate.Today(ctx, "UTC")/g'
+run "今天: 时区弄错(换成西边的时区)"                   $DC 's/localdate\.Today\(ctx, "Asia\/Tokyo"\)/localdate.Today(ctx, "America\/New_York")/g'
+run "今天: 只有计数的键弄错时区"                       $DC 's/(Key: \[\]txn\.Col\{\n[^\n]*\n\s+\{Name: "day", Value: localdate\.Today\(ctx, )"Asia\/Tokyo"/$1"UTC"/'
+run "今天: 不是请求开始的时刻(另外读系统时钟)"         $LD 's/On\(clock\.Now\(ctx\), zone\)/On(time.Now(), zone)/; s/\z/\nvar _ = clock.Now\n/'
+run "每天的上限: 没查次数"                             $DC 's/\n\s+Cond:\s+txn\.Cmp\("<", txn\.C\("n"\), txn\.V\(int32\(5\)\)\),//'
+run "每天的上限: 重复提交也加"                         $DC 's/if created1 \{ \/\/ 仅当 登记\.新建\n(\s+if err := txn\.RunIn\(ctx, tx,\n\s+txn\.Op\{ \/\/ 加一)/if true {\n$1/'
 # 账号类写接口的小补充(docs/design/g5-small-writes.md): 前缀 / 为空 / 找不到时: 跳过 / 已更新 / 运营者 → 差分测试要抓到
 DR=internal/handler/devices/register_device_gen.go
 DV=internal/handler/devices/revoke_device_gen.go

@@ -1,0 +1,139 @@
+# ============================================================================
+# ClaimDailyRun: 登记一次手动执行(命令: 组合命令;每天的次数上限 = 任务类型 + 今天 一行计数)
+# ============================================================================
+API: ClaimDailyRun
+说明: 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+背景: 每天的次数上限的样例。计数按 任务类型 + 日期 一天一行,零点一过就是新的一行,没有清零的步骤;今天 和 现在 来自同一个时刻
+负责人: platform-team
+风险: 中
+访问: 公开
+
+种类: 组合命令
+同时抢: 否        # 一个任务类型一天最多 5 次成功
+
+输入:
+  claim_id: { 类型: 文本, 必填: 是, 长度: 8~64, 说明: 登记 id(调用方生成) }
+  job_type: { 类型: 文本, 必填: 是, 长度: 1~64, 说明: 任务类型 }
+
+操作:
+  - 登记:
+      幂等新建: job_daily_claims
+      键: [claim_id]
+      值: { claim_id: 输入.claim_id, job_type: 输入.job_type, day: 今天, claimed_at: 现在 }
+  - 当天:
+      幂等新建: job_daily_counts
+      键: [job_type, day]
+      值: { job_type: 输入.job_type, day: 今天, n: 0 }
+      仅当: 登记.新建
+  - 加一:
+      更新: job_daily_counts
+      键: { job_type: 输入.job_type, day: 今天 }
+      设置: { n: n + 1 }
+      仅当: 登记.新建
+      条件: "n < 5"
+      不满足: { 原因: DAILY_LIMIT, 错误: 资源耗尽 }
+      找不到时: "count not found"
+
+输出:
+  day:   { 说明: 登记的那一天(重复提交 = 第一次的那一天), 来自: 登记.day }
+  added: { 说明: 这次是不是新登记的(重复提交 = 否), 来自: 登记.新建 }
+
+业务规则:
+  - 情况: 这个任务类型今天登记了不到 5 次
+    结果: 登记,今天的次数加一
+  - 情况: 今天已经登记了 5 次
+    结果: DAILY_LIMIT(资源耗尽),什么都不写
+  - 情况: 同一个登记 id 再提交一次(今天已经 5 次也一样)
+    结果: 成功,次数不加,返回第一次登记的那一天
+  - 情况: 到了领域的时区的零点
+    结果: 新的一天从 0 次开始;昨天的行不变
+
+例子:
+  现在: "2026-12-10 10:00"
+  准备数据:
+    job_daily_claims:
+      - { claim_id: claim-old, job_type: export, day: "2026-12-10", claimed_at: "2026-12-10 09:00" }
+    job_daily_counts:
+      - { job_type: export, day: "2026-12-10", n: 5 }
+      - { job_type: import, day: "2026-12-10", n: 4 }
+      - { job_type: report, day: "2026-12-07", n: 5 }
+  用例:
+    - 说明: 今天第一次 → 新的一行,1 次
+      输入: { claim_id: claim-001, job_type: backup }
+      结果: { day: "2026-12-10", added: true }
+      之后:
+        job_daily_claims:
+          - { claim_id: claim-old, job_type: export, day: "2026-12-10" }
+          - { claim_id: claim-001, job_type: backup, day: "2026-12-10" }
+        job_daily_counts:
+          - { job_type: export, day: "2026-12-10", n: 5 }
+          - { job_type: import, day: "2026-12-10", n: 4 }
+          - { job_type: report, day: "2026-12-07", n: 5 }
+          - { job_type: backup, day: "2026-12-10", n: 1 }
+    - 说明: 第 5 次 → 刚好到上限
+      输入: { claim_id: claim-001, job_type: import }
+      结果: { day: "2026-12-10", added: true }
+      之后:
+        job_daily_claims:
+          - { claim_id: claim-old, job_type: export, day: "2026-12-10" }
+          - { claim_id: claim-001, job_type: import, day: "2026-12-10" }
+        job_daily_counts:
+          - { job_type: export, day: "2026-12-10", n: 5 }
+          - { job_type: import, day: "2026-12-10", n: 5 }
+          - { job_type: report, day: "2026-12-07", n: 5 }
+    - 说明: 今天已经 5 次 → DAILY_LIMIT,什么都不写
+      输入: { claim_id: claim-001, job_type: export }
+      错误: DAILY_LIMIT
+      之后: 不变
+    - 说明: 今天已经 5 次,同一个 id 再提交 → 成功,次数不加
+      输入: { claim_id: claim-old, job_type: export }
+      结果: { day: "2026-12-10", added: false }
+      之后: 不变
+    - 说明: 零点前一秒 → 还是今天,已经 5 次
+      现在: "2026-12-10 23:59:59"
+      输入: { claim_id: claim-001, job_type: export }
+      错误: DAILY_LIMIT
+      之后: 不变
+    - 说明: 正好零点 → 新的一天(UTC 还是 12-10 的下午),从 0 开始
+      现在: "2026-12-11 00:00:00"
+      输入: { claim_id: claim-001, job_type: export }
+      结果: { day: "2026-12-11", added: true }
+      之后:
+        job_daily_claims:
+          - { claim_id: claim-old, job_type: export, day: "2026-12-10" }
+          - { claim_id: claim-001, job_type: export, day: "2026-12-11" }
+        job_daily_counts:
+          - { job_type: export, day: "2026-12-10", n: 5 }
+          - { job_type: import, day: "2026-12-10", n: 4 }
+          - { job_type: report, day: "2026-12-07", n: 5 }
+          - { job_type: export, day: "2026-12-11", n: 1 }
+    - 说明: 早上 8 点(UTC 是前一天) → 按领域的时区算是 12-11
+      现在: "2026-12-11 08:00"
+      输入: { claim_id: claim-001, job_type: export }
+      结果: { day: "2026-12-11", added: true }
+      之后:
+        job_daily_claims:
+          - { claim_id: claim-old, job_type: export, day: "2026-12-10" }
+          - { claim_id: claim-001, job_type: export, day: "2026-12-11" }
+        job_daily_counts:
+          - { job_type: export, day: "2026-12-10", n: 5 }
+          - { job_type: import, day: "2026-12-10", n: 4 }
+          - { job_type: report, day: "2026-12-07", n: 5 }
+          - { job_type: export, day: "2026-12-11", n: 1 }
+    - 说明: 隔了几天 → 新的一行,以前的行不影响
+      输入: { claim_id: claim-001, job_type: report }
+      结果: { day: "2026-12-10", added: true }
+      之后:
+        job_daily_claims:
+          - { claim_id: claim-old, job_type: export, day: "2026-12-10" }
+          - { claim_id: claim-001, job_type: report, day: "2026-12-10" }
+        job_daily_counts:
+          - { job_type: export, day: "2026-12-10", n: 5 }
+          - { job_type: import, day: "2026-12-10", n: 4 }
+          - { job_type: report, day: "2026-12-07", n: 5 }
+          - { job_type: report, day: "2026-12-10", n: 1 }
+    - 说明: 昨天登记过的 id 今天再提交 → 返回昨天,今天的次数不加
+      现在: "2026-12-11 09:00"
+      输入: { claim_id: claim-old, job_type: export }
+      结果: { day: "2026-12-10", added: false }
+      之后: 不变

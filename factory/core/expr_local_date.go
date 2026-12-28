@@ -19,6 +19,16 @@ func LocalDate(x *Expr, zone string) *Expr {
 // Today: 今天(请求开始的时刻在领域的时区里的日期)。
 func Today(zone string) *Expr { return LocalDate(Now(), zone) }
 
+// DateIn: 参考实现 —— 时刻 t 在时区 zone 里的日期(命令的参考模型的 今天 也用它,factory/command)。
+func DateIn(t time.Time, zone string) (time.Time, error) {
+	loc, err := loadZone(zone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	y, m, d := t.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC), nil
+}
+
 func init() {
 	registerExpr(exprPrim{
 		op: "local_date",
@@ -45,12 +55,11 @@ func init() {
 			if err != nil || x == nil {
 				return nil, err
 			}
-			loc, err := loadZone(e.Zone)
+			d, err := DateIn(x.(time.Time), e.Zone)
 			if err != nil {
 				return nil, err
 			}
-			y, m, d := x.(time.Time).In(loc).Date()
-			return time.Date(y, m, d, 0, 0, 0, 0, time.UTC), nil
+			return d, nil
 		},
 		sql: func(g *sqlGen, e *Expr, lv *sqlLevel, _ bool) (string, error) {
 			x, err := g.expr(e.Args[0], lv)

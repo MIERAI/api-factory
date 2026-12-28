@@ -82,6 +82,116 @@ func (RunStatus) EnumDescriptor() ([]byte, []int) {
 	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{0}
 }
 
+// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+type ClaimDailyRunRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 登记 id(调用方生成)
+	ClaimId string `protobuf:"bytes,1,opt,name=claim_id,json=claimId,proto3" json:"claim_id,omitempty"`
+	// 任务类型
+	JobType       string `protobuf:"bytes,2,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClaimDailyRunRequest) Reset() {
+	*x = ClaimDailyRunRequest{}
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClaimDailyRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClaimDailyRunRequest) ProtoMessage() {}
+
+func (x *ClaimDailyRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClaimDailyRunRequest.ProtoReflect.Descriptor instead.
+func (*ClaimDailyRunRequest) Descriptor() ([]byte, []int) {
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ClaimDailyRunRequest) GetClaimId() string {
+	if x != nil {
+		return x.ClaimId
+	}
+	return ""
+}
+
+func (x *ClaimDailyRunRequest) GetJobType() string {
+	if x != nil {
+		return x.JobType
+	}
+	return ""
+}
+
+// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+type ClaimDailyRunResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 登记的那一天(重复提交 = 第一次的那一天)
+	Day string `protobuf:"bytes,1,opt,name=day,proto3" json:"day,omitempty"`
+	// 这次是不是新登记的(重复提交 = 否)
+	Added         bool `protobuf:"varint,2,opt,name=added,proto3" json:"added,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClaimDailyRunResponse) Reset() {
+	*x = ClaimDailyRunResponse{}
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClaimDailyRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClaimDailyRunResponse) ProtoMessage() {}
+
+func (x *ClaimDailyRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClaimDailyRunResponse.ProtoReflect.Descriptor instead.
+func (*ClaimDailyRunResponse) Descriptor() ([]byte, []int) {
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ClaimDailyRunResponse) GetDay() string {
+	if x != nil {
+		return x.Day
+	}
+	return ""
+}
+
+func (x *ClaimDailyRunResponse) GetAdded() bool {
+	if x != nil {
+		return x.Added
+	}
+	return false
+}
+
 // 扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足
 type ConsumeJobQuotaRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -95,7 +205,7 @@ type ConsumeJobQuotaRequest struct {
 
 func (x *ConsumeJobQuotaRequest) Reset() {
 	*x = ConsumeJobQuotaRequest{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[0]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -107,7 +217,7 @@ func (x *ConsumeJobQuotaRequest) String() string {
 func (*ConsumeJobQuotaRequest) ProtoMessage() {}
 
 func (x *ConsumeJobQuotaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[0]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -120,7 +230,7 @@ func (x *ConsumeJobQuotaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsumeJobQuotaRequest.ProtoReflect.Descriptor instead.
 func (*ConsumeJobQuotaRequest) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{0}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ConsumeJobQuotaRequest) GetJobType() string {
@@ -152,7 +262,7 @@ type ConsumeJobQuotaResponse struct {
 
 func (x *ConsumeJobQuotaResponse) Reset() {
 	*x = ConsumeJobQuotaResponse{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[1]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -164,7 +274,7 @@ func (x *ConsumeJobQuotaResponse) String() string {
 func (*ConsumeJobQuotaResponse) ProtoMessage() {}
 
 func (x *ConsumeJobQuotaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[1]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -177,7 +287,7 @@ func (x *ConsumeJobQuotaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsumeJobQuotaResponse.ProtoReflect.Descriptor instead.
 func (*ConsumeJobQuotaResponse) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{1}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ConsumeJobQuotaResponse) GetJobType() string {
@@ -214,7 +324,7 @@ type StartJobRunRequest struct {
 
 func (x *StartJobRunRequest) Reset() {
 	*x = StartJobRunRequest{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[2]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -226,7 +336,7 @@ func (x *StartJobRunRequest) String() string {
 func (*StartJobRunRequest) ProtoMessage() {}
 
 func (x *StartJobRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[2]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -239,7 +349,7 @@ func (x *StartJobRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartJobRunRequest.ProtoReflect.Descriptor instead.
 func (*StartJobRunRequest) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{2}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *StartJobRunRequest) GetJobType() string {
@@ -275,7 +385,7 @@ type StartJobRunResponse struct {
 
 func (x *StartJobRunResponse) Reset() {
 	*x = StartJobRunResponse{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[3]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -287,7 +397,7 @@ func (x *StartJobRunResponse) String() string {
 func (*StartJobRunResponse) ProtoMessage() {}
 
 func (x *StartJobRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[3]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -300,7 +410,7 @@ func (x *StartJobRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartJobRunResponse.ProtoReflect.Descriptor instead.
 func (*StartJobRunResponse) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{3}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *StartJobRunResponse) GetRunId() int64 {
@@ -353,7 +463,7 @@ type SubmitJobRequestRequest struct {
 
 func (x *SubmitJobRequestRequest) Reset() {
 	*x = SubmitJobRequestRequest{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[4]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -365,7 +475,7 @@ func (x *SubmitJobRequestRequest) String() string {
 func (*SubmitJobRequestRequest) ProtoMessage() {}
 
 func (x *SubmitJobRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[4]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -378,7 +488,7 @@ func (x *SubmitJobRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitJobRequestRequest.ProtoReflect.Descriptor instead.
 func (*SubmitJobRequestRequest) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{4}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SubmitJobRequestRequest) GetRequestId() string {
@@ -421,7 +531,7 @@ type SubmitJobRequestResponse struct {
 
 func (x *SubmitJobRequestResponse) Reset() {
 	*x = SubmitJobRequestResponse{}
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[5]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -433,7 +543,7 @@ func (x *SubmitJobRequestResponse) String() string {
 func (*SubmitJobRequestResponse) ProtoMessage() {}
 
 func (x *SubmitJobRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_factory_runs_v1_runs_proto_msgTypes[5]
+	mi := &file_factory_runs_v1_runs_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -446,7 +556,7 @@ func (x *SubmitJobRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitJobRequestResponse.ProtoReflect.Descriptor instead.
 func (*SubmitJobRequestResponse) Descriptor() ([]byte, []int) {
-	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{5}
+	return file_factory_runs_v1_runs_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SubmitJobRequestResponse) GetRequestId() string {
@@ -488,7 +598,13 @@ var File_factory_runs_v1_runs_proto protoreflect.FileDescriptor
 
 const file_factory_runs_v1_runs_proto_rawDesc = "" +
 	"\n" +
-	"\x1afactory/runs/v1/runs.proto\x12\x0ffactory.runs.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"`\n" +
+	"\x1afactory/runs/v1/runs.proto\x12\x0ffactory.runs.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"b\n" +
+	"\x14ClaimDailyRunRequest\x12$\n" +
+	"\bclaim_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\b\x18@R\aclaimId\x12$\n" +
+	"\bjob_type\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\ajobType\"?\n" +
+	"\x15ClaimDailyRunResponse\x12\x10\n" +
+	"\x03day\x18\x01 \x01(\tR\x03day\x12\x14\n" +
+	"\x05added\x18\x02 \x01(\bR\x05added\"`\n" +
 	"\x16ConsumeJobQuotaRequest\x12$\n" +
 	"\bjob_type\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\ajobType\x12 \n" +
 	"\x05count\x18\x02 \x01(\x05B\n" +
@@ -526,9 +642,10 @@ const file_factory_runs_v1_runs_proto_rawDesc = "" +
 	"\x16RUN_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RUN_STATUS_RUNNING\x10\x01\x12\x13\n" +
 	"\x0fRUN_STATUS_DONE\x10\x02\x12\x15\n" +
-	"\x11RUN_STATUS_FAILED\x10\x032\xb5\x02\n" +
+	"\x11RUN_STATUS_FAILED\x10\x032\x95\x03\n" +
 	"\n" +
-	"RunService\x12d\n" +
+	"RunService\x12^\n" +
+	"\rClaimDailyRun\x12%.factory.runs.v1.ClaimDailyRunRequest\x1a&.factory.runs.v1.ClaimDailyRunResponse\x12d\n" +
 	"\x0fConsumeJobQuota\x12'.factory.runs.v1.ConsumeJobQuotaRequest\x1a(.factory.runs.v1.ConsumeJobQuotaResponse\x12X\n" +
 	"\vStartJobRun\x12#.factory.runs.v1.StartJobRunRequest\x1a$.factory.runs.v1.StartJobRunResponse\x12g\n" +
 	"\x10SubmitJobRequest\x12(.factory.runs.v1.SubmitJobRequestRequest\x1a).factory.runs.v1.SubmitJobRequestResponseB'Z%apifactory/gen/factory/runs/v1;runsv1b\x06proto3"
@@ -546,30 +663,34 @@ func file_factory_runs_v1_runs_proto_rawDescGZIP() []byte {
 }
 
 var file_factory_runs_v1_runs_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_factory_runs_v1_runs_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_factory_runs_v1_runs_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_factory_runs_v1_runs_proto_goTypes = []any{
 	(RunStatus)(0),                   // 0: factory.runs.v1.RunStatus
-	(*ConsumeJobQuotaRequest)(nil),   // 1: factory.runs.v1.ConsumeJobQuotaRequest
-	(*ConsumeJobQuotaResponse)(nil),  // 2: factory.runs.v1.ConsumeJobQuotaResponse
-	(*StartJobRunRequest)(nil),       // 3: factory.runs.v1.StartJobRunRequest
-	(*StartJobRunResponse)(nil),      // 4: factory.runs.v1.StartJobRunResponse
-	(*SubmitJobRequestRequest)(nil),  // 5: factory.runs.v1.SubmitJobRequestRequest
-	(*SubmitJobRequestResponse)(nil), // 6: factory.runs.v1.SubmitJobRequestResponse
-	(*timestamppb.Timestamp)(nil),    // 7: google.protobuf.Timestamp
+	(*ClaimDailyRunRequest)(nil),     // 1: factory.runs.v1.ClaimDailyRunRequest
+	(*ClaimDailyRunResponse)(nil),    // 2: factory.runs.v1.ClaimDailyRunResponse
+	(*ConsumeJobQuotaRequest)(nil),   // 3: factory.runs.v1.ConsumeJobQuotaRequest
+	(*ConsumeJobQuotaResponse)(nil),  // 4: factory.runs.v1.ConsumeJobQuotaResponse
+	(*StartJobRunRequest)(nil),       // 5: factory.runs.v1.StartJobRunRequest
+	(*StartJobRunResponse)(nil),      // 6: factory.runs.v1.StartJobRunResponse
+	(*SubmitJobRequestRequest)(nil),  // 7: factory.runs.v1.SubmitJobRequestRequest
+	(*SubmitJobRequestResponse)(nil), // 8: factory.runs.v1.SubmitJobRequestResponse
+	(*timestamppb.Timestamp)(nil),    // 9: google.protobuf.Timestamp
 }
 var file_factory_runs_v1_runs_proto_depIdxs = []int32{
-	7, // 0: factory.runs.v1.ConsumeJobQuotaResponse.updated_at:type_name -> google.protobuf.Timestamp
+	9, // 0: factory.runs.v1.ConsumeJobQuotaResponse.updated_at:type_name -> google.protobuf.Timestamp
 	0, // 1: factory.runs.v1.StartJobRunResponse.status:type_name -> factory.runs.v1.RunStatus
-	7, // 2: factory.runs.v1.StartJobRunResponse.started_at:type_name -> google.protobuf.Timestamp
-	7, // 3: factory.runs.v1.SubmitJobRequestResponse.received_at:type_name -> google.protobuf.Timestamp
-	1, // 4: factory.runs.v1.RunService.ConsumeJobQuota:input_type -> factory.runs.v1.ConsumeJobQuotaRequest
-	3, // 5: factory.runs.v1.RunService.StartJobRun:input_type -> factory.runs.v1.StartJobRunRequest
-	5, // 6: factory.runs.v1.RunService.SubmitJobRequest:input_type -> factory.runs.v1.SubmitJobRequestRequest
-	2, // 7: factory.runs.v1.RunService.ConsumeJobQuota:output_type -> factory.runs.v1.ConsumeJobQuotaResponse
-	4, // 8: factory.runs.v1.RunService.StartJobRun:output_type -> factory.runs.v1.StartJobRunResponse
-	6, // 9: factory.runs.v1.RunService.SubmitJobRequest:output_type -> factory.runs.v1.SubmitJobRequestResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
+	9, // 2: factory.runs.v1.StartJobRunResponse.started_at:type_name -> google.protobuf.Timestamp
+	9, // 3: factory.runs.v1.SubmitJobRequestResponse.received_at:type_name -> google.protobuf.Timestamp
+	1, // 4: factory.runs.v1.RunService.ClaimDailyRun:input_type -> factory.runs.v1.ClaimDailyRunRequest
+	3, // 5: factory.runs.v1.RunService.ConsumeJobQuota:input_type -> factory.runs.v1.ConsumeJobQuotaRequest
+	5, // 6: factory.runs.v1.RunService.StartJobRun:input_type -> factory.runs.v1.StartJobRunRequest
+	7, // 7: factory.runs.v1.RunService.SubmitJobRequest:input_type -> factory.runs.v1.SubmitJobRequestRequest
+	2, // 8: factory.runs.v1.RunService.ClaimDailyRun:output_type -> factory.runs.v1.ClaimDailyRunResponse
+	4, // 9: factory.runs.v1.RunService.ConsumeJobQuota:output_type -> factory.runs.v1.ConsumeJobQuotaResponse
+	6, // 10: factory.runs.v1.RunService.StartJobRun:output_type -> factory.runs.v1.StartJobRunResponse
+	8, // 11: factory.runs.v1.RunService.SubmitJobRequest:output_type -> factory.runs.v1.SubmitJobRequestResponse
+	8, // [8:12] is the sub-list for method output_type
+	4, // [4:8] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
 	4, // [4:4] is the sub-list for extension extendee
 	0, // [0:4] is the sub-list for field type_name
@@ -586,7 +707,7 @@ func file_factory_runs_v1_runs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_factory_runs_v1_runs_proto_rawDesc), len(file_factory_runs_v1_runs_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

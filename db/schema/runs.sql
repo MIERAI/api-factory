@@ -31,3 +31,19 @@ CREATE TABLE IF NOT EXISTS job_requests (
     priority    INTEGER     NOT NULL CHECK (priority BETWEEN 1 AND 9),
     received_at TIMESTAMPTZ NOT NULL
 );
+
+-- 手动执行的登记(调用方带登记 id: 重复提交同一个 id 只登记一次)。每个任务类型每天有次数上限
+CREATE TABLE IF NOT EXISTS job_daily_claims (
+    claim_id   TEXT        PRIMARY KEY CHECK (length(claim_id) BETWEEN 8 AND 64),
+    job_type   TEXT        NOT NULL CHECK (length(job_type) BETWEEN 1 AND 64),
+    day        DATE        NOT NULL,        -- 登记的那一天(领域的时区)
+    claimed_at TIMESTAMPTZ NOT NULL
+);
+
+-- 每个任务类型每天登记了几次(一天一行: 换了一天 = 新的一行,不用清零)
+CREATE TABLE IF NOT EXISTS job_daily_counts (
+    job_type   TEXT        NOT NULL CHECK (length(job_type) BETWEEN 1 AND 64),
+    day        DATE        NOT NULL,
+    n          INTEGER     NOT NULL DEFAULT 0 CHECK (n >= 0 AND n <= 5),        -- 每天最多 5 次(ClaimDailyRun 的条件;数据库兜底)
+    PRIMARY KEY (job_type, day)
+);

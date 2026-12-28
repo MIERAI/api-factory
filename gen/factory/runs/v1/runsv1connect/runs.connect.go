@@ -36,6 +36,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// RunServiceClaimDailyRunProcedure is the fully-qualified name of the RunService's ClaimDailyRun
+	// RPC.
+	RunServiceClaimDailyRunProcedure = "/factory.runs.v1.RunService/ClaimDailyRun"
 	// RunServiceConsumeJobQuotaProcedure is the fully-qualified name of the RunService's
 	// ConsumeJobQuota RPC.
 	RunServiceConsumeJobQuotaProcedure = "/factory.runs.v1.RunService/ConsumeJobQuota"
@@ -48,6 +51,8 @@ const (
 
 // RunServiceClient is a client for the factory.runs.v1.RunService service.
 type RunServiceClient interface {
+	// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+	ClaimDailyRun(context.Context, *connect.Request[v1.ClaimDailyRunRequest]) (*connect.Response[v1.ClaimDailyRunResponse], error)
 	// 扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足
 	ConsumeJobQuota(context.Context, *connect.Request[v1.ConsumeJobQuotaRequest]) (*connect.Response[v1.ConsumeJobQuotaResponse], error)
 	// 开始一次任务的执行。扣一次这个任务类型的额度,新建执行记录(执行中),写第一条日志。三件事一起成功或者一起不做
@@ -67,6 +72,12 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 	baseURL = strings.TrimRight(baseURL, "/")
 	runServiceMethods := v1.File_factory_runs_v1_runs_proto.Services().ByName("RunService").Methods()
 	return &runServiceClient{
+		claimDailyRun: connect.NewClient[v1.ClaimDailyRunRequest, v1.ClaimDailyRunResponse](
+			httpClient,
+			baseURL+RunServiceClaimDailyRunProcedure,
+			connect.WithSchema(runServiceMethods.ByName("ClaimDailyRun")),
+			connect.WithClientOptions(opts...),
+		),
 		consumeJobQuota: connect.NewClient[v1.ConsumeJobQuotaRequest, v1.ConsumeJobQuotaResponse](
 			httpClient,
 			baseURL+RunServiceConsumeJobQuotaProcedure,
@@ -90,9 +101,15 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 
 // runServiceClient implements RunServiceClient.
 type runServiceClient struct {
+	claimDailyRun    *connect.Client[v1.ClaimDailyRunRequest, v1.ClaimDailyRunResponse]
 	consumeJobQuota  *connect.Client[v1.ConsumeJobQuotaRequest, v1.ConsumeJobQuotaResponse]
 	startJobRun      *connect.Client[v1.StartJobRunRequest, v1.StartJobRunResponse]
 	submitJobRequest *connect.Client[v1.SubmitJobRequestRequest, v1.SubmitJobRequestResponse]
+}
+
+// ClaimDailyRun calls factory.runs.v1.RunService.ClaimDailyRun.
+func (c *runServiceClient) ClaimDailyRun(ctx context.Context, req *connect.Request[v1.ClaimDailyRunRequest]) (*connect.Response[v1.ClaimDailyRunResponse], error) {
+	return c.claimDailyRun.CallUnary(ctx, req)
 }
 
 // ConsumeJobQuota calls factory.runs.v1.RunService.ConsumeJobQuota.
@@ -112,6 +129,8 @@ func (c *runServiceClient) SubmitJobRequest(ctx context.Context, req *connect.Re
 
 // RunServiceHandler is an implementation of the factory.runs.v1.RunService service.
 type RunServiceHandler interface {
+	// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+	ClaimDailyRun(context.Context, *connect.Request[v1.ClaimDailyRunRequest]) (*connect.Response[v1.ClaimDailyRunResponse], error)
 	// 扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足
 	ConsumeJobQuota(context.Context, *connect.Request[v1.ConsumeJobQuotaRequest]) (*connect.Response[v1.ConsumeJobQuotaResponse], error)
 	// 开始一次任务的执行。扣一次这个任务类型的额度,新建执行记录(执行中),写第一条日志。三件事一起成功或者一起不做
@@ -127,6 +146,12 @@ type RunServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	runServiceMethods := v1.File_factory_runs_v1_runs_proto.Services().ByName("RunService").Methods()
+	runServiceClaimDailyRunHandler := connect.NewUnaryHandler(
+		RunServiceClaimDailyRunProcedure,
+		svc.ClaimDailyRun,
+		connect.WithSchema(runServiceMethods.ByName("ClaimDailyRun")),
+		connect.WithHandlerOptions(opts...),
+	)
 	runServiceConsumeJobQuotaHandler := connect.NewUnaryHandler(
 		RunServiceConsumeJobQuotaProcedure,
 		svc.ConsumeJobQuota,
@@ -147,6 +172,8 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 	)
 	return "/factory.runs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case RunServiceClaimDailyRunProcedure:
+			runServiceClaimDailyRunHandler.ServeHTTP(w, r)
 		case RunServiceConsumeJobQuotaProcedure:
 			runServiceConsumeJobQuotaHandler.ServeHTTP(w, r)
 		case RunServiceStartJobRunProcedure:
@@ -161,6 +188,10 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 
 // UnimplementedRunServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRunServiceHandler struct{}
+
+func (UnimplementedRunServiceHandler) ClaimDailyRun(context.Context, *connect.Request[v1.ClaimDailyRunRequest]) (*connect.Response[v1.ClaimDailyRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.runs.v1.RunService.ClaimDailyRun is not implemented"))
+}
 
 func (UnimplementedRunServiceHandler) ConsumeJobQuota(context.Context, *connect.Request[v1.ConsumeJobQuotaRequest]) (*connect.Response[v1.ConsumeJobQuotaResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.runs.v1.RunService.ConsumeJobQuota is not implemented"))

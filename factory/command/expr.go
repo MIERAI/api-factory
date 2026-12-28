@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"apifactory/factory/ir"
@@ -87,6 +88,7 @@ func FlagType(flag string) string {
 //	信封.id     消息的 id(envelope.id,文本;例: 以事件 id 为主键的通知记录)
 //	如果 条件 则 值 否则 值   条件只用 输入 / 项 / 常量(例: 模拟支付 如果 消息.amount <= 100000 则 SUCCEEDED 否则 FAILED)
 //	空          空值(只能写进可以为空的列;如果 的分支里用)
+//	今天        现在 在领域的时区里的日期(日期的列;请求的组合命令)。spec 里规范化成 今天('Asia/Tokyo')
 const (
 	// G7: 验证.名字 = 验证 得到 的字段;验证.方式 = 认出来的方式的名字(docs/design/g7-code-verify.md)
 	VerifyPrefix  = "验证."
@@ -98,6 +100,7 @@ const (
 	MessagePrefix = "消息."
 	ItemPrefix    = "项."
 	EnvPrefix     = "信封."
+	TodayWord     = "今天"
 )
 
 var cmpWords = map[string]bool{"=": true, "<>": true, "<": true, "<=": true, ">": true, ">=": true}
@@ -294,6 +297,20 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		return &ir.CmdExpr{Op: "dur", Value: strconv.FormatInt(n*durUnits[u], 10)}, nil
 	case t == "现在" || t == "now()":
 		return &ir.CmdExpr{Op: "now"}, nil
+	case t == TodayWord: // 设计稿: 今天(时区 = 领域的);spec: 今天('时区')
+		x := &ir.CmdExpr{Op: "today", Type: "date"}
+		if p.peek() != "(" {
+			return x, nil
+		}
+		as, err := p.args(TodayWord)
+		if err != nil {
+			return nil, err
+		}
+		if len(as) != 1 || as[0].Op != "const" || as[0].Type != "text" || as[0].Value == "" {
+			return nil, fmt.Errorf("今天(…) 的括号里只能是时区的名字(设计稿写 今天,时区写在领域里)")
+		}
+		x.Name = as[0].Value
+		return x, nil
 	case strings.HasPrefix(t, VerifyPrefix):
 		name := strings.TrimPrefix(t, VerifyPrefix)
 		if name == MethodWord {
@@ -508,6 +525,8 @@ type Scope struct {
 	Flag func(op, flag string) error
 	// G7: 验证.名字 的类型(nil = 没有 验证)
 	Verified func(name string) (typ string, ok bool)
+	// 今天 的时区(设计编译器 = 领域的时区;编译器 = 空: spec 的 今天('时区') 已经写明)
+	Zone string
 }
 
 // Resolve: 给树加上类型(Type),名字 → 列 / 枚举的值;want = 这个值要写进的列的类型("" = 条件)。
@@ -632,6 +651,8 @@ func typeHint(x *ir.CmdExpr, sc Scope) (string, error) {
 		return FlagType(x.Name), nil
 	case "now", "now_add":
 		return "timestamptz", nil
+	case "today":
+		return "date", nil
 	case "+", "-", "*":
 		ta, err := typeHint(x.Args[0], sc)
 		if err != nil || ta != "" {
@@ -815,6 +836,24 @@ func resolveValue(x *ir.CmdExpr, sc Scope, want, wantTable, wantCol string) (str
 		}
 		x.Type = "timestamptz"
 		return "timestamptz", nil
+	case "today":
+		if sc.Gen == nil {
+			return "", fmt.Errorf("今天 只能用在请求的组合命令里")
+		}
+		switch {
+		case x.Name == "":
+			x.Name = sc.Zone
+		case sc.Zone != "" && x.Name != sc.Zone:
+			return "", fmt.Errorf("今天('%s'): 时区写在领域里(领域的时区是 %s),这里写 今天", x.Name, sc.Zone)
+		}
+		if x.Name == "" {
+			return "", fmt.Errorf("今天: 没有时区")
+		}
+		if _, err := time.LoadLocation(x.Name); err != nil {
+			return "", fmt.Errorf("今天: 时区 %q 无法识别: %w", x.Name, err)
+		}
+		x.Type = "date"
+		return "date", nil
 	case "dur":
 		return "", fmt.Errorf("时长只能写在 现在 + / - 的后面")
 	case "verified": // G7
@@ -994,6 +1033,8 @@ func Format(x *ir.CmdExpr) string {
 		return x.Name
 	case "now":
 		return "now()"
+	case "today":
+		return TodayWord + "('" + x.Name + "')"
 	case "now_add":
 		n, _ := strconv.ParseInt(x.Value, 10, 64)
 		if n < 0 {

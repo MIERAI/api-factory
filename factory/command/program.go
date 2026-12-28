@@ -14,6 +14,7 @@ import (
 
 	"github.com/MIERAI/api-factory/runtime/secret"
 
+	"apifactory/factory/core"
 	"apifactory/factory/ir"
 )
 
@@ -619,6 +620,16 @@ func (ec *evalCtx) eval(x *ir.CmdExpr) (any, error) {
 			return secret.Digest(parts[0]), nil
 		}
 		return secret.SignWith(secret.TestKey(x.Name), parts...), nil
+	case "today": // 今天: 核心元件 local_date 的求值器(元件认证里和 Postgres 的 AT TIME ZONE 比过),不用生成的代码用的 localdate
+		t, err := time.Parse(time.RFC3339Nano, fmt.Sprint(ec.now))
+		if err != nil {
+			return nil, fmt.Errorf("now %v: %w", ec.now, err)
+		}
+		d, err := core.DateIn(t, x.Name)
+		if err != nil {
+			return nil, fmt.Errorf("今天: %w", err)
+		}
+		return Canon("date", d)
 	case "now_add": // 现在 ± 时长(G2)
 		t, err := time.Parse(time.RFC3339Nano, fmt.Sprint(ec.now))
 		if err != nil {

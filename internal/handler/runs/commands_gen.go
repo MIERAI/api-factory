@@ -40,7 +40,9 @@ func writeError(err error) error {
 }
 
 // reasonCodes: 设计稿里写了错误码的业务原因码(G7: 不满足 / 找不到时 / 验证 的 { 原因, 错误 })。没写的 = FAILED_PRECONDITION。
-var reasonCodes = map[string]connect.Code{}
+var reasonCodes = map[string]connect.Code{
+	"DAILY_LIMIT": connect.CodeResourceExhausted,
+}
 
 // ReasonError: 业务原因码 → 错误(错误码按 reasonCodes;消息以原因码开头 + google.rpc.ErrorInfo 的 reason)。
 func ReasonError(reason, msg string) error {

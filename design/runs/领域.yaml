@@ -45,6 +45,26 @@
       job_type:    任务类型
       priority:    优先级(1~9)
       received_at: 收到的时间(第一次)
+  job_daily_claims:
+    说明: 手动执行的登记。调用方带登记 id(8~64 个字符),重复提交只登记一次
+    主键: [claim_id]
+    更新方式: 可以更新
+    列:
+      claim_id:   登记 id
+      job_type:   任务类型
+      day:        登记的那一天(领域的时区里的日期)
+      claimed_at: 登记的时间
+  job_daily_counts:
+    说明: 每个任务类型每天登记了几次(一天一行;换了一天 = 新的一行,不用清零)
+    主键: [job_type, day]
+    更新方式: 可以更新
+    列:
+      job_type: 任务类型
+      day:      哪一天(领域的时区里的日期)
+      n:        登记的次数
+    规则:
+      - 规则: 次数在 0 到 5 之间
+        数据库保证: 是
 
 枚举:
   RunStatus:
