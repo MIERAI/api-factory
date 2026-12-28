@@ -89,6 +89,10 @@ API: ClaimDailyRun
       输入: { claim_id: claim-old, job_type: export }
       结果: { day: "2026-12-10", added: false }
       之后: 不变
+    - 说明: 同一个 id 再提交,任务类型不一样 → 只看 id,成功,哪个类型的次数都不加
+      输入: { claim_id: claim-old, job_type: import }
+      结果: { day: "2026-12-10", added: false }
+      之后: 不变
     - 说明: 零点前一秒 → 还是今天,已经 5 次
       现在: "2026-12-10 23:59:59"
       输入: { claim_id: claim-001, job_type: export }

@@ -83,6 +83,8 @@ behavior:
       then: 成功,次数不加,返回第一次登记的那一天
     - when: 到了领域的时区的零点
       then: 新的一天从 0 次开始;昨天的行不变
+    - when: 同一个登记 id 再提交，任务类型和第一次不一样
+      then: 按重复提交处理：成功，added = 否，返回第一次登记的那一天；不新登记，哪个任务类型的次数都不加，第一次的任务类型不变
 acceptance:
     fixtures:
         job_daily_claims:
@@ -180,6 +182,19 @@ acceptance:
           request:
             claim_id: claim-old
             job_type: export
+          expect:
+            code: OK
+            response:
+                added: false
+                day: "2026-12-10"
+          steps: []
+          now: "2026-12-10T01:00:00Z"
+          after:
+            unchanged: true
+        - name: 同一个 id 再提交,任务类型不一样 → 只看 id,成功,哪个类型的次数都不加
+          request:
+            claim_id: claim-old
+            job_type: import
           expect:
             code: OK
             response:
@@ -314,4 +329,6 @@ acceptance:
           after:
             unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: '同一个登记 id 再提交时，如果任务类型和第一次不一样(例: claim-old 第一次是 export，这次传 import)，应该怎么处理?'
+      decision: 保持现在的行为(只看登记 id)
