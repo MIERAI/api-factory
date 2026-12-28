@@ -23,6 +23,9 @@ enum RunStatus {
 
 // 任务的执行。每个任务类型有执行额度,开始执行时扣一次额度并留下执行记录和第一条日志
 service RunService {
+  // 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+  rpc ClaimDailyRun(ClaimDailyRunRequest) returns (ClaimDailyRunResponse);
+
   // 扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足
   rpc ConsumeJobQuota(ConsumeJobQuotaRequest) returns (ConsumeJobQuotaResponse);
 
@@ -31,6 +34,22 @@ service RunService {
 
   // 登记一个任务的执行请求。同一个请求 id 再次提交时不再登记,返回第一次登记的内容
   rpc SubmitJobRequest(SubmitJobRequestRequest) returns (SubmitJobRequestResponse);
+}
+
+// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+message ClaimDailyRunRequest {
+  // 登记 id(调用方生成)
+  string claim_id = 1 [(buf.validate.field).string.min_len = 8, (buf.validate.field).string.max_len = 64];
+  // 任务类型
+  string job_type = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+}
+
+// 登记一次任务的手动执行。每个任务类型每天(领域的时区的一天)最多 5 次,同一个登记 id 重复提交只算一次
+message ClaimDailyRunResponse {
+  // 登记的那一天(重复提交 = 第一次的那一天)
+  string day = 1;
+  // 这次是不是新登记的(重复提交 = 否)
+  bool added = 2;
 }
 
 // 扣一个任务类型的执行额度(次数)。剩下的额度不够时不扣,返回额度不足

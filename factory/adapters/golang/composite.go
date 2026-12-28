@@ -119,6 +119,9 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 			return "secret.Digest(" + parts[0] + ")", nil
 		}
 		return "secret.MustSign(" + strings.Join(parts, ", ") + ")", nil
+	case "today": // 今天: 同一个 clock.Now(ctx) 在领域的时区里的日期
+		g.use(runtimeModule+"/localdate", "")
+		return fmt.Sprintf("localdate.Today(ctx, %q)", x.Name), nil
 	case "now_add": // 现在 ± 时长(G2)
 		g.use(runtimeModule+"/clock", "")
 		g.use("time", "")
@@ -211,7 +214,7 @@ func (cg *cmdGen) expr(x *ir.CmdExpr) (string, error) {
 
 func (cg *cmdGen) col(v ir.CommandVal) (string, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "go", "gen", "digest", "sign", "now_add", "verified":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "go", "gen", "digest", "sign", "now_add", "today", "verified":
 		x, err := cg.value(v.Expr)
 		if err != nil {
 			return "", err

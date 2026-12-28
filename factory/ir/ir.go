@@ -860,7 +860,7 @@ func (x *CmdExpr) UsesNow() bool {
 	if x == nil {
 		return false
 	}
-	if x.Op == "now" || x.Op == "now_add" {
+	if x.Op == "now" || x.Op == "now_add" || x.Op == "today" {
 		return true
 	}
 	for _, a := range x.Args {

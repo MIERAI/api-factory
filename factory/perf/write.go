@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MIERAI/api-factory/runtime/localdate"
 	"github.com/MIERAI/api-factory/runtime/secret"
 	"github.com/MIERAI/api-factory/runtime/txn"
 	"github.com/jackc/pgx/v5"
@@ -564,8 +565,11 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 		sel = append(sel, "p."+pgx.Identifier{c}.Sanitize()+"::text")
 	}
 	var pk []string // stable order and identity of a row (its primary key; updates change other columns)
+	today := todayKeyCols(ws.ops, t.name)
 	for _, c := range t.keyCols() {
-		pk = append(pk, "p."+pgx.Identifier{c}.Sanitize()+"::text")
+		if !today[c] {
+			pk = append(pk, "p."+pgx.Identifier{c}.Sanitize()+"::text")
+		}
 	}
 	if len(pk) == 0 {
 		pk = []string{"p.ctid::text"}
@@ -586,6 +590,7 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 	}
 	var out [][]*string
 	var ids []string
+	seen := map[string]bool{}
 	for rows.Next() {
 		var id string
 		r := make([]*string, len(cols))
@@ -597,8 +602,11 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 			rows.Close()
 			return nil, err
 		}
-		if ws.used[t.name+"|"+id] {
+		if ws.used[t.name+"|"+id] || seen[id] {
 			continue
+		}
+		if len(today) > 0 {
+			seen[id] = true
 		}
 		out, ids = append(out, r), append(ids, id)
 	}
@@ -626,6 +634,23 @@ func existingRows(ctx context.Context, conn *pgx.Conn, ws writeSpec, tables map[
 		ws.used[t.name+"|"+id] = true
 	}
 	return out[:need], nil
+}
+
+// todayKeyCols: 表的键里写 今天 的列。这些行不管原来是哪一天,请求都落到今天的那一行: 「不同的键」要看其余的列
+// (同一个人两天的行 = 同一个键,不然同一行的等待会算成不同的键的等待)。
+func todayKeyCols(ops []ir.CommandOp, table string) map[string]bool {
+	out := map[string]bool{}
+	for _, op := range ops {
+		if op.Table != table {
+			continue
+		}
+		for _, k := range op.Key {
+			if k.Expr != nil && k.Expr.Op == "today" {
+				out[k.Column] = true
+			}
+		}
+	}
+	return out
 }
 
 func conjuncts(x *ir.CmdExpr) []*ir.CmdExpr {
@@ -746,6 +771,8 @@ func (r *runner) value(x *ir.CmdExpr) (any, error) {
 		return typed(&x.Value, x.Type)
 	case "now":
 		return time.Now(), nil
+	case "today": // 今天(执行的这一刻在领域的时区里的日期)
+		return localdate.On(time.Now(), x.Name), nil
 	case "now_add": // 现在 ± 时长(G2)
 		n, _ := strconv.ParseInt(x.Value, 10, 64)
 		return time.Now().Add(time.Duration(n) * time.Second), nil
@@ -902,7 +929,7 @@ func (r *runner) expr(x *ir.CmdExpr) (*txn.Expr, error) {
 
 func (r *runner) col(v ir.CommandVal) (txn.Col, error) {
 	switch v.Expr.Op {
-	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "gen", "digest", "sign", "now_add", "verified":
+	case "input", "ref", "const", "now", "item", "env", "actor", "operator", "flag", "null", "if", "gen", "digest", "sign", "now_add", "today", "verified":
 		x, err := r.value(v.Expr)
 		return txn.Col{Name: v.Column, Value: x}, err
 	}

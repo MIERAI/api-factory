@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -127,6 +128,11 @@ func applyPlan(plan *ir.Plan, tables map[string]*table) error {
 	for _, api := range plan.APIs { // 写入的条件里 列 为空(G5,例: 还没作废): 这一列一半的行是空值(并发检查要足够多条件成立的行)
 		if api.Command == nil {
 			continue
+		}
+		for _, op := range api.Command.Ops {
+			if t := tables[op.Table]; t != nil {
+				maps.Copy(t.today, todayKeyCols(api.Command.Ops, op.Table)) // 键里有 今天: 每个 (键的其他列) 造 4 天
+			}
 		}
 		for _, op := range api.Command.Ops {
 			t := tables[op.Table]
