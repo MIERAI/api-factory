@@ -107,7 +107,8 @@ func (e *progEnv) verifyCands(name string) []string {
 }
 
 // verifyRow: 验证的字段都和同一张表的列比较 / 写进同一张表时,随机一行的那些列(字段名 → 值;没有 → nil)。
-func (e *progEnv) verifyRow() map[string]string {
+// 这张表按 摘要(输入.x) 找行时(例: 凭票确认),第二个结果 = 这一行的原文(输入名 → 原文): 码和票来自同一行,成功的请求才造得出。
+func (e *progEnv) verifyRow() (map[string]string, map[string]string) {
 	v := e.api.Command.Verify
 	var table string
 	cols := map[string]string{}
@@ -140,7 +141,7 @@ func (e *progEnv) verifyRow() map[string]string {
 		}
 	}
 	if table == "" || ts == nil || len(ts.Rows) == 0 || bound < len(v.Fields) {
-		return nil
+		return nil, nil
 	}
 	r := ts.Rows[e.rnd.Intn(len(ts.Rows))]
 	out := map[string]string{}
@@ -149,7 +150,17 @@ func (e *progEnv) verifyRow() map[string]string {
 			out[f] = fmt.Sprint(r[c])
 		}
 	}
-	return out
+	plain := map[string]string{}
+	for _, op := range e.ops {
+		for _, k := range op.Key {
+			if in, ok := command.DigestInput(k.Expr); ok && op.Table == table {
+				if p, ok := e.pre[fmt.Sprint(r[k.Column])]; ok {
+					plain[in] = p
+				}
+			}
+		}
+	}
+	return out, plain
 }
 
 // fieldOK: 码里的字段能写成这个值吗(和 command.codeFields 一致)。
@@ -165,11 +176,14 @@ func fieldOK(f ir.VerifyField, s string) bool {
 }
 
 // sampleCode: 一个码(多数合法;旧密钥 3 成;两成坏的: 篡改签名 / 截断 / 不规范的数字 / 别的路径)。
-func (e *progEnv) sampleCode() string {
+func (e *progEnv) sampleCode(req map[string]any) string {
 	v := e.api.Command.Verify
 	fields := make([]string, len(v.Fields))
-	rowUID := ""                                                  // 那一行登记的 UID(操作里用了 验证.标签)
-	if row := e.verifyRow(); row != nil && e.rnd.Intn(100) < 60 { // 全部字段来自同一行(例: 地点和它现在的版本)
+	rowUID := ""                                                         // 那一行登记的 UID(操作里用了 验证.标签)
+	if row, plain := e.verifyRow(); row != nil && e.rnd.Intn(100) < 60 { // 全部字段来自同一行(例: 地点和它现在的版本)
+		for in, p := range plain {
+			req[in] = p
+		}
 		rowUID = row[command.TagField]
 		for i, f := range v.Fields {
 			if c := row[f.Name]; c != "" && fieldOK(f, c) {
