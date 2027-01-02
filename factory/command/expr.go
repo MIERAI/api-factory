@@ -94,6 +94,7 @@ const (
 	VerifyPrefix  = "验证."
 	MethodWord    = "方式"
 	MethodField   = "$method"
+	TagWord       = "标签" // 验证.标签 = 计数标签的 UID(每种方式都是计数标签时才有)
 	GenPrefix     = "生成."
 	DigestWord    = "摘要"
 	SignWord      = "签名摘要"
@@ -313,6 +314,9 @@ func (p *exprParser) term() (*ir.CmdExpr, error) {
 		return x, nil
 	case strings.HasPrefix(t, VerifyPrefix):
 		name := strings.TrimPrefix(t, VerifyPrefix)
+		if name == TagWord {
+			return &ir.CmdExpr{Op: "verified", Name: TagField, Type: "text"}, nil
+		}
 		if name == MethodWord {
 			return &ir.CmdExpr{Op: "verified", Name: MethodField, Type: "text"}, nil
 		}
@@ -1048,6 +1052,9 @@ func Format(x *ir.CmdExpr) string {
 	case "verified":
 		if x.Name == MethodField {
 			return VerifyPrefix + MethodWord
+		}
+		if x.Name == TagField {
+			return VerifyPrefix + TagWord
 		}
 		return VerifyPrefix + x.Name
 	case "digest", "sign":

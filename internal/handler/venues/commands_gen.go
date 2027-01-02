@@ -44,6 +44,8 @@ var reasonCodes = map[string]connect.Code{
 	"SCAN_TOO_SOON":       connect.CodeResourceExhausted,
 	"VENUE_CODE_INVALID":  connect.CodeInvalidArgument,
 	"VENUE_CODE_REPLAYED": connect.CodeFailedPrecondition,
+	"VENUE_TAG_INVALID":   connect.CodeInvalidArgument,
+	"VENUE_TAP_USED":      connect.CodeFailedPrecondition,
 }
 
 // ReasonError: 业务原因码 → 错误(错误码按 reasonCodes;消息以原因码开头 + google.rpc.ErrorInfo 的 reason)。

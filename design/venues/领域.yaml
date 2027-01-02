@@ -34,3 +34,23 @@
       code_version: 码的版本
       via:          验证方式的名字(二维码 / 贴纸 / 标签)
       scanned_at:   扫码的时刻
+  venue_tags:
+    说明: 地点的 NFC 标签的登记(每碰一次生成新签名的那种)
+    主键: [tag_id]
+    更新方式: 可以更新
+    列:
+      tag_id:   标签的编号(写在 URL 里)
+      uid:      标签的 UID(14 个十六进制)
+      write_no: 现在有效的是第几次写的(重写 = 加 1,旧的 URL 作废)
+      venue_id: 贴在哪个地点
+      status:   状态(1 = 启用,2 = 停用)
+  venue_taps:
+    说明: 碰标签的记录(只追加)
+    主键: [tap_id]
+    更新方式: 只追加
+    列:
+      tap_id:    记录的编号(生成的随机码)
+      member_id: 碰的人(登录者)
+      venue_id:  地点
+      tag_id:    碰的是哪个标签
+      tapped_at: 碰的时刻

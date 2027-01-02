@@ -4601,5 +4601,25 @@
         }
       }
     ]
+  },
+  {
+    "id": "venues.tap-venue",
+    "method": "TapVenue",
+    "summary": "碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻",
+    "path": "/factory.venues.v1.VenueService/TapVenue",
+    "pattern": "command",
+    "cases": [
+      {
+        "name": "第 1 次碰(URL 里 ctr=000001)→ 记一次",
+        "request": {
+          "code": "https://x.example/v/t.A1.2?uid=04C767F2066180\u0026ctr=000001\u0026cmac=61DA48C57E474646"
+        },
+        "response": {
+          "tap_id": "TK6MWW5EQWGV6KRX9M9ACGVPE8V",
+          "tapped_at": "2026-12-21T01:00:00Z",
+          "venue_id": "V1"
+        }
+      }
+    ]
   }
 ]

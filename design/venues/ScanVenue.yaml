@@ -109,7 +109,7 @@ API: ScanVenue
           - { scan_id: S332P3HPF00KCGHHS39KAS68XSZ, member_id: m-1, venue_id: V1, code_version: 2, via: 贴纸, scanned_at: "2026-12-21 10:00" }
     - 说明: 计数标签 → 记一次
       种子: 3
-      输入: { code: "https://x.example/t/V1.2?uid=04DE5F1EACC040&ctr=050000&cmac=EF5423BC438C921D" }
+      输入: { code: "https://x.example/t/V1.2?uid=04DE5F1EACC040&ctr=000005&cmac=828D41D9E088BDBB" }
       结果: { scan_id: S7FKHC4HSPQ0SPVAFDR1CXXQXWS, venue_id: V1, scanned_at: "2026-12-21 10:00" }
       之后:
         venue_scan_gate:

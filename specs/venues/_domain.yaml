@@ -14,10 +14,24 @@ entities:
         policy: versioned
         columns: {}
         invariants: []
+    venue_tags:
+        natural_key:
+            - tag_id
+        policy: mutable
+        columns: {}
+        invariants: []
+    venue_taps:
+        natural_key:
+            - tap_id
+        policy: versioned
+        columns: {}
+        invariants: []
     venues:
         natural_key:
             - venue_id
         policy: mutable
         columns: {}
         invariants: []
-review_decisions: []
+review_decisions:
+    - question: 只重新印了墙上的二维码(V1 的 code_version 从 2 改成 3)时,V1 的 NFC 贴纸和计数标签里写的还是 V1.2,它们也应该一起作废吗?
+      decision: 保持现在的行为(三种一起作废)

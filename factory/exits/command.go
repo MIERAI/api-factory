@@ -215,6 +215,12 @@ const (
 	SigBytesMax     = 32
 )
 
+// WindowMin / WindowMax: 计数标签的 乱序(落后最大的计数多少以内的还认)。1 = 只认比上次大的,和不写一样,所以从 2 开始。
+const (
+	WindowMin = 2
+	WindowMax = 32
+)
+
 // parseVerify: 验证(G7): { 码: 输入.x, 得到: { 名字: { 类型, 长度 / 范围 } }, 方式: [ - 名字: { 签名码 / 计数标签: {…} } ], 不通过, 重放 }。
 func parseVerify(d Design, n *yaml.Node) *spec.Verify {
 	if n == nil {
@@ -303,7 +309,14 @@ func parseVerify(d Design, n *yaml.Node) *spec.Verify {
 					vm.Domain = strings.TrimSpace(dm.Value)
 				}
 			} else {
-				checkNodeKeys(d, body, where, "密钥", "路径")
+				checkNodeKeys(d, body, where, "密钥", "路径", "乱序")
+				if w := nodeChild(body, "乱序"); w != nil {
+					k, err := strconv.Atoi(strings.TrimSpace(w.Value))
+					if err != nil || k < WindowMin || k > WindowMax {
+						d.Err("%s: 乱序 写最多落后几次还认 %d~%d(不写 = 计数器只增不减)", where, WindowMin, WindowMax)
+					}
+					vm.Window = k
+				}
 			}
 			if k := nodeChild(body, "密钥"); k != nil {
 				vm.Key = strings.TrimSpace(k.Value)
@@ -314,7 +327,7 @@ func parseVerify(d Design, n *yaml.Node) *spec.Verify {
 			v.Methods = append(v.Methods, vm)
 		}
 	} else {
-		d.Err("验证: 缺少 方式(- 名字: { 签名码: { 密钥, 域, 路径, 签名 } } / - 名字: { 计数标签: { 密钥, 路径 } })")
+		d.Err("验证: 缺少 方式(- 名字: { 签名码: { 密钥, 域, 路径, 签名 } } / - 名字: { 计数标签: { 密钥, 路径, 乱序? } })")
 	}
 	if r := nodeChild(n, "不通过"); r != nil {
 		v.Invalid, _ = parseReject(d, "验证 不通过", r)
@@ -765,8 +778,11 @@ func checkVerify(s *spec.Spec, c *spec.Command) []string {
 		}
 	}
 	names, paths := map[string]bool{}, map[string]bool{}
-	counter := false
+	counter, window := false, 0
 	for _, m := range v.Methods {
+		if m.Kind != "sun" && m.Window != 0 {
+			add("method %s: window is for sun", m.Name)
+		}
 		if m.Name == "" || names[m.Name] || len(m.Name) > 64 {
 			add("method %q: a name (≤ 64 bytes), not repeated", m.Name)
 		}
@@ -775,7 +791,7 @@ func checkVerify(s *spec.Spec, c *spec.Command) []string {
 			add("method %s: key %q must be an environment variable name", m.Name, m.Key)
 		}
 		if !pathOK(m.Path) || paths[m.Path] {
-			add("method %s: path %q: /…/ (A-Z a-z 0-9 _ -), different for each method", m.Name, m.Path)
+			add("method %s: path %q: /…/ or /…/x. (A-Z a-z 0-9 _ -), different for each method", m.Name, m.Path)
 		}
 		paths[m.Path] = true
 		switch m.Kind {
@@ -784,10 +800,17 @@ func checkVerify(s *spec.Spec, c *spec.Command) []string {
 				add("method %s: signed needs domain (no |) and sig_bytes %d..%d", m.Name, SigBytesMin, SigBytesMax)
 			}
 		case "sun":
-			counter = true
+			if m.Window != 0 && (m.Window < WindowMin || m.Window > WindowMax) {
+				add("method %s: window %d: 0 (only forward) or %d..%d", m.Name, m.Window, WindowMin, WindowMax)
+			}
+			if counter && m.Window != window {
+				add("method %s: every counter tag of one command has the same window (乱序)", m.Name)
+			}
+			counter, window = true, m.Window
 			if m.Domain != "" || m.SigBytes != 0 {
 				add("method %s: domain / sig_bytes are for signed", m.Name)
 			}
+			continue
 		default:
 			add("method %s: kind %q (signed / sun)", m.Name, m.Kind)
 		}
@@ -828,8 +851,11 @@ func EnvNameOK(s string) bool {
 	return true
 }
 
-// pathOK: 路径的前缀 /a/ 或者 /a/b/(A-Z a-z 0-9 _ -)。
+// pathOK: 路径的前缀 /a/ 或者 /a/b/(A-Z a-z 0-9 _ -);最后一段可以是 名字.(/a/b.: 和 /a/ 下别的码分开)。
 func pathOK(p string) bool {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 && len(p) > i+2 && p[len(p)-1] == '.' {
+		p = p[:len(p)-1] + "/"
+	}
 	if len(p) < 3 || p[0] != '/' || p[len(p)-1] != '/' || strings.Contains(p, "//") {
 		return false
 	}

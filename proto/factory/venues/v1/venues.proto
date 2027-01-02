@@ -14,6 +14,9 @@ option go_package = "apifactory/gen/factory/venues/v1;venuesv1";
 service VenueService {
   // 扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻
   rpc ScanVenue(ScanVenueRequest) returns (ScanVenueResponse);
+
+  // 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+  rpc TapVenue(TapVenueRequest) returns (TapVenueResponse);
 }
 
 // 扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻
@@ -30,4 +33,20 @@ message ScanVenueResponse {
   string venue_id = 2;
   // 扫码的时刻
   google.protobuf.Timestamp scanned_at = 3;
+}
+
+// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+message TapVenueRequest {
+  // 碰到的 URL
+  string code = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 512];
+}
+
+// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+message TapVenueResponse {
+  // 记录的编号
+  string tap_id = 1;
+  // 地点
+  string venue_id = 2;
+  // 碰的时刻
+  google.protobuf.Timestamp tapped_at = 3;
 }

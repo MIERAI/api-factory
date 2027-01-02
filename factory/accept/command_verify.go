@@ -17,6 +17,39 @@ import (
 // verifyUIDs: 计数标签的 UID(几个固定的: 同一个标签的计数器前进 / 倒退都造得出)。
 var verifyUIDs = []string{"04DE5F1EACC040", "04A1B2C3D4E5F6", "0411223344556F"}
 
+// tagUIDs: 存了 UID 的列(验证.标签)的值域: 上面的几个 + 另外 40 个。
+func tagUIDs() []any {
+	var out []any
+	for _, u := range verifyUIDs {
+		out = append(out, u)
+	}
+	for i := 1; i <= 40; i++ {
+		out = append(out, fmt.Sprintf("04%012X", i*0x1F3D5B79))
+	}
+	return out
+}
+
+// tagCols: 一个操作里和 验证.标签 比较 / 写进 的列。
+func tagCols(op ir.CommandOp) []string {
+	var out []string
+	isTag := func(x *ir.CmdExpr) bool { return x != nil && x.Op == "verified" && x.Name == command.TagField }
+	for _, k := range append(append([]ir.CommandVal{}, op.Key...), op.Values...) {
+		if isTag(k.Expr) {
+			out = append(out, k.Column)
+		}
+	}
+	walkExpr(op.Cond, func(x *ir.CmdExpr) {
+		if len(x.Args) == 2 {
+			for i, a := range x.Args {
+				if isTag(a) && x.Args[1-i].Op == "col" {
+					out = append(out, x.Args[1-i].Name)
+				}
+			}
+		}
+	})
+	return out
+}
+
 // codeHost: 码的 URL 的主机(任何主机都认)。
 const codeHost = "https://codes.example.test"
 
@@ -74,7 +107,8 @@ func (e *progEnv) verifyCands(name string) []string {
 }
 
 // verifyRow: 验证的字段都和同一张表的列比较 / 写进同一张表时,随机一行的那些列(字段名 → 值;没有 → nil)。
-func (e *progEnv) verifyRow() map[string]string {
+// 这张表按 摘要(输入.x) 找行时(例: 凭票确认),第二个结果 = 这一行的原文(输入名 → 原文): 码和票来自同一行,成功的请求才造得出。
+func (e *progEnv) verifyRow() (map[string]string, map[string]string) {
 	v := e.api.Command.Verify
 	var table string
 	cols := map[string]string{}
@@ -100,8 +134,14 @@ func (e *progEnv) verifyRow() map[string]string {
 		})
 	}
 	ts := e.state.Tables[table]
-	if table == "" || ts == nil || len(ts.Rows) == 0 || len(cols) < len(v.Fields) {
-		return nil
+	bound := 0
+	for _, f := range v.Fields {
+		if cols[f.Name] != "" {
+			bound++
+		}
+	}
+	if table == "" || ts == nil || len(ts.Rows) == 0 || bound < len(v.Fields) {
+		return nil, nil
 	}
 	r := ts.Rows[e.rnd.Intn(len(ts.Rows))]
 	out := map[string]string{}
@@ -110,7 +150,17 @@ func (e *progEnv) verifyRow() map[string]string {
 			out[f] = fmt.Sprint(r[c])
 		}
 	}
-	return out
+	plain := map[string]string{}
+	for _, op := range e.ops {
+		for _, k := range op.Key {
+			if in, ok := command.DigestInput(k.Expr); ok && op.Table == table {
+				if p, ok := e.pre[fmt.Sprint(r[k.Column])]; ok {
+					plain[in] = p
+				}
+			}
+		}
+	}
+	return out, plain
 }
 
 // fieldOK: 码里的字段能写成这个值吗(和 command.codeFields 一致)。
@@ -126,10 +176,15 @@ func fieldOK(f ir.VerifyField, s string) bool {
 }
 
 // sampleCode: 一个码(多数合法;旧密钥 3 成;两成坏的: 篡改签名 / 截断 / 不规范的数字 / 别的路径)。
-func (e *progEnv) sampleCode() string {
+func (e *progEnv) sampleCode(req map[string]any) string {
 	v := e.api.Command.Verify
 	fields := make([]string, len(v.Fields))
-	if row := e.verifyRow(); row != nil && e.rnd.Intn(100) < 60 { // 全部字段来自同一行(例: 地点和它现在的版本)
+	rowUID := ""                                                         // 那一行登记的 UID(操作里用了 验证.标签)
+	if row, plain := e.verifyRow(); row != nil && e.rnd.Intn(100) < 60 { // 全部字段来自同一行(例: 地点和它现在的版本)
+		for in, p := range plain {
+			req[in] = p
+		}
+		rowUID = row[command.TagField]
 		for i, f := range v.Fields {
 			if c := row[f.Name]; c != "" && fieldOK(f, c) {
 				fields[i] = c
@@ -174,6 +229,12 @@ func (e *progEnv) sampleCode() string {
 	var code, kind string
 	switch m.Kind {
 	case "sun":
+		if m.Window > 0 {
+			var k string
+			code, k = e.sampleWindow(m, old, rowUID, fields)
+			kind = k
+			break
+		}
 		uid := verifyUIDs[e.rnd.Intn(len(verifyUIDs))]
 		last := int64(-1)
 		if ts := e.state.Tables[command.CounterTable]; ts != nil {
@@ -227,7 +288,7 @@ func (e *progEnv) sampleCode() string {
 		case k == 5: // 别的路径
 			code = strings.Replace(code, m.Path, "/zz/", 1)
 		default: // 不规范的数字 / 空的字段
-			code = strings.Replace(code, "/"+fields[0]+".", "/0"+fields[0]+".", 1)
+			code = strings.Replace(code, m.Path+fields[0]+".", m.Path+"0"+fields[0]+".", 1)
 		}
 	}
 	if kind != "" {
@@ -239,11 +300,60 @@ func (e *progEnv) sampleCode() string {
 	return code
 }
 
+// sampleWindow: 可以乱序的计数标签的码: 三分之二接着认过的那些行来(重放 / 晚到的 / 太旧 / 往前走一点 / 跳很多)。
+func (e *progEnv) sampleWindow(m ir.VerifyMethod, old bool, rowUID string, fields []string) (code, kind string) {
+	uid := rowUID
+	if uid == "" || e.rnd.Intn(100) < 15 { // 登记的不是这个 UID
+		uid = verifyUIDs[e.rnd.Intn(len(verifyUIDs))]
+	}
+	ctr := int64(e.rnd.Intn(3 * m.Window)) // 新的行: 从哪里开始都行(之后晚到的、太旧的造得出)
+	var rows []command.Row
+	if ts := e.state.Tables[command.WindowTable]; ts != nil {
+		for _, r := range ts.Rows {
+			if fmt.Sprint(r["method"]) == m.Name {
+				rows = append(rows, r)
+			}
+		}
+	}
+	if len(rows) > 0 && e.rnd.Intn(3) > 0 {
+		r := rows[e.rnd.Intn(len(rows))]
+		uid, fields = fmt.Sprint(r["tag"]), strings.Split(fmt.Sprint(r["code"]), ".")
+		top, _ := strconv.ParseInt(fmt.Sprint(r["counter"]), 10, 64)
+		seen, _ := strconv.ParseInt(fmt.Sprint(r["seen"]), 10, 64)
+		size := int64(m.Window)
+		var used, late []int64
+		for d := int64(0); d < size && d <= top; d++ {
+			if seen&(1<<d) != 0 {
+				used = append(used, top-d)
+			} else {
+				late = append(late, top-d)
+			}
+		}
+		switch p := e.rnd.Intn(100); {
+		case p < 25:
+			ctr, kind = used[e.rnd.Intn(len(used))], kindReplay
+		case p < 55 && len(late) > 0:
+			ctr, kind = late[e.rnd.Intn(len(late))], kindLate
+			if e.rnd.Intn(3) == 0 { // 最旧的、还认的那个(边界)
+				ctr = late[len(late)-1]
+			}
+		case p < 75 && top >= size:
+			ctr, kind = top-size-int64(e.rnd.Intn(int(min(top-size+1, 2)))), kindBack
+		case p < 92:
+			ctr = top + 1 + int64(e.rnd.Intn(4))
+		default: // 跳过整个窗口(边界: 正好 size)
+			ctr = top + size - 1 + int64(e.rnd.Intn(3))
+		}
+	}
+	return codeHost + command.IssueTag(m, old, uid, ctr, fields...), kind
+}
+
 // 码的种类(覆盖条件用;sampleCode 记下,runOps 放进结果的 Via)。
 const (
 	kindTamper = "篡改"  // + 第几个方式: 只改了签名的一个字符(不校验签名的实现只在这种码上不同)
 	kindReplay = "#重放" // 计数器 = 上次
-	kindBack   = "#倒退" // 计数器 < 上次
+	kindBack   = "#倒退" // 计数器 < 上次(乱序: 落后整个窗口以上)
+	kindLate   = "#晚到" // 乱序: 比最大的小、窗口里还没用过
 )
 
 // 验证的覆盖条件(G7)。
@@ -252,7 +362,7 @@ const (
 	viaAny    command.Outcome = "旧密钥通过"
 	viaMethod command.Outcome = "方式通过" // clause = 第几个方式(从 1 开始)
 	viaTamper command.Outcome = "篡改签名" // clause = 第几个方式
-	viaKind   command.Outcome = "计数器"  // clause 1 = 重放(= 上次),2 = 倒退(< 上次)
+	viaKind   command.Outcome = "计数器"  // clause 1 = 重放(= 上次),2 = 倒退(< 上次),3 = 晚到的(乱序)
 )
 
 // verifyNeeds: 覆盖条件: 码不通过、每种方式认出来、旧的密钥认出来 都要出现。
@@ -261,6 +371,9 @@ func (e *progEnv) verifyNeeds() []progAim {
 	out := []progAim{{op: -1, out: command.Unmet}, {op: -1, out: viaAny}}
 	if v.HasCounter() {
 		out = append(out, progAim{op: -1, out: viaKind, clause: 1}, progAim{op: -1, out: viaKind, clause: 2})
+	}
+	if v.Window() > 0 {
+		out = append(out, progAim{op: -1, out: viaKind, clause: 3})
 	}
 	for i := range v.Methods {
 		out = append(out, progAim{op: -1, out: viaMethod, clause: i + 1}, progAim{op: -1, out: viaTamper, clause: i + 1})
@@ -370,7 +483,7 @@ func hitsVia(r command.ProgResult, a progAim) bool {
 	case viaTamper:
 		return r.Via == "!"+kindTamper+strconv.Itoa(a.clause)
 	case viaKind:
-		return strings.HasSuffix(r.Via, []string{kindReplay, kindBack}[a.clause-1])
+		return strings.HasSuffix(r.Via, []string{kindReplay, kindBack, kindLate}[a.clause-1])
 	}
 	return false
 }

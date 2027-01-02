@@ -20,9 +20,11 @@ import (
 // 计数器的平台表(= 运行库 verify.CounterTable)和它的列。
 const (
 	CounterTable  = "factory_code_counters"
+	WindowTable   = "factory_code_windows" // 写了 乱序 的计数标签(= 运行库 verify.WindowTable)
 	CounterOpName = "$计数器"
 	TagField      = "$tag"
 	CounterField  = "$counter"
+	HeadField     = "$code" // 计数标签的码里签过名的固定部分(字段1.字段2…)
 )
 
 // Verified: 核对通过的码(字段的值 = 规范值: 文本 / 整数的十进制;Counter < 0 = 静态的码)。
@@ -31,6 +33,7 @@ type Verified struct {
 	Fields  map[string]any
 	Tag     string
 	Counter int64
+	Head    string
 	Old     bool // 用旧的密钥(密钥环的第二把)认出来的
 }
 
@@ -110,6 +113,9 @@ func verifyBody(v *ir.Verify, m ir.VerifyMethod, body string) (Verified, bool) {
 		}
 		uid, e1 := hex.DecodeString(uidH)
 		ctr, e2 := hex.DecodeString(ctrH)
+		for i, j := 0, len(ctr)-1; i < j; i, j = i+1, j-1 { // URL 里高字节在前,SV2 里低字节在前
+			ctr[i], ctr[j] = ctr[j], ctr[i]
+		}
 		mac, e3 := hex.DecodeString(macH)
 		if e1 != nil || e2 != nil || e3 != nil {
 			return Verified{}, false
@@ -117,7 +123,7 @@ func verifyBody(v *ir.Verify, m ir.VerifyMethod, body string) (Verified, bool) {
 		input := []byte(body[:len(body)-16])
 		for i, k := range TestKeys(m.Key) {
 			if hmac.Equal(mac, sunMAC(tagKey(k, uidH), uid, ctr, input)) {
-				return Verified{Fields: vals, Tag: uidH, Counter: int64(ctr[0]) | int64(ctr[1])<<8 | int64(ctr[2])<<16, Old: i > 0}, true
+				return Verified{Fields: vals, Tag: uidH, Counter: int64(ctr[0]) | int64(ctr[1])<<8 | int64(ctr[2])<<16, Head: head, Old: i > 0}, true
 			}
 		}
 		return Verified{}, false
@@ -201,7 +207,7 @@ func IssueTag(m ir.VerifyMethod, old bool, uidHex string, counter int64, fields 
 	}
 	uid, _ := hex.DecodeString(uidHex)
 	ctr := []byte{byte(counter), byte(counter >> 8), byte(counter >> 16)}
-	pre := strings.Join(fields, ".") + fmt.Sprintf("?uid=%s&ctr=%X&cmac=", uidHex, ctr)
+	pre := strings.Join(fields, ".") + fmt.Sprintf("?uid=%s&ctr=%02X%02X%02X&cmac=", uidHex, ctr[2], ctr[1], ctr[0])
 	return m.Path + pre + fmt.Sprintf("%X", sunMAC(tagKey(k, uidHex), uid, ctr, []byte(pre)))
 }
 
@@ -273,8 +279,50 @@ func aesCMAC(key, msg []byte) []byte {
 	return x
 }
 
-// CounterOp: 计数标签的码的计数器(= 生成的代码在设计稿的操作前面加的那个写操作)。
+// CounterTableOf: 这个命令的计数器写在哪张平台表。
+func CounterTableOf(v *ir.Verify) string {
+	if v.Window() > 0 {
+		return WindowTable
+	}
+	return CounterTable
+}
+
+// CounterOp: 计数标签的码的计数器(= 生成的代码在设计稿的操作前面加的那个写操作)。乱序(Window > 0): 条件由
+// windowNext 判定(Cond 只用来说明)。
 func CounterOp(v *ir.Verify) ir.CommandOp {
+	op := counterOp(v)
+	if w := v.Window(); w > 0 {
+		op.Table, op.Window, op.Conflict = WindowTable, w, []string{"method", "tag", "code"}
+		op.Values = append(op.Values, ir.CommandVal{Column: "code", Type: "text", NotNull: true,
+			Expr: &ir.CmdExpr{Op: "verified", Name: HeadField, Type: "text"}},
+			ir.CommandVal{Column: "seen", Type: "int8", NotNull: true, Expr: &ir.CmdExpr{Op: "const", Type: "int8", Value: "1"}})
+	}
+	return op
+}
+
+// windowNext: 乱序的窗口: 已有的行(最大的计数、用过的)+ 新的计数 → 新的行;ok = false: 用过了 / 落后太多。
+// 和运行库的 SQL 各自独立实现: 这里展开成一组计数再算。
+func windowNext(maxOld, seenOld, n int64, size int) (maxNew, seenNew int64, ok bool) {
+	used := map[int64]bool{}
+	for i := 0; i < size; i++ {
+		if seenOld&(1<<i) != 0 {
+			used[maxOld-int64(i)] = true
+		}
+	}
+	if used[n] || n <= maxOld-int64(size) {
+		return 0, 0, false
+	}
+	used[n] = true
+	maxNew = max(maxOld, n)
+	for c := range used {
+		if d := maxNew - c; d < int64(size) {
+			seenNew |= 1 << d
+		}
+	}
+	return maxNew, seenNew, true
+}
+
+func counterOp(v *ir.Verify) ir.CommandOp {
 	vv := func(name, typ string) *ir.CmdExpr { return &ir.CmdExpr{Op: "verified", Name: name, Type: typ} }
 	return ir.CommandOp{Name: CounterOpName, Kind: "upsert", Table: CounterTable, Conflict: []string{"method", "tag"},
 		Values: []ir.CommandVal{
@@ -295,6 +343,7 @@ func VerifiedInputs(in Inputs, r Verified) {
 	in[VerifyInputPrefix+"$method"] = r.Method
 	if r.Counter >= 0 {
 		in[VerifyInputPrefix+TagField] = r.Tag
+		in[VerifyInputPrefix+HeadField] = r.Head
 		in[VerifyInputPrefix+CounterField] = strconv.FormatInt(r.Counter, 10)
 	}
 }

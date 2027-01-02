@@ -745,6 +745,14 @@ func (c *ctx) verifyCheck(a *API, v *spec.Verify, inputs map[string]*Input, used
 		if name == command.MethodField {
 			return "text", true
 		}
+		if name == command.TagField { // 验证.标签: 静态的码没有 UID
+			for _, m := range v.Methods {
+				if m.Kind != "sun" {
+					return "", false
+				}
+			}
+			return "text", len(v.Methods) > 0
+		}
 		for _, f := range v.Fields {
 			if f.Name == name {
 				return types[f.Type], types[f.Type] != ""

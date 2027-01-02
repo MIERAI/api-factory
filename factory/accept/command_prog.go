@@ -328,6 +328,14 @@ func (e *progEnv) load() error {
 				digestKey[k.Column] = true
 			}
 		}
+		for _, op := range e.ops { // 存了标签的 UID 的列(验证.标签): 值域 = 合法的 UID
+			if op.Table != t || op.Name == command.CounterOpName {
+				continue
+			}
+			for _, c := range tagCols(op) {
+				h.pools[c] = tagUIDs()
+			}
+		}
 		for _, op := range e.ops { // 写进 / 按 / 比较 今天 的列: 值域 = 运行途中跨过的零点的两边和更早的一天(别的日期几乎碰不到 今天)
 			if op.Table != t {
 				continue
@@ -406,6 +414,13 @@ func (e *progEnv) load() error {
 		for _, u := range ct.Uniques {
 			if len(u) == 1 && byCol[t][u[0]] == nil && ct.Col(u[0]).Type == "text" && !contains(ct.PK, u[0]) {
 				loneUnique[u[0]] = true
+			}
+		}
+		for _, op := range e.ops { // 标签的 UID(验证.标签): 加了区分就不是 UID 了(值域够大,重复的行跳过)
+			if op.Table == t && op.Name != command.CounterOpName {
+				for _, c := range tagCols(op) {
+					delete(loneUnique, c)
+				}
 			}
 		}
 		manyNull := e.manyNullCols()
@@ -792,7 +807,7 @@ func (e *progEnv) sample() map[string]any {
 		req[ActorKey] = e.last
 	}
 	if v := e.api.Command.Verify; v != nil { // 验证(G7): 码
-		req[v.Code] = e.sampleCode()
+		req[v.Code] = e.sampleCode(req)
 	}
 	return req
 }
@@ -1598,7 +1613,7 @@ func (e *progEnv) needs() []progAim {
 				continue
 			}
 			for _, k := range op.Key {
-				if e.ensured(i) { // 前面的幂等新建按同一个键建了这一行: 不会不存在
+				if e.ensured(i) || e.keyedBefore(i) { // 前面的幂等新建按同一个键建了这一行 / 前面的操作按同一个键读过: 不会不存在
 					break
 				}
 				if _, dig := command.DigestInput(k.Expr); k.Expr.Op == "input" || dig {
@@ -1620,8 +1635,8 @@ func (e *progEnv) needs() []progAim {
 			}
 		case "update_many", "delete_many": // G13: 碰到多行(≥ 2)/ 一行都没碰到 都要出现
 			out = append(out, progAim{i, manyRows, 0}, progAim{i, noRows, 0})
-		case "check": // G7: 找不到(前面的操作按同一个键读过同一张表 = 不会找不到)/ 条件不成立
-			if !e.keyedBefore(i) {
+		case "check": // G7: 找不到(前面的操作按同一个键读过同一张表,或者键是外键的列 = 不会找不到)/ 条件不成立
+			if !e.keyedBefore(i) && !e.heldByFK(i) {
 				out = append(out, progAim{i, command.NotFound, 0})
 			}
 			if op.Cond != nil {
@@ -2398,6 +2413,38 @@ func (e *progEnv) replay() []Result {
 		}
 	}
 	return results
+}
+
+// heldByFK: 键的每一列都是前面的操作读到的那一行的列,而且那些列(不能为空)是指向这张表的外键 → 这一行一定在。
+func (e *progEnv) heldByFK(i int) bool {
+	op := e.ops[i]
+	if len(op.Key) == 0 {
+		return false
+	}
+	ref, want := "", map[string]string{} // 前面的操作;这张表的列 → 那一行的列
+	for _, k := range op.Key {
+		if k.Expr == nil || k.Expr.Op != "ref" || (ref != "" && k.Expr.Ref != ref) {
+			return false
+		}
+		ref, want[k.Column] = k.Expr.Ref, k.Expr.Name
+	}
+	for _, p := range e.ops[:i] {
+		if p.Name != ref || p.NotFoundSkip {
+			continue
+		}
+		t := e.cat[p.Table]
+		for _, fk := range t.FKs {
+			held := fk.RefTable == op.Table && len(fk.Cols) == len(want)
+			for j := 0; held && j < len(fk.Cols); j++ {
+				c := t.Col(fk.Cols[j])
+				held = want[fk.RefCols[j]] == fk.Cols[j] && c != nil && c.NotNull
+			}
+			if held {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // keyedBefore: 前面有按同一个键读 / 改同一张表的操作(找不到 = 那个操作先失败,这个操作不会找不到;G7 的检查)。

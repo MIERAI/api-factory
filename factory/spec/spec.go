@@ -113,7 +113,7 @@ type Aggregate struct {
 	Create bool   `yaml:"create,omitempty"` // 不存在时: 新建(命令)/ 用初始状态(读取);否则 NOT_FOUND
 	Func   string `yaml:"func,omitempty"`   // 命令的纯函数
 	View   string `yaml:"view,omitempty"`   // 视图函数(读取: 必须;命令: 响应里的「命令之后的视图」,空 = 不带)
-	// R7-2: Refs = 参考(§3.4,最多 4 个,按键读);Emits = 发出的消息类型(纯函数只能发这些;契约在 Pattern.Command.Contracts);
+	// R7-2: Refs = 参考(§3.4,最多 6 个,按键读);Emits = 发出的消息类型(纯函数只能发这些;契约在 Pattern.Command.Contracts);
 	// Dedup = 聚合消息处理的去重字段(消息的字段;请求编号 = 它的 UUID 化)
 	Refs  []AggRef `yaml:"refs,omitempty"`
 	Emits []string `yaml:"emits,omitempty"`
@@ -365,6 +365,7 @@ type VerifyMethod struct {
 	Domain   string `yaml:"domain,omitempty"`
 	Path     string `yaml:"path"`
 	SigBytes int    `yaml:"sig_bytes,omitempty"`
+	Window   int    `yaml:"window,omitempty"` // 乱序(计数标签): 同一个计数只认一次,落后这么多以内的晚到的也认(0 = 只增不减)
 }
 
 // Reject: 原因码 + 错误码(G7: INVALID_ARGUMENT / FAILED_PRECONDITION / RESOURCE_EXHAUSTED / NOT_FOUND)。

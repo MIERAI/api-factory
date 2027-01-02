@@ -433,6 +433,14 @@ run "截断: 生成的签名字节数写错(16→15)"              $VH 's/SigByt
 run "计数器: 相等也认(重放)"                         $VV 's/txn\.Cmp\("<", txn\.C\("counter"\), txn\.V\(r\.Counter\)\)/txn.Cmp("<=", txn.C("counter"), txn.V(r.Counter))/'
 run "计数器: 倒退也认"                               $VV 's/txn\.Cmp\("<", txn\.C\("counter"\), txn\.V\(r\.Counter\)\)/txn.Cmp("<>", txn.C("counter"), txn.V(r.Counter))/'
 run "计数器: 没写(重放不查)"                         $VH 's/h\.tx\.Run\(ctx, append\(vr\.CounterOps\("VENUE_CODE_REPLAYED", clock\.Now\(ctx\)\),/h.tx.Run(ctx, append([]txn.Op{},/; s/(\n\s+if verr != nil \{)/\n\t_ = clock.Now$1/'
+VT=internal/handler/venues/tap_venue_gen.go
+VW=runtime/txn/window.go
+run "计数标签: URL 里的计数器读成低字节在前"           $VU 's/ctr := lsb3\(uint32\(n\)\)/ctr, _ := hex.DecodeString(m[2])/'
+run "乱序: 用过的也认"                               $VW 's/ AND \(" \+ seen \+ " >> " \+ behind \+ "::int\) & 1 = 0\)"/)"/'
+run "乱序: 晚到的不认"                               $VW 's/ > 0 OR \(" \+ behind \+ " < " \+ size \+ " AND/ > 0 OR (false AND " + behind + " < " + size + " AND/'
+run "乱序: 太旧的也认(窗口多一个)"                    $VW 's/behind \+ " < " \+ size/behind + " <= " + size/'
+run "乱序: 往前走时忘了以前用过的"                     $VW 's/THEN \(\(` \+ seen \+ ` << ` \+ ahead \+ `::int\) \| 1\)/THEN ((` + seen + ` * 0 << ` + ahead + `::int) | 1)/'
+run "乱序: 没写(重放不查)"                           $VT 's/h\.tx\.Run\(ctx, append\(vr\.CounterOps\("VENUE_TAP_USED", clock\.Now\(ctx\)\),/h.tx.Run(ctx, append([]txn.Op{},/; s/(\n\s+if verr != nil \{)/\n\t_ = clock.Now$1/'
 run "太频繁: 错误码写成前提不满足"                    $VC 's/"SCAN_TOO_SOON":(\s+)connect\.CodeResourceExhausted,/"SCAN_TOO_SOON":${1}connect.CodeFailedPrecondition,/'
 run "不通过: 错误码写成前提不满足"                    $VC 's/"VENUE_CODE_INVALID":(\s+)connect\.CodeInvalidArgument,/"VENUE_CODE_INVALID":${1}connect.CodeFailedPrecondition,/'
 run "码进数据库(方式的列存了码的结尾)"               $VH 's/\{Name: "via", Value: vr\.Method\}/{Name: "via", Value: func() string { c := m.GetCode(); if len(c) > 32 { c = c[len(c)-32:] }; return c }()}/'

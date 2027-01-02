@@ -367,7 +367,23 @@ func (s *State) exec(ts *TableState, op ir.CommandOp, ec *evalCtx) (OpResult, Ou
 		}
 		old := ts.Rows[j]
 		ec.row = old
-		if op.Cond != nil {
+		if op.Window > 0 { // 计数器的窗口(G7 的 乱序)
+			var x [3]int64
+			for k, v := range []any{old["counter"], old["seen"], vals["counter"]} {
+				n, err := strconv.ParseInt(fmt.Sprint(v), 10, 64)
+				if err != nil {
+					return OpResult{}, Check, err.Error()
+				}
+				x[k] = n
+			}
+			top, seen, ok := windowNext(x[0], x[1], x[2], op.Window)
+			if !ok && op.Cond != nil {
+				return OpResult{Row: old}, Unmet, "这个计数用过了,或者落后太多"
+			}
+			if ok {
+				vals["counter"], vals["seen"] = strconv.FormatInt(top, 10), strconv.FormatInt(seen, 10)
+			}
+		} else if op.Cond != nil {
 			ok, err := ec.cond(op.Cond)
 			if err != nil {
 				return OpResult{}, Check, err.Error()

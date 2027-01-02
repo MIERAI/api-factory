@@ -26,6 +26,7 @@ type Handler struct {
 // Access: 每个接口的访问级别(设计稿的 访问)。运行库在路由之前按它认证、检查;不在这里的接口 = 拒绝。
 var Access = map[string]actor.Level{
 	venuesv1connect.VenueServiceScanVenueProcedure: actor.SignedIn,
+	venuesv1connect.VenueServiceTapVenueProcedure:  actor.SignedIn,
 }
 
 func New(q *db.Queries, pager *paging.Pager, shards *shard.Router, tx *txn.Executor) *Handler {

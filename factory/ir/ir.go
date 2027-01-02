@@ -607,6 +607,8 @@ type CommandOp struct {
 	UnmetStatus    string `json:"unmet_status,omitempty"`
 	NotFoundCode   string `json:"not_found_code,omitempty"`
 	NotFoundStatus string `json:"not_found_status,omitempty"`
+	// Window: 只用在计数器的写操作(G7 的 乱序;参考模型加的那一个): 条件 = 这个计数在窗口里还没用过
+	Window int `json:"-"`
 }
 
 // Verify: 验证(G7)。Code = 码的请求字段;Fields = 得到(Type = SQL 类型 text / int4 / int8);Methods = 方式;
@@ -636,12 +638,35 @@ type VerifyMethod struct {
 	Path     string `json:"path"`
 	SigBytes int    `json:"sig_bytes,omitempty"`
 	Bare     bool   `json:"bare,omitempty"`
+	Window   int    `json:"window,omitempty"` // 乱序(计数标签)
 }
 
 // Reject: 原因码 + 错误码。
 type Reject struct {
 	Reason string `json:"reason"`
 	Status string `json:"status"`
+}
+
+// AllCounters: 每种方式都是计数标签(验证.标签 = 标签的 UID 一定有)。
+func (v *Verify) AllCounters() bool {
+	for _, m := range v.Methods {
+		if m.Kind != "sun" {
+			return false
+		}
+	}
+	return len(v.Methods) > 0
+}
+
+// Window: 计数标签的乱序的窗口(0 = 只增不减;一个命令里的计数标签都一样)。
+func (v *Verify) Window() int {
+	if v != nil {
+		for _, m := range v.Methods {
+			if m.Kind == "sun" {
+				return m.Window
+			}
+		}
+	}
+	return 0
 }
 
 // HasCounter: 有计数标签的方式(计数器的平台表、重放的原因码)。
@@ -659,7 +684,7 @@ func (v *Verify) HasCounter() bool {
 
 // Field: 得到 的字段(验证.方式 = 文本)。
 func (v *Verify) Field(name string) (VerifyField, bool) {
-	if name == "$method" {
+	if name == "$method" || name == "$tag" && v.AllCounters() {
 		return VerifyField{Name: name, Type: "text"}, true
 	}
 	for _, f := range v.Fields {

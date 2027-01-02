@@ -17,11 +17,13 @@ package accept
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"apifactory/factory/command"
 	"apifactory/factory/core"
 	"apifactory/factory/ir"
 )
@@ -530,6 +532,38 @@ func (e *diffEnv) tablesIn(conn *pgx.Conn, main []core.Row) map[string][]core.Ro
 	return m
 }
 
+// heldByFK: 第 i 步(关联)按数据来源的表自己的列找对方,而且数据库里这些列是指向对方的外键、不能为空 → 一定找得到。
+func (e *diffEnv) heldByFK(i int) bool {
+	st := e.api.Pipeline.Steps[i]
+	if e.conn == nil || st.Table == "" || len(st.On) == 0 {
+		return false
+	}
+	for _, p := range e.api.Pipeline.Steps[:i] { // 前面只有读表 / 条件 / 别的关联: 列还是表自己的列
+		if p.Kind != "scan" && p.Kind != "filter" && p.Kind != "lookup" {
+			return false
+		}
+	}
+	t, err := command.LoadTable(e.ctx, e.conn, e.api.Table)
+	if err != nil {
+		return false
+	}
+	return fkHolds(t, st)
+}
+
+func fkHolds(t *command.Table, st core.Step) bool {
+	for _, fk := range t.FKs {
+		held := fk.RefTable == st.Table && len(fk.Cols) == len(st.On)
+		for j := 0; held && j < len(fk.Cols); j++ {
+			c := t.Col(fk.Cols[j])
+			held = c != nil && c.NotNull && slices.Contains(st.On, core.JoinKey{Col: fk.Cols[j], Key: fk.RefCols[j]})
+		}
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 // lookupTargets: 关联的覆盖条件(错误实现 → ≥3 个请求能区分)。
 func (e *diffEnv) lookupTargets() []sensTarget {
 	p := e.api.Pipeline
@@ -553,13 +587,15 @@ func (e *diffEnv) lookupTargets() []sensTarget {
 		name := st.From
 		keep := st.Missing != "drop"
 		flip := map[bool]string{true: "保留 → 丢弃", false: "丢弃 → 保留"}[keep]
-		out = append(out, sensTarget{desc: fmt.Sprintf("%s 的找不到时(%s)", name, flip), mutate: with(i, func(s *core.Step) {
-			if keep {
-				s.Missing = "drop"
-			} else {
-				s.Missing = "keep"
-			}
-		})})
+		if !e.heldByFK(i) { // 关联的列是外键(不能为空): 一定找得到,「找不到时」碰不到
+			out = append(out, sensTarget{desc: fmt.Sprintf("%s 的找不到时(%s)", name, flip), mutate: with(i, func(s *core.Step) {
+				if keep {
+					s.Missing = "drop"
+				} else {
+					s.Missing = "keep"
+				}
+			})})
+		}
 		out = append(out, sensTarget{desc: name + " 找到的行(总是找不到的实现)", mutate: with(i, func(s *core.Step) { s.Table, s.Source = "\x00none", nil })})
 		out = append(out, sourceTargets(i, st, name)...)
 		for _, m := range asOfMutations(st) {
