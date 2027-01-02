@@ -38,12 +38,16 @@ const (
 const (
 	// VenueServiceScanVenueProcedure is the fully-qualified name of the VenueService's ScanVenue RPC.
 	VenueServiceScanVenueProcedure = "/factory.venues.v1.VenueService/ScanVenue"
+	// VenueServiceTapVenueProcedure is the fully-qualified name of the VenueService's TapVenue RPC.
+	VenueServiceTapVenueProcedure = "/factory.venues.v1.VenueService/TapVenue"
 )
 
 // VenueServiceClient is a client for the factory.venues.v1.VenueService service.
 type VenueServiceClient interface {
 	// 扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻
 	ScanVenue(context.Context, *connect.Request[v1.ScanVenueRequest]) (*connect.Response[v1.ScanVenueResponse], error)
+	// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+	TapVenue(context.Context, *connect.Request[v1.TapVenueRequest]) (*connect.Response[v1.TapVenueResponse], error)
 }
 
 // NewVenueServiceClient constructs a client for the factory.venues.v1.VenueService service. By
@@ -63,12 +67,19 @@ func NewVenueServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(venueServiceMethods.ByName("ScanVenue")),
 			connect.WithClientOptions(opts...),
 		),
+		tapVenue: connect.NewClient[v1.TapVenueRequest, v1.TapVenueResponse](
+			httpClient,
+			baseURL+VenueServiceTapVenueProcedure,
+			connect.WithSchema(venueServiceMethods.ByName("TapVenue")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // venueServiceClient implements VenueServiceClient.
 type venueServiceClient struct {
 	scanVenue *connect.Client[v1.ScanVenueRequest, v1.ScanVenueResponse]
+	tapVenue  *connect.Client[v1.TapVenueRequest, v1.TapVenueResponse]
 }
 
 // ScanVenue calls factory.venues.v1.VenueService.ScanVenue.
@@ -76,10 +87,17 @@ func (c *venueServiceClient) ScanVenue(ctx context.Context, req *connect.Request
 	return c.scanVenue.CallUnary(ctx, req)
 }
 
+// TapVenue calls factory.venues.v1.VenueService.TapVenue.
+func (c *venueServiceClient) TapVenue(ctx context.Context, req *connect.Request[v1.TapVenueRequest]) (*connect.Response[v1.TapVenueResponse], error) {
+	return c.tapVenue.CallUnary(ctx, req)
+}
+
 // VenueServiceHandler is an implementation of the factory.venues.v1.VenueService service.
 type VenueServiceHandler interface {
 	// 扫一个地点的码(或者碰地点的 NFC)打卡,返回记录的编号、地点和时刻
 	ScanVenue(context.Context, *connect.Request[v1.ScanVenueRequest]) (*connect.Response[v1.ScanVenueResponse], error)
+	// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+	TapVenue(context.Context, *connect.Request[v1.TapVenueRequest]) (*connect.Response[v1.TapVenueResponse], error)
 }
 
 // NewVenueServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -95,10 +113,18 @@ func NewVenueServiceHandler(svc VenueServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(venueServiceMethods.ByName("ScanVenue")),
 		connect.WithHandlerOptions(opts...),
 	)
+	venueServiceTapVenueHandler := connect.NewUnaryHandler(
+		VenueServiceTapVenueProcedure,
+		svc.TapVenue,
+		connect.WithSchema(venueServiceMethods.ByName("TapVenue")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/factory.venues.v1.VenueService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VenueServiceScanVenueProcedure:
 			venueServiceScanVenueHandler.ServeHTTP(w, r)
+		case VenueServiceTapVenueProcedure:
+			venueServiceTapVenueHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -110,4 +136,8 @@ type UnimplementedVenueServiceHandler struct{}
 
 func (UnimplementedVenueServiceHandler) ScanVenue(context.Context, *connect.Request[v1.ScanVenueRequest]) (*connect.Response[v1.ScanVenueResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.venues.v1.VenueService.ScanVenue is not implemented"))
+}
+
+func (UnimplementedVenueServiceHandler) TapVenue(context.Context, *connect.Request[v1.TapVenueRequest]) (*connect.Response[v1.TapVenueResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("factory.venues.v1.VenueService.TapVenue is not implemented"))
 }

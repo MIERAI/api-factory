@@ -96,6 +96,8 @@ func (cg *cmdGen) value(x *ir.CmdExpr) (string, error) {
 		switch {
 		case x.Name == "$method":
 			return "vr.Method", nil
+		case x.Name == "$tag":
+			return "vr.Tag", nil
 		case x.Type == "int4":
 			return fmt.Sprintf("vr.Int32(%q)", x.Name), nil
 		case x.Type == "int8":
@@ -728,7 +730,11 @@ func verifySet(g *genCtx, v *ir.Verify) (string, error) {
 		case "signed":
 			ms = append(ms, fmt.Sprintf("verify.Signed{Label: %q, Key: %q, Domain: %q, Path: %q, SigBytes: %d, Bare: %v},", m.Name, m.Key, m.Domain, m.Path, m.SigBytes, m.Bare))
 		case "sun":
-			ms = append(ms, fmt.Sprintf("verify.SUN{Label: %q, Key: %q, Path: %q},", m.Name, m.Key, m.Path))
+			window := ""
+			if m.Window > 0 {
+				window = fmt.Sprintf(", Window: %d", m.Window)
+			}
+			ms = append(ms, fmt.Sprintf("verify.SUN{Label: %q, Key: %q, Path: %q%s},", m.Name, m.Key, m.Path, window))
 		default:
 			return "", fmt.Errorf("verify: method %s: kind %q", m.Name, m.Kind)
 		}

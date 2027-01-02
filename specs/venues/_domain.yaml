@@ -14,6 +14,18 @@ entities:
         policy: versioned
         columns: {}
         invariants: []
+    venue_tags:
+        natural_key:
+            - tag_id
+        policy: mutable
+        columns: {}
+        invariants: []
+    venue_taps:
+        natural_key:
+            - tap_id
+        policy: versioned
+        columns: {}
+        invariants: []
     venues:
         natural_key:
             - venue_id

@@ -6,3 +6,9 @@
         scan_id: 1
         scanned_at: 3
         venue_id: 2
+    TapVenueRequest:
+        code: 1
+    TapVenueResponse:
+        tap_id: 1
+        tapped_at: 3
+        venue_id: 2

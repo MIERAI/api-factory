@@ -1,0 +1,97 @@
+# ============================================================================
+# TapVenue: 碰地点的 NFC 标签打卡(组合命令 + 验证: 计数标签,可以乱序到达)
+# ============================================================================
+API: TapVenue
+说明: 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+背景: "计数标签的 乱序 和 验证.标签 的中立样例(docs/design/g7-code-verify.md §3.3)。
+  很多人先后碰同一个标签,请求到达的顺序和碰的顺序不一样: 晚到的也认,同一次碰只认一次。
+  标签重写过(第几次写 变了)= 旧的 URL 作废、计数从头开始"
+负责人: platform-team
+风险: 中
+访问: 登录者
+
+种类: 组合命令
+
+输入:
+  code: { 类型: 文本, 必填: 是, 长度: 1~512, 敏感: 是, 说明: 碰到的 URL }
+
+验证:
+  码: 输入.code
+  得到:
+    tag_id:   { 类型: 文本, 长度: 1~16 }
+    write_no: { 类型: 整数32 }
+  方式:
+    - 标签: { 计数标签: { 密钥: VENUE_TAG_KEYS, 路径: /v/t., 乱序: 32 } }
+  不通过: { 原因: VENUE_TAG_INVALID, 错误: 参数错误 }
+  重放:   { 原因: VENUE_TAP_USED, 错误: 前提不满足 }
+
+生成:
+  tap_id: { 随机码: 26, 前缀: T }
+
+操作:
+  - 标签:
+      检查: venue_tags
+      键: { tag_id: 验证.tag_id }
+      条件: "uid = 验证.标签 并且 write_no = 验证.write_no"
+      不满足: { 原因: VENUE_TAG_INVALID, 错误: 参数错误 }
+      找不到时: { 原因: VENUE_TAG_INVALID, 错误: 参数错误 }
+  - 启用:
+      检查: venue_tags
+      键: { tag_id: 验证.tag_id }
+      条件: "status = 1"
+      不满足: VENUE_TAG_STOPPED
+      找不到时: { 原因: VENUE_TAG_INVALID, 错误: 参数错误 }
+  - 记录:
+      新建: venue_taps
+      值: { tap_id: 生成.tap_id, member_id: 登录者, venue_id: 标签.venue_id, tag_id: 验证.tag_id, tapped_at: 现在 }
+
+输出:
+  tap_id:    { 说明: 记录的编号, 来自: 生成.tap_id }
+  venue_id:  { 说明: 地点, 来自: 记录.venue_id }
+  tapped_at: { 说明: 碰的时刻, 来自: 记录.tapped_at }
+
+业务规则:
+  - 情况: 签名对、标签登记过、UID 和 第几次写 都和登记的一样、标签启用、这次碰没有用过
+    结果: 记一次
+  - 情况: 签名不对、标签没有登记过、UID 或者 第几次写 和登记的不一样
+    结果: 参数错误(VENUE_TAG_INVALID),什么都不改;不说是哪一种
+  - 情况: 标签停用
+    结果: 前提不满足(VENUE_TAG_STOPPED),什么都不改
+  - 情况: 同一次碰已经用过,或者比这个标签认过的最新的一次早 32 次以上
+    结果: 前提不满足(VENUE_TAP_USED),什么都不改
+  - 情况: 后碰的人的请求先到,先碰的人的后到
+    结果: 两个都记
+
+例子:
+  现在: "2026-12-21 10:00"
+  登录者: m-1
+  准备数据:
+    venues:
+      - { venue_id: V1, code_version: 2, status: 1 }
+    venue_tags:
+      - { tag_id: A1, uid: 04C767F2066180, write_no: 2, venue_id: V1, status: 1 }
+      - { tag_id: A2, uid: 04958CAA5C5E80, write_no: 1, venue_id: V1, status: 2 }
+  用例:
+    - 说明: 第 1 次碰(URL 里 ctr=000001)→ 记一次
+      种子: 1
+      输入: { code: "https://x.example/v/t.A1.2?uid=04C767F2066180&ctr=000001&cmac=61DA48C57E474646" }
+      结果: { tap_id: TK6MWW5EQWGV6KRX9M9ACGVPE8V, venue_id: V1, tapped_at: "2026-12-21 10:00" }
+      之后:
+        venue_taps:
+          - { tap_id: TK6MWW5EQWGV6KRX9M9ACGVPE8V, member_id: m-1, venue_id: V1, tag_id: A1, tapped_at: "2026-12-21 10:00" }
+    - 说明: 重写之前的 URL(第 1 次写的)→ 作废
+      输入: { code: "https://x.example/v/t.A1.1?uid=04C767F2066180&ctr=000001&cmac=96965B3BF87F3581" }
+      错误: VENUE_TAG_INVALID
+      之后: 不变
+    - 说明: 签名对,但是 UID 不是登记的那个
+      输入: { code: "https://x.example/v/t.A1.2?uid=04DE5F1EACC040&ctr=000001&cmac=997AF906BB4946BF" }
+      错误: VENUE_TAG_INVALID
+      之后: 不变
+    - 说明: 计数器的字节反过来写(签名对不上)
+      输入: { code: "https://x.example/v/t.A1.2?uid=04C767F2066180&ctr=010000&cmac=61DA48C57E474646" }
+      错误: VENUE_TAG_INVALID
+      之后: 不变
+    - 说明: 标签停用
+      输入: { code: "https://x.example/v/t.A2.1?uid=04958CAA5C5E80&ctr=000008&cmac=919959996CB72EA3" }
+      错误: VENUE_TAG_STOPPED
+      之后: 不变

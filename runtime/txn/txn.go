@@ -45,7 +45,14 @@ const (
 	//            没有返回行 = 已有的行的条件不成立 → Unmet。同一个键同时两次: 后一个等前一个提交,再按最新的行判定条件
 	CheckRow
 	Upsert
+	// Window = 防重放的滑动窗口(G7 的 乱序): 键 = Conflict,Values 里有 counter;表另有 seen(位图,第 i 位 = counter - i 用过)。
+	//          没有行 → 新建。比最大的大 → 窗口前移;小但在最近 Limit(1~32)个里、没用过 → 记下;用过 / 落后 Limit 以上 → Unmet。
+	//          一条语句: 同一个键同时两次,后一个等前一个提交,再按最新的行判定
+	Window
 )
+
+// MaxWindow: 滑动窗口的最大值(位图左移之后不超过 BIGINT 的正数)。
+const MaxWindow = 32
 
 // TooManyRows: 按条件改多行碰到的行数超过 Limit 时的业务原因码(Error.Code;生成的代码 → FAILED_PRECONDITION)。
 const TooManyRows = "TOO_MANY_ROWS"
@@ -69,6 +76,8 @@ func (k Kind) String() string {
 		return "check"
 	case Upsert:
 		return "upsert"
+	case Window:
+		return "window"
 	}
 	return "kind(" + strconv.Itoa(int(k)) + ")"
 }
@@ -403,6 +412,8 @@ func exec(ctx context.Context, tx pgx.Tx, i int, op Op) error {
 		return nil
 	case n > 1: // 主键 = 一行;多于一行说明 Key 不是主键(生成器的 bug)
 		return fmt.Errorf("txn: op %d (%s %s) touched %d rows, want 1 (key is not the primary key?)", i, op.Kind, op.Table, n)
+	case op.Kind == Window: // G7: 这个计数用过了,或者落后太多
+		return &Error{Reason: Unmet, Op: i, Table: op.Table, Code: op.Unmet, Msg: op.Unmet + ": " + op.Table + ": already used"}
 	case op.Kind == Upsert: // G7: 冲突了、已有的行的条件不成立
 		return &Error{Reason: Unmet, Op: i, Table: op.Table, Code: op.Unmet,
 			Msg: op.Unmet + ": " + op.Table + ": the condition of the update does not hold"}
@@ -679,6 +690,10 @@ func Build(op Op) (string, []any, error) {
 			if err := sqlExprIn(&b, op.Cond, &args, table); err != nil { // 已有的行的列: 表名.列(EXCLUDED 是要插入的行)
 				return "", nil, err
 			}
+		}
+	case Window:
+		if err := buildWindow(&b, &args, op, table); err != nil {
+			return "", nil, err
 		}
 	default:
 		return "", nil, fmt.Errorf("txn: unknown op kind %d", op.Kind)

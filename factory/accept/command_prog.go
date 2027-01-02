@@ -328,6 +328,14 @@ func (e *progEnv) load() error {
 				digestKey[k.Column] = true
 			}
 		}
+		for _, op := range e.ops { // 存了标签的 UID 的列(验证.标签): 值域 = 合法的 UID
+			if op.Table != t || op.Name == command.CounterOpName {
+				continue
+			}
+			for _, c := range tagCols(op) {
+				h.pools[c] = tagUIDs()
+			}
+		}
 		for _, op := range e.ops { // 写进 / 按 / 比较 今天 的列: 值域 = 运行途中跨过的零点的两边和更早的一天(别的日期几乎碰不到 今天)
 			if op.Table != t {
 				continue
@@ -406,6 +414,13 @@ func (e *progEnv) load() error {
 		for _, u := range ct.Uniques {
 			if len(u) == 1 && byCol[t][u[0]] == nil && ct.Col(u[0]).Type == "text" && !contains(ct.PK, u[0]) {
 				loneUnique[u[0]] = true
+			}
+		}
+		for _, op := range e.ops { // 标签的 UID(验证.标签): 加了区分就不是 UID 了(值域够大,重复的行跳过)
+			if op.Table == t && op.Name != command.CounterOpName {
+				for _, c := range tagCols(op) {
+					delete(loneUnique, c)
+				}
 			}
 		}
 		manyNull := e.manyNullCols()

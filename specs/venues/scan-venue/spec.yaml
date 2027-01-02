@@ -223,7 +223,7 @@ acceptance:
                       via: 贴纸
         - name: 计数标签 → 记一次
           request:
-            code: https://x.example/t/V1.2?uid=04DE5F1EACC040&ctr=050000&cmac=EF5423BC438C921D
+            code: https://x.example/t/V1.2?uid=04DE5F1EACC040&ctr=000005&cmac=828D41D9E088BDBB
           expect:
             code: OK
             response:

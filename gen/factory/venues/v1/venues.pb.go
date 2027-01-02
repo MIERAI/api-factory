@@ -136,6 +136,116 @@ func (x *ScanVenueResponse) GetScannedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+type TapVenueRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 碰到的 URL
+	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TapVenueRequest) Reset() {
+	*x = TapVenueRequest{}
+	mi := &file_factory_venues_v1_venues_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TapVenueRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TapVenueRequest) ProtoMessage() {}
+
+func (x *TapVenueRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_venues_v1_venues_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TapVenueRequest.ProtoReflect.Descriptor instead.
+func (*TapVenueRequest) Descriptor() ([]byte, []int) {
+	return file_factory_venues_v1_venues_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *TapVenueRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+// 碰一个地点的 NFC 标签(每碰一次生成新签名的那种)打卡,返回记录的编号、地点和时刻
+type TapVenueResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 记录的编号
+	TapId string `protobuf:"bytes,1,opt,name=tap_id,json=tapId,proto3" json:"tap_id,omitempty"`
+	// 地点
+	VenueId string `protobuf:"bytes,2,opt,name=venue_id,json=venueId,proto3" json:"venue_id,omitempty"`
+	// 碰的时刻
+	TappedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=tapped_at,json=tappedAt,proto3" json:"tapped_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TapVenueResponse) Reset() {
+	*x = TapVenueResponse{}
+	mi := &file_factory_venues_v1_venues_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TapVenueResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TapVenueResponse) ProtoMessage() {}
+
+func (x *TapVenueResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_factory_venues_v1_venues_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TapVenueResponse.ProtoReflect.Descriptor instead.
+func (*TapVenueResponse) Descriptor() ([]byte, []int) {
+	return file_factory_venues_v1_venues_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TapVenueResponse) GetTapId() string {
+	if x != nil {
+		return x.TapId
+	}
+	return ""
+}
+
+func (x *TapVenueResponse) GetVenueId() string {
+	if x != nil {
+		return x.VenueId
+	}
+	return ""
+}
+
+func (x *TapVenueResponse) GetTappedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TappedAt
+	}
+	return nil
+}
+
 var File_factory_venues_v1_venues_proto protoreflect.FileDescriptor
 
 const file_factory_venues_v1_venues_proto_rawDesc = "" +
@@ -148,9 +258,17 @@ const file_factory_venues_v1_venues_proto_rawDesc = "" +
 	"\ascan_id\x18\x01 \x01(\tR\x06scanId\x12\x19\n" +
 	"\bvenue_id\x18\x02 \x01(\tR\avenueId\x129\n" +
 	"\n" +
-	"scanned_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tscannedAt2f\n" +
+	"scanned_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tscannedAt\"1\n" +
+	"\x0fTapVenueRequest\x12\x1e\n" +
+	"\x04code\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x04code\"}\n" +
+	"\x10TapVenueResponse\x12\x15\n" +
+	"\x06tap_id\x18\x01 \x01(\tR\x05tapId\x12\x19\n" +
+	"\bvenue_id\x18\x02 \x01(\tR\avenueId\x127\n" +
+	"\ttapped_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\btappedAt2\xbb\x01\n" +
 	"\fVenueService\x12V\n" +
-	"\tScanVenue\x12#.factory.venues.v1.ScanVenueRequest\x1a$.factory.venues.v1.ScanVenueResponseB+Z)apifactory/gen/factory/venues/v1;venuesv1b\x06proto3"
+	"\tScanVenue\x12#.factory.venues.v1.ScanVenueRequest\x1a$.factory.venues.v1.ScanVenueResponse\x12S\n" +
+	"\bTapVenue\x12\".factory.venues.v1.TapVenueRequest\x1a#.factory.venues.v1.TapVenueResponseB+Z)apifactory/gen/factory/venues/v1;venuesv1b\x06proto3"
 
 var (
 	file_factory_venues_v1_venues_proto_rawDescOnce sync.Once
@@ -164,21 +282,26 @@ func file_factory_venues_v1_venues_proto_rawDescGZIP() []byte {
 	return file_factory_venues_v1_venues_proto_rawDescData
 }
 
-var file_factory_venues_v1_venues_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_factory_venues_v1_venues_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_factory_venues_v1_venues_proto_goTypes = []any{
 	(*ScanVenueRequest)(nil),      // 0: factory.venues.v1.ScanVenueRequest
 	(*ScanVenueResponse)(nil),     // 1: factory.venues.v1.ScanVenueResponse
-	(*timestamppb.Timestamp)(nil), // 2: google.protobuf.Timestamp
+	(*TapVenueRequest)(nil),       // 2: factory.venues.v1.TapVenueRequest
+	(*TapVenueResponse)(nil),      // 3: factory.venues.v1.TapVenueResponse
+	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
 }
 var file_factory_venues_v1_venues_proto_depIdxs = []int32{
-	2, // 0: factory.venues.v1.ScanVenueResponse.scanned_at:type_name -> google.protobuf.Timestamp
-	0, // 1: factory.venues.v1.VenueService.ScanVenue:input_type -> factory.venues.v1.ScanVenueRequest
-	1, // 2: factory.venues.v1.VenueService.ScanVenue:output_type -> factory.venues.v1.ScanVenueResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	4, // 0: factory.venues.v1.ScanVenueResponse.scanned_at:type_name -> google.protobuf.Timestamp
+	4, // 1: factory.venues.v1.TapVenueResponse.tapped_at:type_name -> google.protobuf.Timestamp
+	0, // 2: factory.venues.v1.VenueService.ScanVenue:input_type -> factory.venues.v1.ScanVenueRequest
+	2, // 3: factory.venues.v1.VenueService.TapVenue:input_type -> factory.venues.v1.TapVenueRequest
+	1, // 4: factory.venues.v1.VenueService.ScanVenue:output_type -> factory.venues.v1.ScanVenueResponse
+	3, // 5: factory.venues.v1.VenueService.TapVenue:output_type -> factory.venues.v1.TapVenueResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_factory_venues_v1_venues_proto_init() }
@@ -192,7 +315,7 @@ func file_factory_venues_v1_venues_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_factory_venues_v1_venues_proto_rawDesc), len(file_factory_venues_v1_venues_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

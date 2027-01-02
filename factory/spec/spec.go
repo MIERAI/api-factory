@@ -365,6 +365,7 @@ type VerifyMethod struct {
 	Domain   string `yaml:"domain,omitempty"`
 	Path     string `yaml:"path"`
 	SigBytes int    `yaml:"sig_bytes,omitempty"`
+	Window   int    `yaml:"window,omitempty"` // 乱序(计数标签): 同一个计数只认一次,落后这么多以内的晚到的也认(0 = 只增不减)
 }
 
 // Reject: 原因码 + 错误码(G7: INVALID_ARGUMENT / FAILED_PRECONDITION / RESOURCE_EXHAUSTED / NOT_FOUND)。

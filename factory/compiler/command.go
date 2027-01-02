@@ -140,7 +140,7 @@ func compositeIR(s *spec.Spec, api *ir.API, cat *catalog) error {
 		}
 		bare := false
 		for _, m := range v.Methods {
-			vm := ir.VerifyMethod{Name: m.Name, Kind: m.Kind, Key: m.Key, Domain: m.Domain, Path: m.Path, SigBytes: m.SigBytes}
+			vm := ir.VerifyMethod{Name: m.Name, Kind: m.Kind, Key: m.Key, Domain: m.Domain, Path: m.Path, SigBytes: m.SigBytes, Window: m.Window}
 			if m.Kind == "signed" && !bare { // 只有本体的码: 第一个签名码
 				vm.Bare, bare = true, true
 			}

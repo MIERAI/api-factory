@@ -30,6 +30,54 @@ func TestSUNMACVector(t *testing.T) {
 	}
 }
 
+// SDMMAC = CMAC 的第 1、3 … 15 字节(数据手册);两个例子的输入 / 计数器都不是回文,字节顺序读反就对不上。
+func TestSUNByteOrder(t *testing.T) {
+	// AN12196 rev 2.0 表 5: 密钥全 0、UID 04958CAA5C5E80、SDMReadCtr 080000(低字节在前 = 8)、输入不是空的
+	uid, _ := hex.DecodeString("04958CAA5C5E80")
+	in := []byte("CEE9A53E3E463EF1F459635736738962&cmac=")
+	if got := strings.ToUpper(hex.EncodeToString(SUNMAC(make([]byte, 16), uid, lsb3(8), in))); got != "ECC1E7F6C6C73BF6" {
+		t.Errorf("SDMMAC = %s, want ECC1E7F6C6C73BF6", got)
+	}
+	// 会话密钥 = CMAC(密钥, SV2);URL 里 ctr=000001 → SV2 里 010000
+	k, _ := hex.DecodeString("5ACE7E50AB65D5D51FD5BF5A16B8205B")
+	sv, _ := hex.DecodeString("3CC300010080" + "04C767F2066180" + hex.EncodeToString(lsb3(1)))
+	if got := strings.ToUpper(hex.EncodeToString(cmac(k, sv))); got != "3A3E8110E05311F7A3FCF0D969BF2B48" {
+		t.Errorf("session key = %s", got)
+	}
+	// 整条路: 一个独立写出来的 URL(高字节在前)能认出来,计数器的值也对
+	t.Setenv("FACTORY_TEST_SEED", "1")
+	master := secret.TestRing("T_TAG_KEYS")[0]
+	pre := "V1.2?uid=04C767F2066180&ctr=000102&cmac="
+	u, _ := hex.DecodeString("04C767F2066180")
+	good := "/t/" + pre + strings.ToUpper(hex.EncodeToString(SUNMAC(TagKey(master, "04C767F2066180"), u, []byte{2, 1, 0}, []byte(pre))))
+	set, _, _, tag := testSet()
+	if r, err := set.Verify(good); err != nil || r.Counter != 0x102 || r.Code != "V1.2" {
+		t.Errorf("Verify = %+v, %v", r, err)
+	}
+	if got := tag.Issue(master, "04C767F2066180", 0x102, "V1", "2"); got != good {
+		t.Errorf("Issue = %s, want %s", got, good)
+	}
+	wrong := "/t/" + pre + strings.ToUpper(hex.EncodeToString(SUNMAC(TagKey(master, "04C767F2066180"), u, []byte{0, 1, 2}, []byte(pre))))
+	if _, err := set.Verify(wrong); err == nil {
+		t.Error("a MAC over the MSB-first counter must not verify")
+	}
+}
+
+func TestTagKeyFor(t *testing.T) {
+	m := secret.TestKey("M")
+	seen := map[string]bool{string(TagKey(m, "04C767F2066180")): true}
+	for _, p := range []string{"admin", "spare-2", "spare-3"} {
+		k := TagKeyFor(m, "04c767f2066180", p)
+		if len(k) != 16 || seen[string(k)] || string(k) != string(TagKeyFor(m, "04C767F2066180", p)) {
+			t.Errorf("%s: bad key", p)
+		}
+		seen[string(k)] = true
+	}
+	if string(TagKeyFor(m, "04C767F2066180", "admin")) == string(TagKeyFor(m, "04DE5F1EACC040", "admin")) {
+		t.Error("the same key for two tags")
+	}
+}
+
 func testSet() (Set, Signed, Signed, SUN) {
 	qr := Signed{Label: "二维码", Key: "T_CODE_KEYS", Domain: "t-code-v1", Path: "/v/", SigBytes: 16, Bare: true}
 	nfc := Signed{Label: "贴纸", Key: "T_CODE_KEYS", Domain: "t-nfc-v1", Path: "/n/", SigBytes: 16}
