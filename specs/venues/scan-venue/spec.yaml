@@ -134,6 +134,8 @@ behavior:
       then: 资源耗尽(SCAN_TOO_SOON),什么都不改
     - when: 计数标签的计数器不比上次认过的大(重放、倒退)
       then: 前提不满足(VENUE_CODE_REPLAYED),什么都不改;后面的检查失败时计数器也不前进
+    - when: venue_tags 里已经设成停用(status = 2)的 NFC 标签,或者根本没登记过的标签,碰出来的 URL 交给 ScanVenue 时还算打卡成功吗?
+      then: '照常打卡成功: 这个接口只核对签名、地点和版本，不看 venue_tags(标签的登记是 TapVenue 的样例)'
 acceptance:
     fixtures:
         venue_scan_gate: []
@@ -307,4 +309,6 @@ acceptance:
           after:
             unchanged: true
 logic_examples: []
-review_decisions: []
+review_decisions:
+    - question: venue_tags 里已经设成停用(status = 2)的 NFC 标签,或者根本没登记过的标签,碰出来的 URL 交给 ScanVenue 时还算打卡成功吗?
+      decision: '保持现在的行为: 照常打卡成功: 这个接口只核对签名、地点和版本，不看 venue_tags(标签的登记是 TapVenue 的样例)'

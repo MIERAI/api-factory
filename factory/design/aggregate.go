@@ -630,7 +630,7 @@ func aggEmitted(n *yaml.Node, declared []string) ([]spec.AggEmitted, error) {
 	return out, nil
 }
 
-// aggRefs: 参考的检查(§3.4): 最多 4 个;表 = 主键 / 唯一键的全部列;聚合 = 声明过 + 视图函数;找不到时的原因码 = 声明过的。
+// aggRefs: 参考的检查(§3.4): 最多 6 个;表 = 主键 / 唯一键的全部列;聚合 = 声明过 + 视图函数;找不到时的原因码 = 声明过的。
 func (c *ctx) aggRefs(a *API, p *spec.Aggregate, d *AggDecl, e *errs) {
 	if len(p.Refs) == 0 {
 		return

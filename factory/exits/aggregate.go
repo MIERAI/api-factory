@@ -10,7 +10,7 @@ package exits
 //	函数: counter.Add            # 规则包里的纯函数: func(状态, 输入, aggregate.Env) (状态, 结果, []aggregate.Event, error)
 //	视图: counter.View           # 可选: 响应里的「命令之后的视图」(不写 = 聚合声明的 视图)
 //
-//	参考:                        # R7-2(§3.4): 纯函数要的别的数据,按键读(最多 4 个,不加锁),值写进操作记录
+//	参考:                        # R7-2(§3.4): 纯函数要的别的数据,按键读(最多 6 个,不加锁),值写进操作记录
 //	  product: { 表: products, 键: { sku: 输入.sku }, 找不到时: 报错 PRODUCT_NOT_FOUND }
 //	  other:   { 聚合: counters, 键: 输入.other_id, 视图: counter.View, 找不到时: 空 }
 //	发出: [ counter.reached ]    # R7-2: 纯函数只能发这里声明过的类型(契约 = 消息.yaml / 共享目录);和写回同一个事务进 outbox
@@ -47,7 +47,7 @@ const AggRequestID = "request_id"
 const AggActorKey = "$actor"
 
 // AggMaxRefs: 一个命令最多几个参考(§3.4)。
-const AggMaxRefs = 4
+const AggMaxRefs = 6
 
 func init() {
 	for _, k := range []struct{ kind, name, missing string }{{"aggregate_command", "聚合命令", "新建"}, {"aggregate_view", "聚合读取", "初始"}, {"aggregate_message", "聚合消息处理", "新建"}} {
